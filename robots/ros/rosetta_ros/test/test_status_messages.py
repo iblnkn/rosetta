@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The ~/status and ~/result messages carry exactly the action's feedback and result fields.
+"""The ~/status and ~/result messages carry exactly the action's feedback and result fields and values.
 
 They are what clients that can't use actions see instead, so they must not
 drift from the action definitions. This is the one drift check for every
@@ -44,3 +44,25 @@ PAIRS = [
 @pytest.mark.parametrize(("message", "action", "action_part"), PAIRS)
 def test_message_matches_the_action(message, action, action_part):
     assert message.get_fields_and_field_types() == action_part.get_fields_and_field_types()
+
+
+@pytest.mark.parametrize(("message", "action", "action_part"), PAIRS)
+def test_message_declares_the_actions_values(message, action, action_part):
+    """A client watching the topic sees the same named values a goal's caller does.
+
+    The message declares its part's constants, and may add ones its action
+    declares elsewhere: a status carries the outcomes its action's result
+    declares, since one action can't declare a constant in two parts.
+    """
+    declared = _constants(message)
+    assert _constants(action_part).items() <= declared.items()
+    everywhere = {**_constants(action.Result), **_constants(action.Feedback)}
+    assert declared.items() <= everywhere.items()
+
+
+def _constants(interface) -> dict[str, str]:
+    return {
+        name: getattr(interface, name)
+        for name in dir(interface)
+        if name.startswith(("TERMINATION_", "OUTCOME_", "CONTROL_"))
+    }

@@ -22,7 +22,8 @@ are Python packages such as `rosetta_ros`.
 Each start service starts the same work as its action, for clients that can
 call services but not actions, such as Foxglove. It returns once the work is
 accepted. The status and result topics carry the action's feedback and result
-fields however the work started.
+fields however the work started, and each status and result message declares
+the same named values as its action.
 
 ## Build
 

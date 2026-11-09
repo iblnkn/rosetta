@@ -13,6 +13,18 @@ Forthcoming
   LeRobot and ``InferenceRequest`` use.
 * Breaking: ``TERMINATION_CANCELED`` is ``"canceled"`` (``TERMINATION_CANCELLED``,
   ``"cancelled"`` before), spelled like ``action_msgs/GoalStatus.STATUS_CANCELED``.
+* Breaking: ``messages_written`` is ``uint32`` everywhere, like the other counts.
+* The status and result messages declare their action's named values:
+  ``TERMINATION_*`` on each result, ``OUTCOME_*`` on ``ManageHILEpisodeResult``
+  and ``ManageHILEpisodeStatus``, and the new ``CONTROL_POLICY`` and
+  ``CONTROL_TELEOP`` for ``control_source`` on ``ManageHILEpisodeStatus`` and the
+  ``ManageHILEpisode`` feedback. A client watching ``~/status`` or ``~/result``
+  sees them with ``ros2 interface show``.
+* The package builds no C++ of its own: the compile options and template lint
+  comments are gone from ``CMakeLists.txt``. ``StartRecording`` has a header
+  comment, and ``package.xml`` says it holds services too.
+* ``ManageHILEpisode`` and ``StartHILEpisode``: ``max_duration_s`` 0.0 uses the
+  node's ``default_max_duration_s``, not a contract default as the comment said.
 * ``RecordEpisode``, ``RecordEpisodeResult``, ``ManageHILEpisode`` and
   ``ManageHILEpisodeResult`` document what else ``message`` carries: the
   observation and action topics that recorded nothing, and for an episode,

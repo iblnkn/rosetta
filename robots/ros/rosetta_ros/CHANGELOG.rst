@@ -45,6 +45,8 @@ Forthcoming
   before has an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
   ``BAG_TASK_KEY`` and ``provenance_entries`` and ``write_provenance`` take
   ``task`` instead of ``prompt``.
+* The launch files' autostart activates a node only after it configures, so
+  ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when
   launch stops it, instead of 1.
 * ``episode_recorder_node`` names the observation and action topics that

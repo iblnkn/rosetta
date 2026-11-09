@@ -519,9 +519,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
         error: Exception | None = None
         writer_opened = False
         discovered: list[Topic] = []
-        # Set only when the loop ends on its own terms. A stop somebody else
-        # asked for is recorded on the node instead (see the epilogue).
-        loop_reason: str | None = None
+        deadline: threading.Timer | None = None
 
         # goal_work binds the goal for cancel routing and releases the claim on every exit.
         with self.goal_work(goal_handle) as stop_event:
@@ -543,15 +541,16 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 discovered = self._open_writer(bag_dir, provenance)
                 writer_opened = True
 
+                # The deadline is a signalled stop, as the policy runner's is,
+                # so a timeout ends the loop and names itself like every other
+                # stop. max_duration <= 0 means record until stopped.
+                if max_duration > 0.0:
+                    deadline = threading.Timer(max_duration, self.signal_stop, args=(TERMINATION_TIMEOUT,))
+                    deadline.daemon = True
+                    deadline.start()
+
                 while not stop_event.wait(1.0 / feedback_rate):
                     elapsed = time.monotonic() - start
-
-                    # max_duration <= 0 means record until stopped.
-                    if 0 < max_duration <= elapsed:
-                        self.get_logger().info("Timeout reached")
-                        loop_reason = TERMINATION_TIMEOUT
-                        break
-
                     with self._writer_lock:
                         msg_count = self._messages_written
                     status = RecordEpisodeStatus(elapsed_s=elapsed, messages_written=msg_count)
@@ -563,6 +562,8 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 error = e
 
             # Epilogue. One path for success, cancel, timeout, and error.
+            if deadline is not None:
+                deadline.cancel()
             self._close_writer()
             if writer_opened:
                 try:
@@ -589,15 +590,9 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
 
             result.messages_written = self._messages_written
 
-            # Why the recording ended, in precedence order:
-            #   1. an exception raised on this thread
-            #   2. a stop somebody asked for, which named itself (a cancel, a
-            #      deactivate, a failed bag write)
-            #   3. the loop's own decision (a timeout)
-            #   4. nothing above: the loop was told to stop with no reason
-            # Signalled beats loop-decided so a failed write landing in the same
-            # tick as a timeout still reports as an error rather than a clean
-            # finish.
+            # Why the recording ended: an exception raised on this thread, else
+            # the stop that named itself first (a cancel, a deactivate, a failed
+            # bag write, the deadline).
             # ``message`` carries only what no other field does: the detail of
             # something going wrong, or the policy streams that recorded
             # nothing. It stays empty on a clean end rather than restating
@@ -610,7 +605,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 result.termination_reason = signalled
                 result.message = detail
             else:
-                result.termination_reason = loop_reason or TERMINATION_STOPPED
+                result.termination_reason = TERMINATION_STOPPED
 
             if result.termination_reason != TERMINATION_ERROR:
                 # A kept bag missing a policy stream can't train anything, and

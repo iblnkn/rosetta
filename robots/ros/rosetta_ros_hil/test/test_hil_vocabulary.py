@@ -47,3 +47,11 @@ def test_outcome_vocabulary():
         hil_episode.OUTCOME_FAILURE,
         hil_episode.OUTCOME_UNLABELED,
     }
+
+
+def test_control_vocabulary():
+    """The control_source values a client sees are the ones the manager publishes."""
+    declared = {
+        getattr(ManageHILEpisode.Feedback, n) for n in dir(ManageHILEpisode.Feedback) if n.startswith("CONTROL_")
+    }
+    assert declared == {c.value for c in hil_episode.Control}
