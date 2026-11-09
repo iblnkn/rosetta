@@ -427,17 +427,17 @@ def test_persistent_workers_reshuffle_each_epoch(ticking_dataset, contract, cata
 
 
 @pytest.fixture(scope="module")
-def prompted_dataset(tmp_path_factory, catalog_url):
-    """Two episodes recorded with operator prompts, as the recorder hands them to rosbag2 at open."""
-    root = tmp_path_factory.mktemp("bags_prompted")
+def dataset_with_tasks(tmp_path_factory, catalog_url):
+    """Two episodes recorded with tasks, as the recorder hands them to rosbag2 at open."""
+    root = tmp_path_factory.mktemp("bags_with_tasks")
     for episode in range(2):
         _write_rrd_bag(
-            root / f"episode_{episode}", "reflected", custom_data={"lerobot.operator_prompt": f"stack {episode}"}
+            root / f"episode_{episode}", "reflected", custom_data={"rosetta.task": f"stack {episode}"}
         )
-    return root, _register(catalog_url, "prompted", root)
+    return root, _register(catalog_url, "with_tasks", root)
 
 
-def test_rerun_reader_matches_porter_frames_inside_episodes(prompted_dataset, contract, contract_path, catalog_url):
+def test_rerun_reader_matches_porter_frames_inside_episodes(dataset_with_tasks, contract, contract_path, catalog_url):
     """Each sample is the porter's frame at its frame_index, with the porter's next actions as its chunk.
 
     Rerun trims each episode so a chunk never runs past its end, so an
@@ -445,7 +445,7 @@ def test_rerun_reader_matches_porter_frames_inside_episodes(prompted_dataset, co
     """
     from rerun_rosetta.reader import RerunReader
 
-    root, name = prompted_dataset
+    root, name = dataset_with_tasks
     chunk = 3
     reader = RerunReader(catalog_url=catalog_url, dataset=name, contract=contract_path)
     reader.prepare({"action": range(chunk)})
@@ -477,11 +477,11 @@ def _read_all(reader):
     return reader.read(range(reader.info().num_frames))
 
 
-def test_rerun_reader_streams_the_samples_it_reads(prompted_dataset, contract_path, catalog_url):
+def test_rerun_reader_streams_the_samples_it_reads(dataset_with_tasks, contract_path, catalog_url):
     """read() (Rerun's map-style dataset) and stream() (its iterable one) serve the same samples, numbered alike."""
     from rerun_rosetta.reader import RerunReader
 
-    _, name = prompted_dataset
+    _, name = dataset_with_tasks
     reader = RerunReader(catalog_url=catalog_url, dataset=name, contract=contract_path, shuffle="none")
     reader.prepare({"action": range(3)})
     read = _read_all(reader)
@@ -541,7 +541,7 @@ def partial_dataset(tmp_path_factory, catalog_url):
     """Two complete episodes and one recorded without its camera, as early real recordings were."""
     root = tmp_path_factory.mktemp("bags_partial")
     for episode in range(2):
-        _write_rrd_bag(root / f"episode_{episode}", "reflected", custom_data={"lerobot.operator_prompt": "stack"})
+        _write_rrd_bag(root / f"episode_{episode}", "reflected", custom_data={"rosetta.task": "stack"})
     no_camera = [event for event in EVENTS if event[0] != "/cam/compressed"]
     _write_rrd_bag(root / "episode_no_camera", "reflected", events=no_camera)
     return root, _register(catalog_url, "partial", root)
@@ -603,10 +603,10 @@ def dataset_15fps(tmp_path_factory, catalog_url):
             root / f"episode_{episode}",
             "reflected",
             events=_events_15fps(14),
-            custom_data={"lerobot.operator_prompt": f"stack {episode}"},
+            custom_data={"rosetta.task": f"stack {episode}"},
         )
     _write_rrd_bag(
-        root / "episode_short", "reflected", events=_events_15fps(3), custom_data={"lerobot.operator_prompt": "short"}
+        root / "episode_short", "reflected", events=_events_15fps(3), custom_data={"rosetta.task": "short"}
     )
     return root, _register(catalog_url, "fps15", root)
 

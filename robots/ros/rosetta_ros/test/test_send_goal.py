@@ -65,6 +65,7 @@ class Client:
 
     def send_goal_async(self, goal, feedback_callback=None):
         self.sent.append(goal)
+        self.feedback_callback = feedback_callback
         return self.response
 
 
@@ -91,6 +92,36 @@ def test_goal_that_does_not_start_returns_none_and_says_why(client, error):
     logger = Logger()
     assert _send(client, logger) is None
     assert logger.lines == [("error", error)]
+
+
+def test_goal_accepted_after_the_send_timed_out_is_canceled_and_its_feedback_dropped():
+    """No caller owns a late goal, so its feedback must not update the caller's state."""
+    client, logger, received = Client(response=Future(done=False)), Logger(), []
+    sent = send_goal(
+        client,
+        "goal",
+        name="Child",
+        logger=logger,
+        feedback_callback=received.append,
+        server_timeout=0,
+        response_timeout=0.02,
+    )
+    assert sent is None
+    late = Handle()
+    late.accepted = True
+    client.response.complete(late)
+    client.feedback_callback("feedback from the late goal")
+    assert received == []
+    assert late.calls == ["cancel"]
+    assert ("warning", "Child accepted the goal after the send timed out; canceling it") in logger.lines
+
+
+def test_feedback_reaches_the_caller_while_it_owns_the_goal():
+    received = []
+    client = Client(response=Future(SimpleNamespace(accepted=True)))
+    send_goal(client, "goal", name="Child", logger=Logger(), feedback_callback=received.append, server_timeout=0)
+    client.feedback_callback("progress")
+    assert received == ["progress"]
 
 
 class Handle:

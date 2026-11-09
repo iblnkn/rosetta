@@ -16,7 +16,7 @@
 
 The porter stamps every frame with a task string. Precedence: the latest
 message on a contract task topic at or before the tick (hold semantics —
-tasks may change mid-episode) wins over the operator prompt recorded in bag
+tasks may change mid-episode) wins over the task recorded in bag
 metadata, which is the fallback for frames before the first task message or
 bags with none.
 """
@@ -32,7 +32,7 @@ from std_msgs.msg import String
 
 from rosetta.contract.schema import Align, Channel, Source
 from rosetta.contract.specs import ObservationStreamSpec
-from rosetta_ros.bag_metadata import BAG_PROMPT_KEY, update_custom_data
+from rosetta_ros.bag_metadata import BAG_TASK_KEY, update_custom_data
 from rosetta_ros.offline import bag_frames
 from rosetta_ros.offline.bag_frames import iter_bag_frames
 
@@ -74,11 +74,11 @@ def _task(text):
     return msg
 
 
-def _write_bag(bag_dir, events, prompt=""):
-    """Write (topic, type, ns, msg) events to a bag, plus prompt metadata."""
+def _write_bag(bag_dir, events, recorded_task=""):
+    """Write (topic, type, ns, msg) events to a bag, plus its recorded task."""
     write_bag(bag_dir, [(topic, ns, msg) for topic, _, ns, msg in events])
-    if prompt:
-        update_custom_data(bag_dir / "metadata.yaml", {BAG_PROMPT_KEY: prompt})
+    if recorded_task:
+        update_custom_data(bag_dir / "metadata.yaml", {BAG_TASK_KEY: recorded_task})
 
 
 def _frames(bag_dir):
@@ -89,23 +89,23 @@ def _obs_events(n_ticks):
     return [(OBS_TOPIC, "sensor_msgs/msg/JointState", T0 + i * STEP_NS, _js(i)) for i in range(n_ticks)]
 
 
-def test_no_task_messages_falls_back_to_prompt(tmp_path):
+def test_no_task_messages_falls_back_to_the_recorded_task(tmp_path):
     bag = tmp_path / "ep0"
-    _write_bag(bag, _obs_events(4), prompt="fold the towel")
+    _write_bag(bag, _obs_events(4), recorded_task="fold the towel")
     frames = _frames(bag)
     assert len(frames) == 4
     assert all(f["task"] == "fold the towel" for f in frames)
 
 
-def test_task_topic_wins_over_prompt_after_first_message(tmp_path):
+def test_task_topic_wins_over_the_recorded_task_after_first_message(tmp_path):
     bag = tmp_path / "ep0"
     events = [
         *_obs_events(4),
-        # Arrives between tick 1 and tick 2: ticks 0-1 keep the prompt,
+        # Arrives between tick 1 and tick 2: ticks 0-1 keep the recorded task,
         # ticks 2-3 carry the topic task.
         (TASK_TOPIC, "std_msgs/msg/String", T0 + STEP_NS + STEP_NS // 2, _task("pick up the cube")),
     ]
-    _write_bag(bag, events, prompt="fold the towel")
+    _write_bag(bag, events, recorded_task="fold the towel")
     tasks = [f["task"] for f in _frames(bag)]
     assert tasks == ["fold the towel", "fold the towel", "pick up the cube", "pick up the cube"]
 
@@ -119,19 +119,19 @@ def test_task_changes_mid_episode(tmp_path):
         # observations — a message at tick t lands in frame t).
         (TASK_TOPIC, "std_msgs/msg/String", T0 + 2 * STEP_NS, _task("grasp the cube")),
     ]
-    _write_bag(bag, events, prompt="unused prompt")
+    _write_bag(bag, events, recorded_task="unused task")
     tasks = [f["task"] for f in _frames(bag)]
     assert tasks == ["approach the cube", "approach the cube", "grasp the cube", "grasp the cube"]
 
 
-def test_without_task_topics_prompt_only(tmp_path):
+def test_without_task_topics_the_recorded_task_only(tmp_path):
     # A contract with no tasks section ignores task messages in the bag.
     bag = tmp_path / "ep0"
     events = [
         *_obs_events(2),
         (TASK_TOPIC, "std_msgs/msg/String", T0, _task("should be ignored")),
     ]
-    _write_bag(bag, events, prompt="fold the towel")
+    _write_bag(bag, events, recorded_task="fold the towel")
     frames = list(iter_bag_frames(bag, SPECS, warmup_keys=WARMUP_KEYS))
     assert [f["task"] for f in frames] == ["fold the towel", "fold the towel"]
 

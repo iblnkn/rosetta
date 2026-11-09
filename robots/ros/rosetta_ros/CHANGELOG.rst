@@ -17,6 +17,9 @@ Forthcoming
     ``require_transition_success``).
   - ``node_host.NodeHost``: ``embedded_node.EmbeddedNode``.
 
+* Breaking: a declared public Python API. The names in each public module's
+  ``__all__`` are pinned by ``test/test_public_api.py``; every other module
+  and name is internal.
 * Breaking: ``RosettaLifecycleNode``'s hooks and helpers drop their
   underscores (``setup``, ``teardown``, ``goal_work``, ``signal_stop``,
   ``on_goal``, ``on_cancel``, ...). Every stop names its cause:
@@ -33,6 +36,15 @@ Forthcoming
   for that run, and ``policy_runner`` gained ``default_max_duration_s``.
   ``episode_recorder`` and ``policy_runner`` gained ``default_task`` for a
   goal or service call with an empty task.
+* Breaking: ``episode_keyboard_node``'s ``default_prompt`` parameter and
+  launch argument is ``default_task``. A launch or params file that still
+  sets ``default_prompt`` is ignored and episodes start with an empty task.
+* Breaking: the recorder stores a bag's task under ``rosetta.task`` in
+  ``metadata.yaml`` (``lerobot.operator_prompt`` before), and
+  ``rosetta_port`` and ``RerunReader`` read only that key, so a bag recorded
+  before has an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
+  ``BAG_TASK_KEY`` and ``provenance_entries`` and ``write_provenance`` take
+  ``task`` instead of ``prompt``.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when
   launch stops it, instead of 1.
 * ``episode_recorder_node`` names the observation and action topics that
@@ -68,7 +80,7 @@ Forthcoming
   not be sent.
 * A live connection that fails to start raises its own error when closing it
   afterwards fails too. The close error is attached as a note.
-* The recorder hands the prompt, contract and goal id to rosbag2 as
+* The recorder hands the task, contract and goal id to rosbag2 as
   ``custom_data`` when it opens a bag, not only after it closes, so a storage
   plugin that keeps the metadata inside the recording (``rosbag2_storage_rrd``)
   records them too.

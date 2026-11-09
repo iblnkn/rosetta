@@ -44,7 +44,7 @@ from rosetta_ros.bag_metadata import (
     BAG_CUSTOM_DATA_KEY,
     BAG_GOAL_ID_KEY,
     BAG_METADATA_KEY,
-    BAG_PROMPT_KEY,
+    BAG_TASK_KEY,
 )
 from rosetta_ros.bag_topics import policy_topics
 from rosetta_ros.goals import (
@@ -271,7 +271,7 @@ def test_error_mid_recording_aborts_and_keeps_the_bag(make_recorder):
     assert result.termination_reason == TERMINATION_ERROR
     assert "publisher gone" in result.message
     # What was written before the error is still a bag, annotated and deletable.
-    assert rec.custom_data()[BAG_PROMPT_KEY] == "p"
+    assert rec.custom_data()[BAG_TASK_KEY] == "p"
     _assert_reconciled(rec)
     assert _delete_last_bag(rec).success is True
     assert not rec.bag_dir.exists()
@@ -442,13 +442,13 @@ def test_subscriptions_write_the_bytes_they_receive(make_recorder):
 def test_provenance_is_handed_to_rosbag2_at_open(make_recorder):
     """A storage plugin that writes metadata into the recording (rrd) only gets what open() hands it.
 
-    The same prompt, contract and goal id as the metadata.yaml update after close.
+    The same task, contract and goal id as the metadata.yaml update after close.
     """
     rec = make_recorder()
     rec._contract_text = "robot_type: x\n"
     rec._record("fold the towel", FakeGoalHandle(goal_uuid=bytes(range(16))))
     assert rec.opened_with == {
-        BAG_PROMPT_KEY: "fold the towel",
+        BAG_TASK_KEY: "fold the towel",
         BAG_CONTRACT_KEY: "robot_type: x\n",
         BAG_GOAL_ID_KEY: "00010203-0405-0607-0809-0a0b0c0d0e0f",
     }
@@ -462,8 +462,8 @@ def test_open_writer_hands_custom_data_to_rosbag2(make_recorder, tmp_path):
     rec = make_recorder(idle=True)
     rec._storage_id = "mcap"
     bag = tmp_path / "bag"
-    EpisodeRecorderNode._open_writer(rec, bag, {BAG_PROMPT_KEY: "fold the towel", BAG_GOAL_ID_KEY: "abc"})
+    EpisodeRecorderNode._open_writer(rec, bag, {BAG_TASK_KEY: "fold the towel", BAG_GOAL_ID_KEY: "abc"})
     EpisodeRecorderNode._close_writer(rec)
     meta = read_bag_metadata(bag)
-    assert read_custom_field(meta, BAG_PROMPT_KEY) == "fold the towel"
+    assert read_custom_field(meta, BAG_TASK_KEY) == "fold the towel"
     assert read_custom_field(meta, BAG_GOAL_ID_KEY) == "abc"

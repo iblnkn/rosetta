@@ -427,8 +427,8 @@ These pass `load_contract` and fail later:
 
 The recorder writes the contract text into the bag's `metadata.yaml` under
 `rosbag2_bagfile_information.custom_data`, key `rosetta.contract_yaml`, unless
-its `embed_contract` parameter is false. A non-empty prompt goes under
-`lerobot.operator_prompt`, and the goal ID of an action-started recording
+its `embed_contract` parameter is false. A non-empty task goes under
+`rosetta.task`, and the goal ID of an action-started recording
 under `rosetta.goal_id`.
 
 The porter decodes with `--contract` only. It warns when the first bag's

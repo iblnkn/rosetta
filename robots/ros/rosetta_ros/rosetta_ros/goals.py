@@ -49,6 +49,7 @@ __all__ = [
     "cancel_goal",
     "copy_fields",
     "finish_goal",
+    "request_cancel_all",
     "send_goal",
 ]
 
@@ -181,13 +182,23 @@ def send_goal(
     Returns None, after logging an error naming ``name``, when the server is
     not available, the response times out, or the goal is rejected. A goal
     the server accepts after the response timed out has no owner, so it is
-    canceled when that response arrives.
+    canceled when that response arrives, and its feedback no longer reaches
+    ``feedback_callback``.
     """
     if not client.wait_for_server(timeout_sec=server_timeout):
         logger.error(f"{name} action server not available")
         return None
-    future = client.send_goal_async(goal, feedback_callback=feedback_callback)
+    owned = [True]
+    on_feedback = None
+    if feedback_callback is not None:
+
+        def on_feedback(msg):
+            if owned[0]:
+                feedback_callback(msg)
+
+    future = client.send_goal_async(goal, feedback_callback=on_feedback)
     if not wait_until(future.done, response_timeout, poll=_POLL_SEC):
+        owned[0] = False
         logger.error(f"{name} goal send timed out")
         future.add_done_callback(lambda late: _cancel_unowned(late, name=name, logger=logger))
         return None

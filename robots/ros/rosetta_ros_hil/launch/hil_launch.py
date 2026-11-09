@@ -25,7 +25,7 @@ HIL manager next to them:
   reward_classifier/policy_runner  the same, as a classifier (optional)
   episode_recorder                 rosetta_ros's episode_recorder_launch.py,
                                    recording the real action topics
-  hil_episode_manager                      this package's node
+  hil_episode_manager              this package's node
 
 Each included node gets a params file from this package's params/ layered over
 rosetta_ros's defaults; pass your own with robot_policy_params_file:=... and so on.

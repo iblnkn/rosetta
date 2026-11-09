@@ -538,7 +538,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 # rosbag2's custom_data, and the metadata.yaml update after close
                 # can't reach a recording that's already written.
                 provenance = provenance_entries(
-                    prompt=task, contract_text=self._contract_text, goal_id=self._goal_id_str(goal_handle)
+                    task=task, contract_text=self._contract_text, goal_id=self._goal_id_str(goal_handle)
                 )
                 discovered = self._open_writer(bag_dir, provenance)
                 writer_opened = True
@@ -568,7 +568,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 try:
                     write_provenance(
                         bag_dir,
-                        prompt=task,
+                        task=task,
                         contract_text=self._contract_text,
                         goal_id=self._goal_id_str(goal_handle),
                     )

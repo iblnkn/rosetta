@@ -41,6 +41,7 @@ PUBLIC_API = {
         "cancel_goal",
         "copy_fields",
         "finish_goal",
+        "request_cancel_all",
         "send_goal",
     },
     "rosetta_ros.lifecycle": {

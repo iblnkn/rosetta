@@ -164,7 +164,7 @@ subscriber gets the last one.
   `use_sim_time` that is sim time. The message's own `header.stamp` is
   unchanged.
 - After the bag closes, `metadata.yaml` gets `custom_data` keys:
-  `lerobot.operator_prompt` when the prompt is non-empty,
+  `rosetta.task` when the task is non-empty,
   `rosetta.contract_yaml` with `embed_contract`, and `rosetta.goal_id` (the
   goal UUID) for goal-started recordings.
 - A failed bag write ends the recording with `termination_reason: error` and

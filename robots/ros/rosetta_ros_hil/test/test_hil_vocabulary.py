@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""ManageEpisode declares every reason and outcome the HIL manager produces.
+"""ManageHILEpisode declares every reason and outcome the HIL manager produces.
 
 The shared reasons come from Rosetta's node toolkit; ManageHILEpisode must spell
 them the same way, and add its own on top.

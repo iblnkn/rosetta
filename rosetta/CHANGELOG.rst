@@ -15,6 +15,10 @@ Forthcoming
   for the class itself. ``Windows`` is the mapping a reader's ``prepare``
   takes, from frame key to tick offsets. ``rosetta.data.stats`` holds the
   exact normalization stats that were ``rerun_rosetta``'s.
+* **Breaking: a declared public Python API.** The public modules and the
+  names in each one's ``__all__`` are listed in
+  ``docs/reference/python-api.md`` and pinned by ``test/test_public_api.py``;
+  every other module is internal.
 * **Breaking: three seams, and core in layers.** ``rosetta.policies`` held
   both the offline ``DatasetWriter`` and the live ``PolicyRunner``. The writer
   is now ``rosetta.data``. Core's modules sit in layers (base, contract,
@@ -96,7 +100,7 @@ Forthcoming
   ``"executing"``/``"idle"`` label nothing reads.
 * Recordings now carry their provenance: the UUID of the ``RecordEpisode`` goal
   that produced a bag is written to ``rosetta.goal_id`` in the bag's
-  ``metadata.yaml``, beside the prompt and contract text. A client that kept its
+  ``metadata.yaml``, beside the task and contract text. A client that kept its
   goal id can find the bag later. Absent for service-started recordings, which
   have no goal.
 * Core's docstrings say "message" and "dataset dtype" where they said "ROS

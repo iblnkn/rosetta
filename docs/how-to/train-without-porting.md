@@ -112,7 +112,7 @@ frame numbering. Any LeRobot policy trains on them. A few things differ:
   too. `<key>_is_pad` is always false.
 - Every stream must use `align: {strategy: hold, timeline: receive}`. See
   [Use a receive-aligned contract](#use-a-receive-aligned-contract).
-- Each episode's task is the prompt the recorder stored in the recording. A
+- Each episode's task is the one the recorder stored in the recording. A
   contract with a `tasks` section is refused.
 - `--rosetta.shuffle=block` runs in one training process only. Rerun builds
   its streaming sample index for a single rank. Reading by index across

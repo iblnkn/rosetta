@@ -14,12 +14,12 @@
 
 """Bag metadata custom_data helpers: the recorder/porter seam.
 
-The episode recorder hands the operator prompt, embedded contract and goal id
+The episode recorder hands the episode's task, embedded contract and goal id
 to rosbag2 as ``custom_data`` when it opens a bag, and writes them into
 metadata.yaml's ``custom_data`` block again after the bag closes. The bag
 porter reads them back.
 Keeping the key constants and the read/write helpers in one module means a
-drifted key literal cannot silently stop the porter from finding prompts or
+drifted key literal cannot silently stop the porter from finding tasks or
 contracts in new bags. Readers default to empty on any absence.
 
 ROS-free (yaml/pathlib only).
@@ -34,7 +34,7 @@ import yaml
 
 BAG_METADATA_KEY = "rosbag2_bagfile_information"
 BAG_CUSTOM_DATA_KEY = "custom_data"
-BAG_PROMPT_KEY = "lerobot.operator_prompt"
+BAG_TASK_KEY = "rosetta.task"
 BAG_CONTRACT_KEY = "rosetta.contract_yaml"
 #: UUID of the RecordEpisode goal that produced the bag, as the canonical
 #: 8-4-4-4-12 hex string. Empty for a service-started recording, which has no
@@ -57,7 +57,7 @@ def read_custom_field(meta: dict[str, Any], key: str) -> str:
     """One custom_data value from loaded bag metadata ("" when absent).
 
     Bags recorded outside rosetta legitimately carry no custom_data, and the
-    porter treats that as no prompt and no contract. The isinstance guard also
+    porter treats that as no task and no contract. The isinstance guard also
     swallows a custom_data that parsed as a non-mapping, returning "".
     """
     custom = (meta.get(BAG_METADATA_KEY) or {}).get(BAG_CUSTOM_DATA_KEY) or {}
@@ -83,20 +83,20 @@ def update_custom_data(meta_path: Path, entries: dict[str, str]) -> None:
         yaml.safe_dump(meta, f, sort_keys=False)
 
 
-def provenance_entries(*, prompt: str = "", contract_text: str = "", goal_id: str = "") -> dict[str, str]:
-    """The custom_data entries for a bag's prompt, contract text, and goal id, empty values skipped."""
+def provenance_entries(*, task: str = "", contract_text: str = "", goal_id: str = "") -> dict[str, str]:
+    """The custom_data entries for a bag's task, contract text, and goal id, empty values skipped."""
     return {
         key: value
-        for key, value in ((BAG_PROMPT_KEY, prompt), (BAG_CONTRACT_KEY, contract_text), (BAG_GOAL_ID_KEY, goal_id))
+        for key, value in ((BAG_TASK_KEY, task), (BAG_CONTRACT_KEY, contract_text), (BAG_GOAL_ID_KEY, goal_id))
         if value
     }
 
 
-def write_provenance(bag_dir: Path, *, prompt: str = "", contract_text: str = "", goal_id: str = "") -> None:
-    """Store a closed bag's prompt, contract text, and goal id in its custom_data.
+def write_provenance(bag_dir: Path, *, task: str = "", contract_text: str = "", goal_id: str = "") -> None:
+    """Store a closed bag's task, contract text, and goal id in its custom_data.
 
     Empty values are skipped, and with nothing to store the file is not touched.
     """
-    entries = provenance_entries(prompt=prompt, contract_text=contract_text, goal_id=goal_id)
+    entries = provenance_entries(task=task, contract_text=contract_text, goal_id=goal_id)
     if entries:
         update_custom_data(Path(bag_dir) / "metadata.yaml", entries)
