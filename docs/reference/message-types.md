@@ -15,8 +15,8 @@ included.
 
 | Type | dtype | `select` | Entries |
 |---|---|---|---|
-| `sensor_msgs/msg/Image` | `video` | not used | Whole image. Encodings `rgb8`, `bgr8`, `rgba8`, `bgra8`, `mono8`, `8UC1`, matched without case. Output is RGB uint8, alpha dropped, mono copied to three channels. |
-| `sensor_msgs/msg/CompressedImage` | `video` | not used | Whole image, decoded with OpenCV (`cv2`, required). Channel order comes from the `format` string, BGR when it names none. |
+| `sensor_msgs/msg/Image` | `video` or `depth` | not used | Whole image. On a `video` key, encodings `rgb8`, `bgr8`, `rgba8`, `bgra8`, `mono8`, `8UC1`, matched without case; output is RGB uint8, alpha dropped, mono copied to three channels. On a `depth` key, `16UC1` (millimetres, divided by 1000) or `32FC1` (metres); output is `(h, w, 1)` float32 metres. A depth encoding on a `video` key, or a colour encoding on a `depth` key, fails. |
+| `sensor_msgs/msg/CompressedImage` | `video` or `depth` | not used | Whole image, decoded with OpenCV (`cv2`, required). On a `video` key, channel order comes from the `format` string, BGR when it names none. On a `depth` key, a 16-bit PNG from `compressed_image_transport` (`16UC1`, millimetres) or `compressed_depth_image_transport` (`16UC1`, or `32FC1` stored as inverse depth, where no return decodes to NaN); output is `(h, w, 1)` float32 metres. The `rvl` codec is not decoded. |
 | `tensor_msgs/msg/ExperimentalTensor` | `float32` | not used | Whole tensor, at the source's `shape`, which must equal the message's. Message dtypes `uint8`, `int8`, `int16`, `int32`, `int64`, `float16`, `float32`, `float64` and `bool`, one lane. `bfloat16` only in device memory. Empty `strides` means row-major. Cast to the source's `dtype`. From ros2/rosidl_buffer_backends, which RoboStack does not package. |
 | `sensor_msgs/msg/JointState` | `float64` | required | `position.<joint>`, `velocity.<joint>`, `effort.<joint>`. A bare `<joint>` means position. Joints are looked up by name. |
 | `trajectory_msgs/msg/JointTrajectory` | `float64` | required | First point only. `position.<joint>`, `velocity.<joint>`, `acceleration.<joint>`, `effort.<joint>`. The plurals `positions`, `velocities` and `accelerations` work too. A bare `<joint>` means position. |
@@ -36,9 +36,11 @@ A message that fails to decode is dropped. The failure is logged once per
 stream, and the recovery is logged when a message decodes again. These fail
 per message:
 
-- A depth image: `Image` encodings `mono16`, `16UC1`, `32FC1`, `32FC`, and a
-  `CompressedImage` whose `format` names a depth encoding or
-  `compressedDepth`.
+- An `Image` whose encoding is not its key's kind: a depth encoding on a
+  `video` key, a colour encoding on a `depth` key, or `mono16` (16-bit grey,
+  not depth) anywhere. A `CompressedImage` whose `format` names a depth
+  encoding on a `video` key, a colour encoding or the `rvl` codec on a
+  `depth` key, or whose PNG is not 16-bit single-channel.
 - An `Image` with an empty or unlisted encoding.
 - A joint or DOF name that is not in the message.
 - A `JointTrajectory` with no points.

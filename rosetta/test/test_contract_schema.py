@@ -755,3 +755,65 @@ def test_action_shape_must_be_a_vector(tmp_path):
     shaped = f"    channel: {{topic: /cmd, type: fake/Data}}\n{align}    shape: [2, 2]\n"
     assert action in BASE
     _expect_error(tmp_path, BASE.replace(action, shaped), "must have one dimension")
+
+
+# ---------------------------------------------------------------------------
+# Depth images: dtype depth, (h, w, 1) float32 in metres, with a range
+# ---------------------------------------------------------------------------
+
+DEPTH = (
+    BASE
+    + """
+  observation.images.depth:
+    channel: {topic: /depth, type: fake/Vector, dtype: depth}
+    align: {strategy: hold, timeline: arrival}
+    range: [0.2, 4.0]
+    apply: [resize: [8, 8]]
+"""
+)
+
+
+def test_a_depth_image_is_one_float32_channel_in_metres(tmp_path):
+    from rosetta.contract.specs import iter_observation_specs
+
+    c = _load(tmp_path, _move_actions_last(DEPTH))
+    depth = next(s for s in iter_observation_specs(c) if s.key == "observation.images.depth")
+    assert (depth.dtype, depth.shape, depth.source.range) == ("depth", (8, 8, 1), (0.2, 4.0))
+
+
+def test_a_depth_image_needs_its_range(tmp_path):
+    text = DEPTH.replace("    range: [0.2, 4.0]\n", "")
+    _expect_error(tmp_path, _move_actions_last(text), "needs 'range: ")
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        pytest.param(DEPTH.replace(", dtype: depth", ""), "for depth images only", id="range-on-rgb"),
+        pytest.param(DEPTH.replace("range: [0.2, 4.0]", "range: [4.0, 0.2]"), "min below max", id="min-above-max"),
+        pytest.param(DEPTH.replace("range: [0.2, 4.0]", "range: [1]"), r"must be \[min, max\]", id="one-bound"),
+        pytest.param(
+            BASE.replace(OBS_CHANNEL, "channel: {topic: /state, type: fake/Vector, dtype: depth}"),
+            "reserved for observation.images",
+            id="depth-on-state",
+        ),
+    ],
+)
+def test_depth_and_range_are_refused_where_they_make_no_sense(text, match, tmp_path):
+    _expect_error(tmp_path, _move_actions_last(text), match)
+
+
+def test_range_on_an_action_is_refused(tmp_path):
+    text = BASE.replace(
+        "    select: [a]\n", "    select: [a]\n    range: [0.0, 1.0]\n"
+    )  # the last select is the action's
+    _expect_error(tmp_path, text, "for depth images only")
+
+
+def _move_actions_last(text):
+    """DEPTH appends the image after ``actions``; put it under ``observations``."""
+    if "  observation.images.depth:" not in text:
+        return text
+    head, _, tail = text.partition("actions:")
+    actions, _, image = tail.partition("  observation.images.depth:")
+    return head + "  observation.images.depth:" + image + "actions:" + actions

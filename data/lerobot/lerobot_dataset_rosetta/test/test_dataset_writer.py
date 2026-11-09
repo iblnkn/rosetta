@@ -169,3 +169,51 @@ def test_shaped_stream_is_stored_at_its_shape(tmp_path: Path, ds_root: Path):
     assert info["features"]["observation.features"]["shape"] == [2, 3]
     item = LeRobotDataset("smoke/ds", root=ds_root)[1]
     assert tuple(item["observation.features"].shape) == (2, 3)
+
+
+DEPTH_CONTRACT_YAML = CONTRACT_YAML.replace(
+    "observations:\n",
+    """observations:
+  observation.images.depth:
+    channel: {topic: /depth, type: sensor_msgs/msg/Image, dtype: depth}
+    align: {strategy: hold, timeline: receive}
+    range: [0.2, 4.0]
+    apply: [{resize: [16, 16]}]
+""",
+)
+
+
+def test_a_depth_key_is_a_one_channel_video_feature_encoded_within_its_range(tmp_path: Path, monkeypatch):
+    import lerobot_dataset_rosetta.dataset_writer as writer_mod
+
+    configured = []
+    real = writer_mod.DepthEncoderConfig
+    monkeypatch.setattr(writer_mod, "DepthEncoderConfig", lambda **kw: configured.append(kw) or real(**kw))
+    path = tmp_path / "depth.yaml"
+    path.write_text(DEPTH_CONTRACT_YAML)
+    writer = _open_writer(path)
+
+    assert configured == [{"depth_min": 0.2, "depth_max": 4.0}]
+    feature = writer._ds.meta.features["observation.images.depth"]
+    assert (feature["dtype"], tuple(feature["shape"])) == ("video", (16, 16, 1))
+    assert "observation.images.depth" in writer._ds.meta.depth_keys
+    frame = _frame(0)
+    frame["observation.images.depth"] = np.full((16, 16, 1), 1.5, dtype=np.float32)
+    writer.add_frame(frame)  # float32 metres are what LeRobot's writer takes
+    writer.discard_episode()
+
+
+def test_depth_keys_with_different_ranges_are_refused(tmp_path: Path):
+    text = DEPTH_CONTRACT_YAML.replace(
+        "  observation.state:",
+        """  observation.images.far:
+    channel: {topic: /far, type: sensor_msgs/msg/Image, dtype: depth}
+    align: {strategy: hold, timeline: receive}
+    range: [0.5, 10.0]
+    apply: [{resize: [16, 16]}]
+  observation.state:""",
+    )
+    path = tmp_path / "two.yaml"
+    path.write_text(text)
+    with pytest.raises(ValueError, match="one range"):
+        _open_writer(path)

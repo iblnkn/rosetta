@@ -341,7 +341,7 @@ def test_tensor_on_an_image_key_must_be_uint8(dtype):
         image_resize=(4, 6),
     )
     image = np.full((8, 10, 3), 0.5, dtype=dtype)
-    with pytest.raises(ValueError, match=f"is {dtype}; an image tensor is uint8"):
+    with pytest.raises(ValueError, match=f"is {dtype}; a video image tensor is uint8"):
         decode_value(_message(image), spec)
 
 

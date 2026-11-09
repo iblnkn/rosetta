@@ -19,7 +19,7 @@ Register a new decoder with @register_decoder to support a message type
 that isn't handled here yet.
 
 Decoders declare their output dtype at registration time. This is the
-single source of truth for what LeRobot dtype the decoder produces.
+single source of truth for what dataset dtype the decoder produces.
 
 Selector-driven decoders (JointState, Imu, Odometry, Twist, TwistStamped,
 MultiDOFCommand, JointTrajectory, Joy) require ``select`` in the contract —
@@ -31,11 +31,16 @@ contract (see decode_value's width gate).
 
 Image Encoding Support
 ----------------------
-All images are normalized to HWC uint8 RGB format for LeRobot compatibility.
-
-Supported raw encodings are the keys of IMAGE_ENCODINGS (from
+An image decodes to the form core gives its key's dtype
+(``rosetta.contract.specs.IMAGE_DTYPES``); this is where the message's
+encoding is normalized to it. A ``video`` key is ``(height, width, 3)``
+uint8 RGB: the raw encodings are the keys of IMAGE_ENCODINGS (from
 sensor_msgs/image_encodings.h): rgb8/bgr8, rgba8/bgra8 (alpha dropped),
-mono8/8uc1 (replicated to 3 channels). To add one, add a table entry.
+mono8/8uc1 (replicated to 3 channels). A ``depth`` key is ``(height, width,
+1)`` float32 metres: ``16UC1`` (millimetres, REP 118) is divided by 1000 and
+``32FC1`` is taken as is (DEPTH_ENCODINGS). ``mono16`` is 16-bit grey, not
+depth, and is unsupported. A depth encoding on a ``video`` key, or a colour
+encoding on a ``depth`` key, is an error naming the key's dtype.
 
 A raw image whose data arrives in device memory (a CUDA-backed rosidl
 Buffer) decodes there, to the same bytes, as a torch tensor (see
@@ -48,11 +53,14 @@ DLTensor: dtype, shape, element strides, byte offset and data. The stream
 declares its shape (``shape:``) and dtype; the decoder checks the message's
 shape against it and casts to the dtype. Data in device memory stays there.
 
-Depth encodings (mono16, 16uc1, 32fc1, 32fc) are NOT supported and will raise
-DepthEncodingNotSupported — on the raw path (message ``encoding``) and the
-compressed path (``format``, including compressedDepth). LeRobot does not
-currently have proper depth image handling - it forces all images through
-RGB conversion which causes precision loss. See DEPTH_ENCODINGS for details.
+A ``CompressedImage`` on a ``depth`` key is a 16-bit PNG of a depth map.
+compressed_image_transport writes a ``16UC1`` image as a plain PNG of
+millimetres (``format`` "16UC1; png compressed"). compressed_depth_image_transport
+(``format`` "<encoding>; compressedDepth png") prefixes a 12-byte header, an
+int32 format tag and two float32 quantization parameters, and stores a
+``32FC1`` image as inverse depth: metres are ``a / (q - b)``, and a zero
+means no return, which decodes to NaN as the transport's own decoder does.
+Its RVL codec ("compressedDepth rvl") is not decoded.
 """
 
 from __future__ import annotations
@@ -70,9 +78,9 @@ try:
 except ImportError:
     cv2 = None  # type: ignore[assignment]
 
-from rosetta.arrays import take
+from rosetta.arrays import take, to_host
 from rosetta.codecs import register_decoder
-from rosetta.contract.specs import DECODED_IMAGE_CHANNELS
+from rosetta.contract.specs import image_channels, image_pixel_dtype
 from rosetta_ros.buffers import DLPACK_DTYPES, message_bytes, message_tensor
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
@@ -83,19 +91,16 @@ from rosetta_ros.field_access import (
     parse_joy_selector,
 )
 
-DEPTH_ENCODINGS = frozenset({"mono16", "16uc1", "32fc1", "32fc"})
-"""
-Depth image encodings — rejected at decode due to LeRobot limitations.
+DEPTH_ENCODINGS: dict[str, tuple[Any, float]] = {
+    # encoding -> (stored pixel dtype, metres per unit)
+    "16uc1": (np.uint16, 0.001),
+    "32fc1": (np.float32, 1.0),
+    "32fc": (np.float32, 1.0),
+}
+"""Depth encodings a ``depth`` key decodes, each with its stored dtype and its unit in metres."""
 
-LeRobot currently lacks proper depth image handling:
-- Forces all images through PIL.convert("RGB")
-- No depth-specific normalization or transforms
-- Precision loss when converting uint16/float32 to uint8
-
-Pixel encoding is a decode-time concern (read from the message's ``encoding``
-field), not a contract declaration — which is why this lives here, not in
-the contract schema.
-"""
+COMPRESSED_DEPTH_HEADER = np.dtype([("format", "i4"), ("quant_a", "f4"), ("quant_b", "f4")])
+"""compressed_depth_image_transport's ConfigHeader, memcpy'd ahead of the PNG in host byte order."""
 
 if TYPE_CHECKING:
     from rosetta.contract.specs import StreamSpec
@@ -140,29 +145,20 @@ class ImageDataMissing(ValueError):
     """
 
 
-class DepthEncodingNotSupported(ValueError):
+def decode_ros_image(msg, dtype: str = "video") -> Any:
     """
-    Raised when a depth image encoding is encountered.
+    Decode a ROS Image message to the form its key's ``dtype`` takes.
 
-    LeRobot does not currently have proper depth image support.
-    See: https://github.com/huggingface/lerobot
-    """
-
-
-def decode_ros_image(msg) -> Any:
-    """
-    Decode a ROS Image message to an HWC uint8 RGB array.
-
-    Host data decodes to numpy. Device data decodes in device memory, to the
-    same bytes, as an array of the backend that imported it. Resizing is
-    handled by the ``resize`` operator in the entry's ``apply`` pipeline, not
-    here.
+    ``video``: an HWC uint8 RGB array. Host data decodes to numpy. Device
+    data decodes in device memory, to the same bytes, as an array of the
+    backend that imported it. ``depth``: an ``(h, w, 1)`` float32 array in
+    metres, on the host. Resizing is handled by the ``resize`` operator in
+    the entry's ``apply`` pipeline, not here.
 
     Raises
     ------
-        DepthEncodingNotSupported: If encoding is a depth format
         ImageDataMissing: If the message carries no pixel data
-        ValueError: If encoding is not supported or missing
+        ValueError: If the encoding is missing, unsupported, or not the key's kind
 
     """
     h, w = int(msg.height), int(msg.width)
@@ -172,12 +168,12 @@ def decode_ros_image(msg) -> Any:
         # is not — every sensor_msgs/Image has the field by construction.
         raise ValueError("Image message has no encoding.")
     enc = enc.lower()
+    if dtype == "depth":
+        return _decode_depth(msg, h, w, enc)
     if enc in DEPTH_ENCODINGS:
-        raise DepthEncodingNotSupported(
-            f"Depth image encoding '{enc}' is not supported. "
-            f"LeRobot does not currently have proper depth image handling - it forces all images "
-            f"through RGB conversion which causes precision loss for depth data. "
-            f"Remove this observation from your contract or wait for LeRobot depth support."
+        raise ValueError(
+            f"Image encoding '{enc}' is a depth map, and this key is an RGB image (dtype video). "
+            f"Declare the key with dtype: depth and a range."
         )
     if enc not in IMAGE_ENCODINGS:
         raise ValueError(f"Unsupported image encoding: '{enc}'. Supported: {sorted(IMAGE_ENCODINGS)}")
@@ -208,11 +204,31 @@ def decode_ros_image(msg) -> Any:
     return pixels
 
 
+def _decode_depth(msg, h: int, w: int, enc: str) -> np.ndarray:
+    """A depth message as ``(h, w, 1)`` float32 metres, on the host."""
+    if enc not in DEPTH_ENCODINGS:
+        raise ValueError(
+            f"Image encoding '{enc}' is not a depth map; a depth key takes {sorted(DEPTH_ENCODINGS)} "
+            f"(mono16 is 16-bit grey, not depth)."
+        )
+    stored, metres = DEPTH_ENCODINGS[enc]
+    itemsize = np.dtype(stored).itemsize
+    if len(msg.data) == 0:
+        raise ImageDataMissing(f"Image message has no data for its {h}x{w} {enc} depth map")
+    raw = to_host(message_bytes(msg.data))  # a depth map decodes on the host
+    step = int(msg.step) or w * itemsize
+    rows = raw.reshape(h, step)[:, : w * itemsize]
+    pixels = np.ascontiguousarray(rows).view(stored).reshape(h, w, 1)
+    return (pixels.astype(np.float32) * np.float32(metres)) if metres != 1.0 else pixels.astype(np.float32)
+
+
 @register_decoder("sensor_msgs/msg/Image", dtype="video", device_capable=True)
 def _dec_image(msg: Any, spec: StreamSpec) -> Any:
-    """Decode sensor_msgs/Image to full-resolution HWC uint8 RGB."""
-    _ = spec  # Encoding comes from the message itself; nothing to select.
-    return decode_ros_image(msg)
+    """Decode sensor_msgs/Image at full resolution.
+
+    HWC uint8 RGB for a ``video`` key, ``(h, w, 1)`` float32 metres for a ``depth`` key.
+    """
+    return decode_ros_image(msg, "video" if spec is None else spec.dtype)
 
 
 @register_decoder("sensor_msgs/msg/CompressedImage", dtype="video")
@@ -223,25 +239,21 @@ def _dec_compressed_image(msg: Any, spec: StreamSpec) -> np.ndarray:
     Supports jpeg, png, and other formats via cv2 (required — see module
     header: a fallback decoder would break bag/live pixel parity). Resizing
     is handled by the ``resize`` operator in the entry's ``apply`` pipeline, not here.
+    On a ``depth`` key the message is a depth PNG (see the module docstring),
+    decoded to ``(h, w, 1)`` float32 metres.
     """
-    _ = spec  # Selection/resize handled by the operator pipeline, not the codec.
     fmt = (getattr(msg, "format", "") or "").lower()
+    if spec is not None and spec.dtype == "depth":
+        return _decode_compressed_depth(msg, fmt)
     # A depth stream (16UC1/32FC1, or compressed_depth_image_transport's PNGs)
     # would sail through IMREAD_COLOR as silently-downcast 8-bit garbage —
-    # reject it loudly, exactly like the raw-Image path does.
+    # reject it loudly.
     if "compresseddepth" in fmt or fmt.split(";", 1)[0].strip() in DEPTH_ENCODINGS:
-        raise DepthEncodingNotSupported(
-            f"CompressedImage format '{msg.format}' is a depth stream; depth images "
-            f"are not supported (see DEPTH_ENCODINGS)."
+        raise ValueError(
+            f"CompressedImage format '{msg.format}' is a depth map, and this key is an RGB image (dtype video). "
+            f"Declare the key with dtype: depth and a range."
         )
-    if cv2 is None:
-        raise ImportError(
-            "CompressedImage decode requires opencv-python (cv2). There is "
-            "deliberately no fallback: different JPEG decoders produce "
-            "different pixels, which would silently break bag/live parity — "
-            "install cv2 instead."
-        )
-    data = np.frombuffer(msg.data, dtype=np.uint8)
+    data = _compressed_bytes(msg)
     img = cv2.imdecode(data, cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError(f"cv2.imdecode failed for format: {msg.format}")
@@ -253,6 +265,62 @@ def _dec_compressed_image(msg: Any, spec: StreamSpec) -> np.ndarray:
     if not order.startswith("rgb"):
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     return img
+
+
+def _compressed_bytes(msg) -> np.ndarray:
+    """The message's bytes as a uint8 array, once cv2 is known to be there."""
+    if cv2 is None:
+        raise ImportError(
+            "CompressedImage decode requires opencv-python (cv2). There is "
+            "deliberately no fallback: different JPEG decoders produce "
+            "different pixels, which would silently break bag/live parity — "
+            "install cv2 instead."
+        )
+    return np.frombuffer(msg.data, dtype=np.uint8)
+
+
+def _decode_compressed_depth(msg, fmt: str) -> np.ndarray:
+    """A depth PNG from either image transport as ``(h, w, 1)`` float32 metres."""
+    encoding, _, codec = (part.strip() for part in fmt.partition(";"))
+    if encoding not in DEPTH_ENCODINGS:
+        raise ValueError(
+            f"CompressedImage format '{msg.format}' is not a depth map; a depth key takes "
+            f"{sorted(DEPTH_ENCODINGS)} as a PNG from compressed_image_transport or compressed_depth_image_transport."
+        )
+    if "rvl" in codec:
+        raise ValueError(
+            f"CompressedImage format '{msg.format}' is RVL-compressed depth, which is not decoded. "
+            f"Publish the depth image as png (compressed_depth_image_transport's default) or record the raw topic."
+        )
+    data = _compressed_bytes(msg)
+    stored, metres = DEPTH_ENCODINGS[encoding]
+    header = None
+    if "compresseddepth" in codec:
+        if data.size <= COMPRESSED_DEPTH_HEADER.itemsize:
+            raise ValueError(
+                f"CompressedImage '{msg.format}' has no data past its {COMPRESSED_DEPTH_HEADER.itemsize}-byte header"
+            )
+        header = data[: COMPRESSED_DEPTH_HEADER.itemsize].view(COMPRESSED_DEPTH_HEADER)[0]
+        data = data[COMPRESSED_DEPTH_HEADER.itemsize :]
+    elif stored is np.float32:
+        raise ValueError(
+            f"CompressedImage format '{msg.format}' names a 32-bit depth map outside compressed_depth_image_transport, "
+            f"which is the only transport that encodes one."
+        )
+    png = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    if png is None or png.ndim != 2 or png.dtype != np.uint16:
+        found = "nothing" if png is None else f"a {png.dtype} image of shape {png.shape}"
+        raise ValueError(f"CompressedImage '{msg.format}' should hold a 16-bit single-channel PNG; cv2 decoded {found}")
+    if stored is np.float32:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            depth = np.where(
+                png != 0,
+                np.float32(header["quant_a"]) / (png.astype(np.float32) - np.float32(header["quant_b"])),
+                np.float32(np.nan),
+            )
+    else:
+        depth = png.astype(np.float32) * np.float32(metres)
+    return np.ascontiguousarray(depth, dtype=np.float32).reshape(*png.shape, 1)
 
 
 # =============================================================================
@@ -317,25 +385,26 @@ def _dec_tensor(msg: Any, spec: StreamSpec) -> Any:
     """Decode tensor_msgs/ExperimentalTensor to the stream's declared shape and dtype.
 
     On an image key the spec's shape and dtype describe the frame after its
-    operators (resized, ``'video'``), so the tensor decodes like any image:
-    full-resolution HWC uint8 RGB, at its declared ``shape`` or else its own,
-    and the resize runs after.
+    operators (resized, ``video`` or ``depth``), so the tensor decodes like
+    any image: full resolution at the key's channel count and pixel dtype, at
+    its declared ``shape`` or else its own, and the resize runs after.
     """
     if spec.is_image:
+        channels, pixel = image_channels(spec.dtype), image_pixel_dtype(spec.dtype)
         shape = spec.source.shape or tuple(int(n) for n in msg.shape)
-        if len(shape) != 3 or shape[2] != DECODED_IMAGE_CHANNELS:
+        if len(shape) != 3 or shape[2] != channels:
             raise ValueError(
                 f"ExperimentalTensor on image key '{spec.key}' has shape {list(shape)}; "
-                f"an image tensor is (height, width, {DECODED_IMAGE_CHANNELS}) RGB"
+                f"a {spec.dtype} image tensor is (height, width, {channels})"
             )
         msg_dtype = DLPACK_DTYPES.get((int(msg.dtype_code), int(msg.dtype_bits)))
-        if msg_dtype != "uint8" or int(msg.dtype_lanes) != 1:
+        if msg_dtype != pixel or int(msg.dtype_lanes) != 1:
             # Casting a float image to uint8 would truncate [0, 1] pixels to black.
             raise ValueError(
                 f"ExperimentalTensor on image key '{spec.key}' is {msg_dtype or 'an unsupported dtype'}; "
-                f"an image tensor is uint8"
+                f"a {spec.dtype} image tensor is {pixel}"
             )
-        return decode_tensor(msg, shape, "uint8")
+        return decode_tensor(msg, shape, pixel)
     return decode_tensor(msg, spec.shape, spec.dtype)
 
 

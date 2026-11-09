@@ -22,7 +22,8 @@ its transforms, so training normalizes the values the policy sees live.
 - a numeric key: ``count``, ``mean``, ``std`` (population), ``min``, ``max``
   and the quantiles in :data:`QUANTILES` (numpy's linear interpolation), per
   element, in the contract's units;
-- an image key: the same per channel, in pixel values 0..255;
+- an image key: the same per channel, in pixel values 0..255 for ``video``
+  and in metres for ``depth``, exact to its ``range`` over 65536 bins;
 - a string key: nothing.
 
 ``count`` is the number of frames. Sufficient statistics from several episodes
@@ -37,13 +38,16 @@ from typing import Any
 
 import numpy as np
 
-from ..frames.layout import FrameLayout
+from ..frames.layout import FrameLayout, KeyLayout
 
 __all__ = [
+    "DEPTH_LEVELS",
     "LEVELS",
     "QUANTILES",
     "frame_stats",
     "histogram_stats",
+    "image_histogram",
+    "image_levels",
     "merge_stats",
     "quantile_name",
     "sufficient_statistics",
@@ -54,7 +58,38 @@ QUANTILES = (0.01, 0.10, 0.50, 0.90, 0.99)
 """The quantiles reported, named ``q01`` ... ``q99`` (LeRobot's defaults and names)."""
 
 LEVELS = 256
-"""Pixel values an image histogram counts (uint8)."""
+"""Pixel values a ``video`` image histogram counts (uint8)."""
+
+DEPTH_LEVELS = 65536
+"""Bins a ``depth`` image histogram counts, over the key's ``range``."""
+
+
+def image_levels(key: "KeyLayout") -> np.ndarray:
+    """The value each histogram bin of image ``key`` stands for: 0..255, or bin centres across a depth range."""
+    if key.dtype == "depth":
+        lo, hi = key.slices[0].spec.source.range
+        return lo + (np.arange(DEPTH_LEVELS) + 0.5) * (hi - lo) / DEPTH_LEVELS
+    return np.arange(LEVELS, dtype=np.float64)
+
+
+def image_histogram(image: Any, key: "KeyLayout") -> np.ndarray:
+    """Per-channel ``(channels, bins)`` histogram of one image of ``key``.
+
+    Depth is binned on its range, clipped, and a pixel with no return (NaN)
+    is left out: it measured no depth.
+    """
+    image = np.asarray(image)
+    channels = image.shape[-1]
+    if key.dtype == "depth":
+        lo, hi = key.slices[0].spec.source.range
+
+        def depth_bins(values: np.ndarray) -> np.ndarray:
+            values = values[~np.isnan(values)]
+            bins = np.clip((values - lo) / (hi - lo) * DEPTH_LEVELS, 0, DEPTH_LEVELS - 1).astype(np.int64)
+            return np.bincount(bins, minlength=DEPTH_LEVELS)
+
+        return np.stack([depth_bins(image[..., c].ravel()) for c in range(channels)])
+    return np.stack([np.bincount(image[..., c].ravel(), minlength=LEVELS) for c in range(channels)])
 
 
 def value_stats(values: np.ndarray) -> dict[str, np.ndarray]:
@@ -71,21 +106,22 @@ def value_stats(values: np.ndarray) -> dict[str, np.ndarray]:
     return stats
 
 
-def histogram_stats(histograms: np.ndarray, frames: int) -> dict[str, np.ndarray]:
-    """Per-channel stats of uint8 pixels from ``(channels, 256)`` histograms, as if computed on every pixel.
+def histogram_stats(histograms: np.ndarray, frames: int, levels: np.ndarray | None = None) -> dict[str, np.ndarray]:
+    """Per-channel stats from ``(channels, bins)`` histograms, as if computed on every pixel.
 
-    Quantiles follow numpy's linear interpolation between the order statistics
-    the histogram holds.
+    ``levels`` is the value each bin stands for (:func:`image_levels`);
+    0..255 when omitted. Quantiles follow numpy's linear interpolation between
+    the order statistics the histogram holds.
     """
-    levels = np.arange(LEVELS)
+    levels = np.arange(LEVELS, dtype=np.float64) if levels is None else np.asarray(levels, dtype=np.float64)
     pixels = histograms.sum(axis=1)
     mean = histograms @ levels / pixels
     stats = {
         "count": np.array([frames]),
         "mean": mean,
         "std": np.sqrt((histograms * (levels - mean[:, None]) ** 2).sum(axis=1) / pixels),
-        "min": np.array([np.flatnonzero(h)[0] for h in histograms], dtype=np.float64),
-        "max": np.array([np.flatnonzero(h)[-1] for h in histograms], dtype=np.float64),
+        "min": np.array([levels[np.flatnonzero(h)[0]] for h in histograms], dtype=np.float64),
+        "max": np.array([levels[np.flatnonzero(h)[-1]] for h in histograms], dtype=np.float64),
     }
     cumulative = histograms.cumsum(axis=1)
     for q in QUANTILES:
@@ -94,7 +130,7 @@ def histogram_stats(histograms: np.ndarray, frames: int) -> dict[str, np.ndarray
             position = q * (pixels[c] - 1)
             lo = int(np.floor(position))
             hi = min(lo + 1, pixels[c] - 1)
-            at = np.searchsorted(cumulative[c], [lo, hi], side="right")
+            at = levels[np.searchsorted(cumulative[c], [lo, hi], side="right")]
             value.append(at[0] + (position - lo) * (at[1] - at[0]))
         stats[quantile_name(q)] = np.array(value, dtype=np.float64)
     return stats
@@ -108,8 +144,9 @@ def sufficient_statistics(frames: Iterable[dict[str, Any]], layout: FrameLayout)
     """The frame count and, per key, what exact stats need: numeric values stacked, image histograms.
 
     A numeric key gives its values, ``(frames, *shape)``. An image key gives
-    per-channel histograms of its uint8 pixels, ``(channels, 256)``. String
-    keys give nothing.
+    per-channel histograms, ``(channels, 256)`` of uint8 pixels for ``video``
+    and ``(1, 65536)`` over its ``range`` for ``depth``. String keys give
+    nothing.
 
     Raises:
         RuntimeError: If ``frames`` is empty.
@@ -125,11 +162,8 @@ def sufficient_statistics(frames: Iterable[dict[str, Any]], layout: FrameLayout)
             if category == "numeric":
                 values.setdefault(key, []).append(np.asarray(frame[key], dtype=np.float64))
             elif category == "image":
-                image = frame[key]
-                channels = image.shape[-1]
-                hist = histograms.setdefault(key, np.zeros((channels, LEVELS), dtype=np.int64))
-                for c in range(channels):
-                    hist[c] += np.bincount(image[..., c].ravel(), minlength=LEVELS)
+                hist = image_histogram(frame[key], layout[key])
+                histograms[key] = hist if key not in histograms else histograms[key] + hist
     if not count:
         raise RuntimeError("Episode has no frames to compute stats from")
     return count, {**{key: np.stack(rows) for key, rows in values.items()}, **histograms}
@@ -157,7 +191,7 @@ def merge_stats(
     for key in layout.keys:
         category = layout[key].category
         if category == "image":
-            stats[key] = histogram_stats(sum(payload[key] for _, payload in parts), count)
+            stats[key] = histogram_stats(sum(payload[key] for _, payload in parts), count, image_levels(layout[key]))
         elif category == "numeric":
             stats[key] = value_stats(np.concatenate([payload[key] for _, payload in parts]))
     return stats

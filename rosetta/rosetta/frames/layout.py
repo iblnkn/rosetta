@@ -75,6 +75,7 @@ from ..contract.specs import (
     ActionStreamSpec,
     ObservationStreamSpec,
     StreamSpec,
+    image_pixel_dtype,
     spec_category,
     validate_key_groups,
 )
@@ -102,6 +103,7 @@ def _feature(spec: ObservationStreamSpec) -> dict[str, Any]:
     if spec.is_image:
         if not spec.image_resize:
             raise ValueError(f"Image spec '{spec.key}' must have image_resize")
+        # A depth image is "video" with one channel: LeRobot's own spelling, which its loader reads as a depth map.
         return {"dtype": "video", "shape": spec.shape, "names": ["height", "width", "channels"]}
 
     if spec.dtype == "string":
@@ -191,9 +193,9 @@ class KeyLayout:
 
     @property
     def np_dtype(self) -> Any:
-        """Numpy dtype of the key's values: uint8 for an image. String keys have none."""
+        """Numpy dtype of the key's values: the image dtype's pixel dtype for an image. String keys have none."""
         if self.category == "image":
-            return np.dtype(np.uint8)
+            return np.dtype(image_pixel_dtype(self.dtype))
         if self.category != "numeric":
             raise ValueError(
                 f"Key '{self.key}' is category '{self.category}' ('{self.dtype}'); "

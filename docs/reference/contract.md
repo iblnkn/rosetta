@@ -52,7 +52,11 @@ file is a YAML error. A frame key declared in two sections is an error.
 | `teleop.feedback` | no | optional, numeric | required | no | yes | no |
 
 An image key starts with `observation.images.`. An image key in any section
-other than `observations` is an error.
+other than `observations` is an error. An image key is an RGB image, `(h, w,
+3)` uint8, unless its channel declares `dtype: depth`: then it is a depth
+map, `(h, w, 1)` float32 in metres, and its source needs `range: [min, max]`,
+the distances in metres its statistics are binned on and a dataset's depth
+encoder quantizes within.
 
 With the `policy_runner_node` parameter `is_classifier` set, the runner
 publishes the policy output on the `rewards` channels instead of `actions`.
@@ -84,7 +88,7 @@ observation.state:
 | `topic` | yes | Non-empty string. |
 | `type` | yes | Message type such as `sensor_msgs/msg/JointState`. Must import. |
 | `qos` | no | See [`qos`](#qos). |
-| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`. Decoded values are cast to it. |
+| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`, `depth`. Decoded values are cast to it. `video` (RGB) and `depth` are for image keys. |
 | `decoder` | no | Custom decoder as `module.path:function`. Every section except `tasks`, `adjunct` and `teleop.events`. See [Custom codecs](message-types.md#custom-codecs). |
 | `encoder` | no | Custom encoder as `module.path:function`. `actions` and `teleop.feedback` only. |
 | `safety` | no | `actions` only. `none` (default), `zeros` or `hold`. |
@@ -97,8 +101,8 @@ import, or a missing function is an error.
 
 `dtype` resolves in this order: the explicit value, `video` for an image key,
 `float64` for a channel with a custom `decoder`, otherwise the built-in
-decoder's dtype. An explicit dtype other than `video` on an image key is an
-error. `video` on any other key is an error.
+decoder's dtype. An explicit dtype other than `video` or `depth` on an image
+key is an error. `video` or `depth` on any other key is an error.
 
 An `observations`, record-only or `teleop.input` source needs a built-in or
 custom decoder at load, even with an explicit `dtype`. An `actions` or
@@ -233,6 +237,22 @@ observation.features:
 whose shape comes from `resize`. An `actions`, `rewards` or `teleop.feedback`
 source publishes a vector, so its `shape` has one dimension. A source of a
 multi-source key needs `select`, so `shape` is for single-source keys.
+
+### `range`
+
+A depth image's `[min, max]` in metres, required on a `dtype: depth` source
+and an error anywhere else. Its statistics are binned on it (65536 bins, so
+quantiles are exact to the range over 65536) and the LeRobot writer's depth
+encoder quantizes within it; a contract's depth keys must share one `range`
+for that writer.
+
+```yaml
+observation.images.depth:
+  channel: {topic: /camera/depth/image_rect_raw, type: sensor_msgs/msg/Image, dtype: depth}
+  align: {strategy: hold, timeline: receive}
+  range: [0.2, 4.0]
+  apply: [resize: [240, 320]]
+```
 
 ### `apply`
 

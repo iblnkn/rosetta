@@ -403,3 +403,34 @@ def test_shared_key_with_a_device_part_concatenates_on_the_host():
     frame = FrameLayout(specs).assemble([FakeDeviceArray(np.array([1.0, 2.0], np.float32)), np.array([3.0])])
     assert isinstance(frame["observation.state"], np.ndarray)
     np.testing.assert_array_equal(frame["observation.state"], np.array([1, 2, 3], np.float32))
+
+
+def depth_spec(key, *, resize=(8, 8), range_=(0.2, 4.0)):
+    return obs_spec(
+        key,
+        [],
+        topic="/depth",
+        dtype="depth",
+        is_image=True,
+        image_resize=resize,
+        source=Source(
+            channel=Channel(topic="/depth", type="sensor_msgs/msg/Image", dtype="depth"),
+            align=Align("hold", "receive"),
+            range=range_,
+        ),
+    )
+
+
+def test_a_depth_image_assembles_as_one_float32_channel_and_zero_fills():
+    layout = FrameLayout([depth_spec("observation.images.depth")])
+    assert layout["observation.images.depth"].np_dtype == np.float32
+    assert layout.features()["observation.images.depth"] == {
+        "dtype": "video",
+        "shape": (8, 8, 1),
+        "names": ["height", "width", "channels"],
+    }
+    depth = np.full((8, 8, 1), 1.5, dtype=np.float32)
+    assert layout.assemble([depth])["observation.images.depth"].dtype == np.float32
+    np.testing.assert_array_equal(layout.assemble([depth])["observation.images.depth"], depth)
+    zeros = layout.assemble([None])["observation.images.depth"]
+    assert zeros.dtype == np.float32 and zeros.shape == (8, 8, 1) and not zeros.any()

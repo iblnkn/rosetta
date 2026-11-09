@@ -4,6 +4,10 @@ Changelog for package lerobot_dataset_rosetta
 
 Forthcoming
 -----------
+* A ``dtype: depth`` key writes a LeRobot depth map: a ``video`` feature of
+  one channel, encoded with ``DepthEncoderConfig`` within the contract's
+  ``range`` (every depth key must share one). ``LeRobotView`` leaves depth
+  stats in metres instead of dividing by 255.
 * ``find_contract_for_pretrained`` never fetches the dataset's ``root`` from
   the Hub. A relative root such as ``lerobot/gz_reach`` was sent to the Hub as
   a repo id and warned about the connection. When no link finds the contract,
