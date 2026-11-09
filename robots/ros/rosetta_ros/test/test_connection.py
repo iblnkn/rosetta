@@ -138,9 +138,9 @@ def test_close_is_idempotent(contract):
     conn.close()
 
 
-def test_close_stops_the_host_when_a_transition_raises(contract, monkeypatch):
+def test_close_stops_the_embedded_node_when_a_transition_raises(contract, monkeypatch):
     conn = _connect(contract)
-    node = conn._host.node
+    node = conn._embedded.node
 
     def refuse():
         raise RuntimeError("transition refused")
@@ -148,15 +148,15 @@ def test_close_stops_the_host_when_a_transition_raises(contract, monkeypatch):
     monkeypatch.setattr(node, "trigger_deactivate", refuse)
     with pytest.raises(RuntimeError, match="transition refused"):
         conn.close()
-    assert conn._host.node is None
+    assert conn._embedded.node is None
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")  # the crash is the point
 def test_a_connection_whose_spin_thread_died_raises_instead_of_serving_stale_frames(contract):
     conn = _connect(contract)
-    node = conn._host.node
+    node = conn._embedded.node
     node.create_timer(0.01, lambda: (_ for _ in ()).throw(RuntimeError("callback boom")))
-    conn._host._spin_thread.join(timeout=5.0)
+    conn._embedded._spin_thread.join(timeout=5.0)
 
     for call in (
         conn.sample_frame,
@@ -176,9 +176,9 @@ def test_a_connection_whose_context_was_shut_down_raises_instead_of_serving_stal
     # every new logger propagating to the root, where caplog listens.
     monkeypatch.setattr(logging.getLogger("rosetta_ros.live"), "propagate", True)
     conn = _connect(contract)
-    rclpy.shutdown(context=conn._host._context)
-    conn._host._spin_thread.join(timeout=5.0)
-    assert not conn._host._spin_thread.is_alive()
+    rclpy.shutdown(context=conn._embedded._context)
+    conn._embedded._spin_thread.join(timeout=5.0)
+    assert not conn._embedded._spin_thread.is_alive()
     with pytest.raises(RuntimeError, match="context was shut down"):
         conn.sample_frame()
     with pytest.raises(RuntimeError, match="context was shut down"):
@@ -186,7 +186,7 @@ def test_a_connection_whose_context_was_shut_down_raises_instead_of_serving_stal
     with caplog.at_level(logging.WARNING, logger="rosetta_ros.live"):
         conn.close()
     assert "the safety action could not be sent" in caplog.text
-    assert conn._host.node is None
+    assert conn._embedded.node is None
 
 
 def test_a_context_shut_down_during_a_callback_still_stops_the_connection(contract):
@@ -200,12 +200,12 @@ def test_a_context_shut_down_during_a_callback_still_stops_the_connection(contra
         inside.set()
         release.wait(5.0)
 
-    conn._host.node.create_timer(0.01, blocking_callback)
+    conn._embedded.node.create_timer(0.01, blocking_callback)
     assert inside.wait(5.0)
-    rclpy.shutdown(context=conn._host._context)
+    rclpy.shutdown(context=conn._embedded._context)
     release.set()
-    conn._host._spin_thread.join(timeout=5.0)
-    assert not conn._host._spin_thread.is_alive()
+    conn._embedded._spin_thread.join(timeout=5.0)
+    assert not conn._embedded._spin_thread.is_alive()
     with pytest.raises(RuntimeError, match="context was shut down"):
         conn.sample_frame()
     conn.close()  # the shutdown destroyed the timer with the node's other entities
@@ -245,8 +245,8 @@ def test_close_after_the_spin_thread_died_still_sends_the_safety_action(contract
         rclpy.spin_once(publisher_node, timeout_sec=0.05)
     assert received, "the connection's commands never arrived"
 
-    conn._host.node.create_timer(0.01, lambda: (_ for _ in ()).throw(RuntimeError("callback boom")))
-    conn._host._spin_thread.join(timeout=5.0)
+    conn._embedded.node.create_timer(0.01, lambda: (_ for _ in ()).throw(RuntimeError("callback boom")))
+    conn._embedded._spin_thread.join(timeout=5.0)
     conn.close()
 
     deadline = time.monotonic() + 5.0

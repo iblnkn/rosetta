@@ -12,11 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Key decoding and the prompt editor behind episode_keyboard_node."""
+"""Key decoding and the task editor behind episode_keyboard_node."""
 
 import pytest
 
-from rosetta_ros.nodes.episode_keys import KeyDecoder, PromptEditor
+from rosetta_ros.nodes.episode_keys import KeyDecoder, TaskEditor
 
 
 def _commands(data: bytes) -> list[str]:
@@ -45,8 +45,8 @@ def test_key_decoder(data, expected):
     assert _commands(data) == expected
 
 
-def _edit(start: str, data: bytes) -> tuple[PromptEditor, list]:
-    editor = PromptEditor()
+def _edit(start: str, data: bytes) -> tuple[TaskEditor, list]:
+    editor = TaskEditor()
     editor.begin(start)
     return editor, [editor.feed(ch) for ch in data]
 
@@ -61,15 +61,15 @@ def _edit(start: str, data: bytes) -> tuple[PromptEditor, list]:
         ("", b"a\x01\x1fb", "ab"),  # control bytes are ignored
     ],
 )
-def test_prompt_editor_text(start, data, text):
+def test_task_editor_text(start, data, text):
     editor, outcomes = _edit(start, data)
     assert editor.text == text
     assert editor.active
     assert set(outcomes) == {None}
 
 
-@pytest.mark.parametrize(("end", "outcome"), [(b"\r", "applied"), (b"\n", "applied"), (b"\x1b", "cancelled")])
-def test_prompt_editor_ends(end, outcome):
+@pytest.mark.parametrize(("end", "outcome"), [(b"\r", "applied"), (b"\n", "applied"), (b"\x1b", "canceled")])
+def test_task_editor_ends(end, outcome):
     editor, outcomes = _edit("old", b"x" + end)
     assert outcomes[-1] == outcome
     assert not editor.active

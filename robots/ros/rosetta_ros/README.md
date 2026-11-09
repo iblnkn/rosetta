@@ -11,8 +11,6 @@ It provides:
 - the nodes `episode_recorder_node`, `policy_runner_node` and
   `episode_keyboard_node`, with their launch files and params files
 - `rosetta_port`, which turns recorded bags into a dataset
-- the node toolkit (`RosettaLifecycleNode`, `node_utils`, `child_goals` and
-  others) that apps such as [`rosetta_ros_hil`](../rosetta_ros_hil) build on
 - example contracts in `contracts/`: `so_101.yaml`, `turtlebot3.yaml`, and
   `stone.yaml`, the annotated tour of the contract format
 

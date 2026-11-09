@@ -267,7 +267,7 @@ class _DyingClock(_FakeClock):
     def now_ns(self):
         self.reads -= 1
         if self.reads < 0:
-            raise RuntimeError("NodeHost spin thread died")
+            raise RuntimeError("EmbeddedNode spin thread died")
         return self.t
 
 

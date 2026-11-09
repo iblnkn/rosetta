@@ -13,11 +13,11 @@
 # limitations under the License.
 
 """
-Codecs: the message <-> array boundary for one ROS channel.
+Codecs: the message <-> array boundary for one channel.
 
-A *decoder* turns an incoming ROS message into the numeric array (or string) a
+A *decoder* turns an incoming message into the numeric array (or string) a
 frame carries. An *encoder* turns a flat action vector back into an outgoing
-ROS message. :func:`decode_value` and :func:`encode_value` are the two entry
+message. :func:`decode_value` and :func:`encode_value` are the two entry
 points.
 
 A codec binds to a message type in one of two ways:
@@ -113,7 +113,7 @@ def host_only_reason(spec: "ObservationStreamSpec | ActionStreamSpec") -> str | 
 
 def decode_value(msg, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
     """
-    Decode a ROS message: codec projection, then the forward operator pipeline.
+    Decode a message: codec projection, then the forward operator pipeline.
 
     An image whose message data was in device memory stays there, as a device
     array, with its work queued on the device's legacy default stream (see
@@ -126,7 +126,7 @@ def decode_value(msg, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
 
     Args:
     ----
-        msg: ROS message instance
+        msg: message instance
         spec: Stream spec with msg_type, optional decoder path, and operators
 
     Returns:
@@ -215,7 +215,7 @@ def encode_value(
     Runs ``spec.operators`` in the serve direction first: ``inverse_pipeline``
     walks the operators back-to-front via their inverses (so ``rad2deg`` becomes
     deg->rad). The codec (custom or registry) then scatters the resulting values
-    into the ROS message fields.
+    into the message fields.
 
     This is the single choke point before the wire, so it owns the finiteness
     invariant: a NaN/Inf command (e.g. from a diverged policy) is refused here,
@@ -231,7 +231,7 @@ def encode_value(
 
     Returns:
     -------
-        ROS message instance
+        message instance
 
     Raises:
     ------

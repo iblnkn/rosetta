@@ -67,7 +67,7 @@ teleop:
     # recording; a bad take is filtered later from the recorded reward
     # stream, not discarded at record time.
     #   is_intervention - hold to take over from the policy
-    #   start_episode   - start a new episode (prompt = default_episode_prompt
+    #   start_episode   - start a new episode (task = default_task
     #                      param); no-op if one is already running
     #   end_success     - end the episode now, reward = human_reward_positive
     #   end_failure     - end the episode now, reward = human_reward_negative

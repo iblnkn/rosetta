@@ -12,12 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Toolkit for building lifecycle nodes on rosetta, alongside :class:`RosettaLifecycleNode`.
+"""Running rosetta's lifecycle nodes: state, transitions, parameters and the entry point.
 
-The shared termination vocabulary and rcl-legal action termination
-(``finish_goal``), cancelling a node's own action goals
-(``request_cancel_all``), polling waits (``wait_until``), parameter
-descriptors, and the node entry point (``spin_lifecycle_node``).
+The toolkit beside :class:`~rosetta_ros.rosetta_lifecycle_node.RosettaLifecycleNode`:
+reading a node's state, checking a transition, rate parameters, a bounded
+wait for work to wind down, and ``spin_lifecycle_node``, every node's
+``main``.
 """
 
 from __future__ import annotations
@@ -30,35 +30,58 @@ import traceback
 from typing import Callable
 
 import rclpy
-from action_msgs.srv import CancelGoal
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
 from rclpy.executors import ExternalShutdownException
 from rclpy.experimental import EventsExecutor
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 
-from rosetta_interfaces.action import RecordEpisode, RunPolicy
-
 __all__ = [
-    "RESULT_QOS",
-    "STATUS_QOS",
-    "TERMINATION_CANCELLED",
-    "TERMINATION_COMPLETED",
-    "TERMINATION_ERROR",
-    "TERMINATION_NODE_DEACTIVATED",
-    "TERMINATION_STOPPED",
-    "TERMINATION_TIMEOUT",
-    "copy_fields",
-    "finish_goal",
+    "lifecycle_state_label",
     "positive_rate_descriptor",
+    "require_transition_success",
     "spin_lifecycle_node",
     "wait_until",
 ]
 
-# =============================================================================
-# Parameter declaration
-# =============================================================================
+
+LIFECYCLE_CONFIGURED_LABELS = frozenset({"inactive", "active", "activating", "deactivating"})
+
+
+def lifecycle_state_label(node: LifecycleNode) -> str:
+    """Current lifecycle state label of a rclpy LifecycleNode ('active', ...).
+
+    Reads rclpy's private ``_state_machine`` because rclpy exposes no public
+    synchronous state accessor (the public route is the GetState service,
+    which needs an executor round-trip). This helper is the single sanctioned
+    reach-in. Never read ``_state_machine`` anywhere else. Being private, its
+    shape can shift across ROS distros, so keeping the access in one place
+    limits the blast radius.
+    """
+    return node._state_machine.current_state[1]
+
+
+def require_transition_success(result: TransitionCallbackReturn, transition: str) -> None:
+    """Raise when a ``trigger_*()`` lifecycle transition reports failure.
+
+    ``trigger_*()`` returns the transition callback's return code rather than
+    raising, so a failed transition is otherwise silent. This turns anything
+    other than SUCCESS into a hard stop.
+
+    Args:
+        result: Return code from ``node.trigger_configure()`` and friends.
+        transition: Transition name, used in the error message ('configure').
+
+    Raises:
+        RuntimeError: When ``result`` is not SUCCESS. The message points at the
+            node log. A deliberate FAILURE return usually logged its own reason
+            first. An exception inside the callback is a weaker case: rclpy
+            catches it, turns it into ERROR, and drops the traceback, so the
+            node log can be empty.
+
+    """
+    if result != TransitionCallbackReturn.SUCCESS:
+        raise RuntimeError(f"Lifecycle transition '{transition}' failed (see node log)")
 
 
 def positive_rate_descriptor(description: str) -> ParameterDescriptor:
@@ -72,126 +95,6 @@ def positive_rate_descriptor(description: str) -> ParameterDescriptor:
         description=description,
         floating_point_range=[FloatingPointRange(from_value=0.1, to_value=1000.0, step=0.0)],
     )
-
-
-# =============================================================================
-# Termination vocabulary
-# =============================================================================
-
-# The .action files are the single source of these values: they are what
-# non-Python clients read. Re-exported under short names because every node uses
-# them. RecordEpisode declares every shared reason; ``completed`` only a policy
-# run can produce. Apps built on rosetta declare their own extra reasons in
-# their own actions. test_termination_constants.py checks that each action
-# declares every reason its own server can produce.
-#
-# The goal's terminal GoalStatus is the coarse view -- SUCCEEDED when the work
-# reached a defined end, CANCELED when a client took it away, ABORTED when the
-# server stopped it. These values say which of those, exactly.
-TERMINATION_STOPPED = RecordEpisode.Result.TERMINATION_STOPPED
-TERMINATION_TIMEOUT = RecordEpisode.Result.TERMINATION_TIMEOUT
-TERMINATION_COMPLETED = RunPolicy.Result.TERMINATION_COMPLETED
-TERMINATION_CANCELLED = RecordEpisode.Result.TERMINATION_CANCELLED
-TERMINATION_NODE_DEACTIVATED = RecordEpisode.Result.TERMINATION_NODE_DEACTIVATED
-TERMINATION_ERROR = RecordEpisode.Result.TERMINATION_ERROR
-
-#: Reasons that must not report the work as having reached a defined end.
-#: Everything else succeeds.
-#:
-#: ``node_deactivated`` is here because a lifecycle deactivate IS the server
-#: choosing to stop a goal, which the ROS 2 action docs define as an abort.
-#:
-#: ``cancelled`` is here only as a fallback. The normal cancel path never
-#: reaches it -- ``is_cancel_requested`` is checked first and wins -- so this
-#: catches the anomaly where the reason was latched but the goal never entered
-#: CANCELING. Succeeding there would report a clean finish for work somebody
-#: asked to cancel.
-_ABORT_REASONS = frozenset(
-    {
-        TERMINATION_ERROR,
-        TERMINATION_NODE_DEACTIVATED,
-        TERMINATION_CANCELLED,
-    }
-)
-
-
-# =============================================================================
-# Goal termination
-# =============================================================================
-
-
-#: QoS for a node's ``~/status`` topic: progress while work runs.
-STATUS_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
-
-#: QoS for a node's ``~/result`` topic: how the last work ended, kept for late
-#: subscribers (a client that connects after the work finished still gets it).
-RESULT_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-
-
-def copy_fields(src, dst):
-    """Set every field of message ``dst`` from the same-named field of ``src``; return ``dst``.
-
-    Turns a status into action feedback, or an action result into a result
-    message, without listing the fields twice.
-    """
-    for name in dst.get_fields_and_field_types():
-        setattr(dst, name, getattr(src, name))
-    return dst
-
-
-def finish_goal(goal_handle, result) -> None:
-    """Set an action goal's terminal state from ``result.termination_reason``.
-
-    Legality first, then meaning. ``canceled()`` is legal only from CANCELING
-    (``is_cancel_requested`` True), so that branch decides on its own -- and it
-    is reachable from every cancel path, because the cancel services forward to
-    the action server's own ``_action/cancel_goal`` rather than faking a stop.
-    ``succeed()``/``abort()`` are legal from both EXECUTING and CANCELING, so a
-    cancel racing in after the check cannot produce an illegal transition.
-
-    ``result`` must carry a ``termination_reason`` field, already set by the
-    work loop (true for all three rosetta action results). This function never
-    writes it: the loop is its single writer, so the terminal state and the
-    reported reason cannot disagree.
-
-    The result travels with the transition: rclpy answers a client's pending
-    result request as soon as the goal turns terminal, before the execute
-    callback returns, so a transition without it sends an empty result.
-    """
-    if goal_handle.is_cancel_requested:
-        goal_handle.canceled(result)
-    elif result.termination_reason in _ABORT_REASONS:
-        goal_handle.abort(result)
-    else:
-        goal_handle.succeed(result)
-
-
-def request_cancel_all(cancel_client, *, warn: Callable[[str], None] | None = None) -> bool:
-    """Ask an action server to cancel every goal it is running.
-
-    ``CancelGoal.Request()`` is the action spec's cancel-all wildcard (an
-    all-zero goal id and stamp), so the goal enters CANCELING and ends
-    CANCELED exactly as for an action client's cancel.
-
-    Fire-and-forget: awaiting the response from inside a service callback
-    starves a thread-limited executor and deadlocks a single-threaded one.
-
-    Returns:
-        True when the request was dispatched, False when the cancel service was
-        not available (``warn`` is called with a message).
-
-    """
-    if not cancel_client.service_is_ready():
-        if warn is not None:
-            warn("cancel service not available; nothing was cancelled")
-        return False
-    cancel_client.call_async(CancelGoal.Request())
-    return True
-
-
-# =============================================================================
-# Timing Utilities
-# =============================================================================
 
 
 def wait_until(predicate: Callable[[], bool], timeout: float, poll: float = 0.1) -> bool:
@@ -214,11 +117,6 @@ def wait_until(predicate: Callable[[], bool], timeout: float, poll: float = 0.1)
     while not predicate() and time.monotonic() < deadline:
         time.sleep(poll)
     return predicate()
-
-
-# =============================================================================
-# Node entry point
-# =============================================================================
 
 
 FORCE_QUIT_AFTER_SEC = 2.0
@@ -311,7 +209,11 @@ def spin_lifecycle_node(node_factory: Callable[[], LifecycleNode], *, args=None)
             exit_code = 1
         shutdown_began.append(time.monotonic())
         try:
-            if node.trigger_shutdown() != TransitionCallbackReturn.SUCCESS:
+            if lifecycle_state_label(node) == "finalized":
+                # Shut down by hand already (ros2 lifecycle set <node> shutdown):
+                # its transition ran then, and a second one isn't possible.
+                pass
+            elif node.trigger_shutdown() != TransitionCallbackReturn.SUCCESS:
                 node.get_logger().error("Shutdown transition failed")
                 exit_code = 1
         except Exception as e:

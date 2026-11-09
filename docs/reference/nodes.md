@@ -4,7 +4,7 @@ The `rosetta_ros` package installs four executables. Three are nodes and are
 described on this page: `episode_recorder_node`, `policy_runner_node` and
 `episode_keyboard_node`. The fourth, `rosetta_port`, ports bags into datasets
 and has its own page, [rosetta_port](rosetta-port.md). The human-in-the-loop
-manager, `hil_manager_node`, is in
+manager, `hil_episode_manager_node`, is in
 [`rosetta_ros_hil`](https://github.com/iblnkn/rosetta/tree/main/robots/ros/rosetta_ros_hil).
 The message, service and action fields are on [Interfaces](interfaces.md).
 
@@ -70,8 +70,8 @@ The goal's terminal state follows its `termination_reason`:
 Each node has a `~/start_*` service that starts the same work without a goal,
 and a `~/cancel_*` service. For goal-started work the cancel service sends a
 cancel to the node's own action server, so the goal ends `CANCELED` exactly as
-if an action client had cancelled it. For service-started work it stops the
-work with `termination_reason: cancelled`. A cancel service with nothing
+if an action client had canceled it. For service-started work it stops the
+work with `termination_reason: canceled`. A cancel service with nothing
 running returns `success: false`.
 
 Work started by a service has no goal, so it has no action feedback or result.
@@ -91,7 +91,7 @@ Records bags. Node name `episode_recorder`. Launch file
 | `record_all` | bool | `true` | Also record every other topic on the graph, discovered at each recording start. Read-only. |
 | `exclude_topics` | string[] | `[""]` (none) | Regexes, `ros2 bag record --exclude` syntax. Discovered topics that match are skipped. Read-only. |
 | `include_topics` | string[] | `[""]` (none) | Regexes. Discovered topics that match are recorded despite `exclude_topics` and the camera rule. Read-only. |
-| `default_prompt` | string | `""` | Prompt used when a goal or service call leaves `prompt` empty. Read at each recording start. |
+| `default_task` | string | `""` | Task used when a goal or service call leaves `task` empty. Read at each recording start. |
 | `default_max_duration_s` | double | `0.0` | Seconds. Used when the goal's `max_duration_s` is zero or less. Zero or less records until stopped. Read at each recording start. |
 | `feedback_rate_hz` | double | `2.0` | Hz, 0.1 to 1000. Rate of action feedback and `~/status`. Read at each recording start. |
 | `embed_contract` | bool | `true` | Copy the contract file's text, comments included, into each bag's `metadata.yaml`. Read-only. |
@@ -169,7 +169,7 @@ subscriber gets the last one.
   goal UUID) for goal-started recordings.
 - A failed bag write ends the recording with `termination_reason: error` and
   the failure in `message`.
-- `termination_reason` is one of `stopped`, `timeout`, `cancelled`,
+- `termination_reason` is one of `stopped`, `timeout`, `canceled`,
   `node_deactivated`, `error`. `bag_path` is set on every path, including
   errors.
 
@@ -185,16 +185,16 @@ in an interactive terminal?`
 |---|---|---|---|
 | `recorder_action_name` | string | `/record_episode` | The recorder's `RecordEpisode` action. Same default as `rosetta_ros_hil`'s parameter of that name. |
 | `recorder_ns` | string | `/episode_recorder` | The recorder node's full name. The keyboard calls `<recorder_ns>/delete_last_bag`. |
-| `default_prompt` | string | `""` | Initial prompt for recordings. The `t` key changes it. |
+| `default_task` | string | `""` | Initial task for recordings. The `t` key changes it. |
 
-Launch arguments: `recorder_action_name`, `recorder_ns`, `default_prompt`.
+Launch arguments: `recorder_action_name`, `recorder_ns`, `default_task`.
 
 | Key | Action |
 |---|---|
-| `r`, right arrow | Send a goal with the current prompt and `max_duration_s` 0, so the recorder's `default_max_duration_s` applies. |
-| `s`, left arrow | Cancel the goal. The bag is kept, and the recording ends with `termination_reason: cancelled`. A refused cancel prints `Stop failed` and the keyboard stays recording. |
-| `d`, Backspace | Call `delete_last_bag`. Before the goal's result arrives, that marks the recording's bag for deletion when it ends, and the goal is then cancelled if it is recording. |
-| `t` | Edit the prompt. Enter applies, Esc cancels. |
+| `r`, right arrow | Send a goal with the current task and `max_duration_s` 0, so the recorder's `default_max_duration_s` applies. |
+| `s`, left arrow | Cancel the goal. The bag is kept, and the recording ends with `termination_reason: canceled`. A refused cancel prints `Stop failed` and the keyboard stays recording. |
+| `d`, Backspace | Call `delete_last_bag`. Before the goal's result arrives, that marks the recording's bag for deletion when it ends, and the goal is then canceled if it is recording. |
+| `t` | Edit the task. Enter applies, Esc cancels. |
 | `h`, `?` | Print the key help. |
 | `q` | Quit. |
 
@@ -222,7 +222,7 @@ Runs a policy on the live robot through a policy runner. Node name
 | `framework` | string | `lerobot` | Policy runner, by its name in the `rosetta.policy_runners` entry-point group. Read-only. |
 | `is_classifier` | bool | `false` | Publish the contract's `rewards` section as the output instead of `actions`. Read-only. |
 | `buffer_backends` | string | `""` | Comma-separated rosidl buffer backends that subscriptions accept, such as `cuda` (ROS 2 Lyrical and newer). A stream accepts them only when its decoder and every `apply` operator handle device memory (`sensor_msgs/msg/Image`, `tensor_msgs/msg/ExperimentalTensor` and `resize` do). Such values are decoded, and images resized, on their device. The LeRobot adapter copies each contract-sized image to the host once per frame, because LeRobot observations are numpy. Configure logs which streams accept device memory and why the others do not. Empty accepts host memory only. Read-only. |
-| `default_prompt` | string | `""` | Task used when a goal or service call leaves `prompt` empty. Read at each run start. |
+| `default_task` | string | `""` | Task used when a goal or service call leaves `task` empty. Read at each run start. |
 | `default_max_duration_s` | double | `0.0` | Seconds. Used when the goal's `max_duration_s` is zero or less. Zero or less runs until stopped. Read at each run start. |
 | `feedback_rate_hz` | double | `2.0` | Hz, 0.1 to 1000. Rate of action feedback and `~/status`. Read at each run start. |
 | `use_sim_time` | bool | `false` | Use the `/clock` time. The LeRobot adapter then paces observations and actions on it at the contract `fps`. |
@@ -260,8 +260,8 @@ watchdog.
 
 The run ends with `termination_reason`:
 
-- `completed` when the adapter's run ends on its own without error.
-- `timeout`, `cancelled` or `node_deactivated` when the node stopped it for
+- `completed` when the runner's run ends on its own without error.
+- `timeout`, `canceled` or `node_deactivated` when the node stopped it for
   that reason.
 - `error` when the adapter raised or reported a failure, with the detail in
   `message`.

@@ -23,7 +23,7 @@ Keys:
   r / →        Start recording
   s / ←        Stop and save
   d / Backspace  Discard episode (stop + delete bag)
-  t            Edit task prompt for next episode
+  t            Edit task for next episode
   h / ?        Help
   q            Quit
 
@@ -35,8 +35,8 @@ Usage:
     ros2 launch rosetta_ros episode_keyboard_launch.py \
         recorder_ns:=/my_robot/episode_recorder recorder_action_name:=/my_robot/record_episode
 
-    # Pre-set task prompt
-    ros2 launch rosetta_ros episode_keyboard_launch.py default_prompt:="pick up the cube"
+    # Pre-set task
+    ros2 launch rosetta_ros episode_keyboard_launch.py default_task:="pick up the cube"
 """
 
 from launch import LaunchDescription
@@ -59,9 +59,9 @@ def generate_launch_description():
                 description="The recorder's RecordEpisode action",
             ),
             DeclareLaunchArgument(
-                "default_prompt",
+                "default_task",
                 default_value="",
-                description="Initial task prompt used when starting recordings",
+                description="Initial task used when starting recordings",
             ),
             Node(
                 package="rosetta_ros",
@@ -73,7 +73,7 @@ def generate_launch_description():
                     {
                         "recorder_ns": LaunchConfiguration("recorder_ns"),
                         "recorder_action_name": LaunchConfiguration("recorder_action_name"),
-                        "default_prompt": LaunchConfiguration("default_prompt"),
+                        "default_task": LaunchConfiguration("default_task"),
                     }
                 ],
             ),

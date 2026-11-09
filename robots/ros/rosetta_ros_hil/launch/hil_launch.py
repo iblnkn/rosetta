@@ -25,7 +25,7 @@ HIL manager next to them:
   reward_classifier/policy_runner  the same, as a classifier (optional)
   episode_recorder                 rosetta_ros's episode_recorder_launch.py,
                                    recording the real action topics
-  hil_manager                      this package's node
+  hil_episode_manager                      this package's node
 
 Each included node gets a params file from this package's params/ layered over
 rosetta_ros's defaults; pass your own with robot_policy_params_file:=... and so on.
@@ -77,7 +77,7 @@ def generate_launch_description():
     hil_share = get_package_share_directory("rosetta_ros_hil")
     rosetta_launch = os.path.join(get_package_share_directory("rosetta_ros"), "launch")
     hil_params = os.path.join(hil_share, "params")
-    hil_cfg = yaml_params(os.path.join(hil_params, "hil_manager.yaml"), "hil_manager")
+    hil_cfg = yaml_params(os.path.join(hil_params, "hil_episode_manager.yaml"), "hil_episode_manager")
 
     def arg(name, default, description):
         return DeclareLaunchArgument(name, default_value=default, description=description)
@@ -122,7 +122,7 @@ def generate_launch_description():
             str(hil_cfg["manage_policy_lifecycle"]).lower(),
             "Send and cancel a RunPolicy goal per episode",
         ),
-        arg("default_prompt", hil_cfg["default_prompt"], "Prompt when a goal, service or button leaves it empty"),
+        arg("default_task", hil_cfg["default_task"], "Task when a goal, service or button leaves it empty"),
         arg("human_reward_positive", str(hil_cfg["human_reward_positive"]), "Reward for a success label"),
         arg("human_reward_negative", str(hil_cfg["human_reward_negative"]), "Reward for a failure label"),
     ]
@@ -168,10 +168,10 @@ def generate_launch_description():
         storage_id=LaunchConfiguration("storage_id"),
     )
 
-    hil_manager = LifecycleNode(
+    hil_episode_manager = LifecycleNode(
         package="rosetta_ros_hil",
-        executable="hil_manager_node",
-        name="hil_manager",
+        executable="hil_episode_manager_node",
+        name="hil_episode_manager",
         namespace="",
         output="screen",
         emulate_tty=True,
@@ -182,7 +182,7 @@ def generate_launch_description():
                 "enable_reward_classifier": LaunchConfiguration("enable_reward_classifier"),
                 "enable_recording": LaunchConfiguration("enable_recording"),
                 "manage_policy_lifecycle": LaunchConfiguration("manage_policy_lifecycle"),
-                "default_prompt": LaunchConfiguration("default_prompt"),
+                "default_task": LaunchConfiguration("default_task"),
                 "policy_remap_prefix": LaunchConfiguration("policy_remap_prefix"),
                 "reward_remap_prefix": LaunchConfiguration("reward_remap_prefix"),
                 "human_reward_positive": LaunchConfiguration("human_reward_positive"),
@@ -198,7 +198,7 @@ def generate_launch_description():
             robot_policy,
             reward_classifier,
             episode_recorder,
-            hil_manager,
-            *autostart_handlers(hil_manager),
+            hil_episode_manager,
+            *autostart_handlers(hil_episode_manager),
         ]
     )

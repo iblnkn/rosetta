@@ -31,7 +31,7 @@ Keys:
   r / →        Start recording
   s / ←        Stop and save
   d / Backspace  Discard episode (stop + delete bag)
-  t            Edit task prompt for the next episode
+  t            Edit task for the next episode
   h / ?        Show help
   q            Quit
 
@@ -39,7 +39,7 @@ Usage:
     ros2 run rosetta_ros episode_keyboard_node
     ros2 run rosetta_ros episode_keyboard_node --ros-args -p recorder_ns:=/my_robot/episode_recorder \
         -p recorder_action_name:=/my_robot/record_episode
-    ros2 run rosetta_ros episode_keyboard_node --ros-args -p default_prompt:="pick cube"
+    ros2 run rosetta_ros episode_keyboard_node --ros-args -p default_task:="pick cube"
 """
 
 from __future__ import annotations
@@ -56,13 +56,8 @@ from rclpy.node import Node
 from std_srvs.srv import Trigger
 
 from rosetta_interfaces.action import RecordEpisode
-from rosetta_ros.node_utils import (
-    TERMINATION_ERROR,
-    TERMINATION_NODE_DEACTIVATED,
-    TERMINATION_STOPPED,
-    TERMINATION_TIMEOUT,
-)
-from rosetta_ros.nodes.episode_keys import KeyDecoder, PromptEditor
+from rosetta_ros.goals import TERMINATION_ERROR, TERMINATION_NODE_DEACTIVATED, TERMINATION_STOPPED, TERMINATION_TIMEOUT
+from rosetta_ros.nodes.episode_keys import KeyDecoder, TaskEditor
 
 # A stop the operator asked for needs no reason on the outcome line. These weren't asked for.
 _UNASKED_REASONS = {
@@ -132,7 +127,7 @@ class EpisodeKeyboardNode(Node):
         # Parameters
         recorder_ns = self.declare_parameter("recorder_ns", "/episode_recorder").value
         action_name = self.declare_parameter("recorder_action_name", "/record_episode").value
-        self._current_prompt: str = self.declare_parameter("default_prompt", "").value
+        self._current_task: str = self.declare_parameter("default_task", "").value
 
         self._action_client = ActionClient(self, RecordEpisode, action_name)
         self._delete_client = self.create_client(Trigger, f"{recorder_ns}/delete_last_bag")
@@ -147,7 +142,7 @@ class EpisodeKeyboardNode(Node):
         self._rec_start: float | None = None
 
         self._keys = KeyDecoder()
-        self._editor = PromptEditor()
+        self._editor = TaskEditor()
         self._commands = {
             "start": self._handle_start,
             "stop": self._handle_stop,
@@ -164,7 +159,7 @@ class EpisodeKeyboardNode(Node):
         self._print_help()
 
     def _print_help(self) -> None:
-        prompt_line = f'  Current prompt: "{self._current_prompt}"' if self._current_prompt else ""
+        task_line = f'  Current task: "{self._current_task}"' if self._current_task else ""
         lines = [
             "",
             "╔══════════════════════════════════════════╗",
@@ -173,14 +168,14 @@ class EpisodeKeyboardNode(Node):
             "║  → / r  : Start recording                ║",
             "║  ← / s  : Stop recording & save          ║",
             "║  ⌫ / d  : Discard current episode        ║",
-            "║  t      : Edit task prompt               ║",
+            "║  t      : Edit task                      ║",
             "║  h / ?  : Help                           ║",
             "║  q      : Quit                           ║",
             "╚══════════════════════════════════════════╝",
         ]
         sys.stdout.write("\n".join(lines) + "\n")
-        if prompt_line:
-            sys.stdout.write(prompt_line + "\n")
+        if task_line:
+            sys.stdout.write(task_line + "\n")
         sys.stdout.write("\n")
         sys.stdout.flush()
 
@@ -196,7 +191,7 @@ class EpisodeKeyboardNode(Node):
         elapsed = time.monotonic() - self._rec_start
         mm = int(elapsed) // 60
         ss = int(elapsed) % 60
-        label = self._current_prompt
+        label = self._current_task
         if len(label) > 22:
             label = label[:21] + "…"
         sys.stdout.write(f"\r\033[K  \U0001f534 REC  [{label}]  {mm:02d}:{ss:02d}  ")
@@ -208,7 +203,7 @@ class EpisodeKeyboardNode(Node):
 
     def _process_byte(self, ch: int) -> None:
         if self._editor.active:
-            self._edit_prompt(ch)
+            self._edit_task(ch)
             return
         command = self._keys.feed(ch)
         if command is not None:
@@ -224,21 +219,21 @@ class EpisodeKeyboardNode(Node):
     def _begin_task_edit(self) -> None:
         if self._busy():
             return
-        self._editor.begin(self._current_prompt)
-        self._msg("📝 Edit task prompt (Enter=apply, Esc=cancel):")
-        self._redraw_task_prompt()
+        self._editor.begin(self._current_task)
+        self._msg("📝 Edit task (Enter=apply, Esc=cancel):")
+        self._redraw_task()
 
-    def _edit_prompt(self, ch: int) -> None:
+    def _edit_task(self, ch: int) -> None:
         outcome = self._editor.feed(ch)
-        if outcome == "cancelled":
-            self._msg("✗  Task edit cancelled")
+        if outcome == "canceled":
+            self._msg("✗  Task edit canceled")
         elif outcome == "applied":
-            self._current_prompt = self._editor.text
-            self._msg(f'✅ Task prompt → "{self._current_prompt}"')
+            self._current_task = self._editor.text
+            self._msg(f'✅ Task → "{self._current_task}"')
         else:
-            self._redraw_task_prompt()
+            self._redraw_task()
 
-    def _redraw_task_prompt(self) -> None:
+    def _redraw_task(self) -> None:
         sys.stdout.write(f"\r\033[KTask> {self._editor.text}")
         sys.stdout.flush()
 
@@ -253,10 +248,10 @@ class EpisodeKeyboardNode(Node):
         if not self._action_client.server_is_ready():
             self._msg("✗  record_episode action not available — is the recorder running and active?")
             return
-        prompt = self._current_prompt
-        self._msg(f'▶  Starting recording... (prompt: "{prompt}")')
+        task = self._current_task
+        self._msg(f'▶  Starting recording... (task: "{task}")')
         self._goal_pending = True
-        future = self._action_client.send_goal_async(RecordEpisode.Goal(prompt=prompt))
+        future = self._action_client.send_goal_async(RecordEpisode.Goal(task=task))
         future.add_done_callback(self._on_goal_response)
 
     def _on_goal_response(self, future) -> None:

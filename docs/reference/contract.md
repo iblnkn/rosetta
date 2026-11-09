@@ -316,14 +316,6 @@ tasks:
     channel: {topic: /task_prompt, type: std_msgs/msg/String}
 ```
 
-A `tasks` channel is recorded and has no `align`. When porting, the frame's
-task at each tick is the newest message received at or before the tick, from
-any task channel. Before the first message, or with no `tasks` section, the
-task is the prompt the episode was recorded with. A task message without a
-string `data` field is ignored with one warning per bag. Live, the task is the
-prompt of the `RunPolicy` goal or `start_policy` call, or the node's
-`default_prompt`.
-
 ## Rewards, signals, info, complementary_data
 
 ```yaml

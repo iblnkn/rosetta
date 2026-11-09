@@ -37,7 +37,7 @@ from rosbag2_py._storage import (
 )
 
 from rosetta.contract.specs import iter_policy_specs, iter_specs
-from rosetta_ros.rclpy_utils import qos_profile_from_dict
+from rosetta_ros.topics import qos_profile_from_dict
 
 Topic = tuple[str, str, QoSProfile]
 

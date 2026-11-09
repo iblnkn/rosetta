@@ -8,8 +8,8 @@ task.
 
 `rosetta_ros_hil` uses only the public Python API of `rosetta` and
 `rosetta_ros` and their actions (`RecordEpisode`, `RunPolicy`). Its
-interfaces (`ManageEpisode`, `StartHILEpisode`, `ManageEpisodeStatus`,
-`ManageEpisodeResult`) live with the rest of Rosetta's in
+interfaces (`ManageHILEpisode`, `StartHILEpisode`, `ManageHILEpisodeStatus`,
+`ManageHILEpisodeResult`) live with the rest of Rosetta's in
 [`rosetta_interfaces`](../rosetta_interfaces).
 
 ## Usage
@@ -34,8 +34,8 @@ Start an episode, take over with the `is_intervention` button, and end it
 with `end_success` or `end_failure`:
 
 ```bash
-ros2 action send_goal /manage_episode \
-    rosetta_interfaces/action/ManageEpisode "{prompt: 'place cubes on tray'}"
+ros2 action send_goal /manage_hil_episode \
+    rosetta_interfaces/action/ManageHILEpisode "{task: 'place cubes on tray'}"
 ```
 
 The full walkthrough is
@@ -54,8 +54,8 @@ Things to know before a run:
 
 ## Reference
 
-`hil_manager_node` is a lifecycle node named `hil_manager`, configured and
-activated by `hil_launch.py`. Its defaults come from `params/hil_manager.yaml`.
+`hil_episode_manager_node` is a lifecycle node named `hil_episode_manager`, configured and
+activated by `hil_launch.py`. Its defaults come from `params/hil_episode_manager.yaml`.
 It runs one episode at a time. A start while an episode runs, or while the
 node is not active, is rejected. On deactivate it waits up to 5 s for a
 running episode to stop. The episode sends its child goals their cancels and
@@ -67,7 +67,7 @@ does not wait for their results.
 |---|---|---|---|
 | `contract_path` | string | `""` | Contract YAML. Required, configure fails when empty. `hil_launch.py` defaults it to this package's `contracts/so_101_hil.yaml`. Read-only. |
 | `enable_recording` | bool | `true` | Send a `RecordEpisode` goal per episode. When false, nothing is written to a bag and everything else runs the same. Read-only. |
-| `manage_policy_lifecycle` | bool | `true` | Send a `RunPolicy` goal at episode start and cancel it at the end. When false, no policy goal is ever sent or cancelled. Read-only. |
+| `manage_policy_lifecycle` | bool | `true` | Send a `RunPolicy` goal at episode start and cancel it at the end. When false, no policy goal is ever sent or canceled. Read-only. |
 | `enable_reward_classifier` | bool | `false` | Send a `RunPolicy` goal to the classifier per episode and forward its rewards from `reward_remap_prefix`. Read-only. |
 | `policy_action_name` | string | `/robot_policy/run_policy` | The policy runner's `RunPolicy` action. Read-only. |
 | `reward_classifier_action_name` | string | `/reward_classifier/run_policy` | The classifier's `RunPolicy` action. Read-only. |
@@ -76,7 +76,7 @@ does not wait for their results.
 | `reward_remap_prefix` | string | `/hil/reward` | The classifier publishes each reward topic as `<prefix><topic>`. The manager forwards it to `<topic>` while no human label holds. Read-only. |
 | `human_reward_positive` | double | `1.0` | Reward published for a success label. Read at each label. |
 | `human_reward_negative` | double | `-1.0` | Reward published for a failure label. Distinct from the `0.0` of an unlabeled episode. Read at each label. |
-| `default_prompt` | string | `""` | Prompt for a goal, service call or `start_episode` press that leaves it empty. Read at each episode start. |
+| `default_task` | string | `""` | Task for a goal, service call or `start_episode` press that leaves it empty. Read at each episode start. |
 | `default_max_duration_s` | double | `0.0` | Episode limit in seconds when the request leaves `max_duration_s` at 0. 0 or negative means no limit. Read at each episode start. |
 | `feedback_rate_hz` | double | `30.0` | Rate of feedback, `~/status` and `hil_intervention` during an episode, and of the termination checks. 0.1 to 1000. Read at each episode start. |
 
@@ -84,7 +84,7 @@ does not wait for their results.
 
 | Interface | Type | Effect |
 |---|---|---|
-| `manage_episode` | action `rosetta_interfaces/action/ManageEpisode` | Runs one episode. Goal `prompt`, `max_duration_s` (0 uses `default_max_duration_s`), `success_reward_threshold` (0 disables). |
+| `manage_hil_episode` | action `rosetta_interfaces/action/ManageHILEpisode` | Runs one episode. Goal `task`, `max_duration_s` (0 uses `default_max_duration_s`), `success_reward_threshold` (0 disables). |
 | `~/start_episode` | service `rosetta_interfaces/srv/StartHILEpisode` | Starts an episode with the goal's fields and returns at once. |
 | `~/end_episode` | service `std_srvs/srv/SetBool` | Ends the episode with a label, `true` success and `false` failure. `termination_reason` is `stopped` and the goal succeeds. Refused with no active episode. |
 | `~/cancel_episode` | service `std_srvs/srv/Trigger` | Abandons the episode. An action goal ends `CANCELED`. The label stays as it was. Refused with no active episode. |
@@ -92,8 +92,8 @@ does not wait for their results.
 | `~/set_reward_override` | service `std_srvs/srv/SetBool` | Labels without ending, like the `success` and `failure` buttons. Refused with no active episode. |
 | `~/clear_reward_override` | service `std_srvs/srv/Trigger` | Retracts the label, so classifier rewards flow again. Refused with no active episode. |
 | `hil_intervention` | topic `std_msgs/msg/Int8` | `0` policy, `1` teleop. Reliable, transient-local, depth 1. Published on every change, between episodes too, and at `feedback_rate_hz` during an episode. |
-| `~/status` | topic `rosetta_interfaces/msg/ManageEpisodeStatus` | The feedback fields at `feedback_rate_hz` during an episode, however it started. |
-| `~/result` | topic `rosetta_interfaces/msg/ManageEpisodeResult` | The result fields, once per episode, including one that failed to start. Transient-local, so a late subscriber gets the last one. |
+| `~/status` | topic `rosetta_interfaces/msg/ManageHILEpisodeStatus` | The feedback fields at `feedback_rate_hz` during an episode, however it started. |
+| `~/result` | topic `rosetta_interfaces/msg/ManageHILEpisodeResult` | The result fields, once per episode, including one that failed to start. Transient-local, so a late subscriber gets the last one. |
 
 Topics from the contract:
 
@@ -117,7 +117,7 @@ Events are edge-triggered: the manager acts when a button's value changes.
 | Event | Acts on | Effect |
 |---|---|---|
 | `is_intervention` | press and release | Teleop has control while held. |
-| `start_episode` | press | Starts an episode with `default_prompt`. Ignored while one runs. |
+| `start_episode` | press | Starts an episode with `default_task`. Ignored while one runs. |
 | `success`, `failure` | press | Labels the episode without ending it. |
 | `end_success`, `end_failure` | press | Labels the episode and ends it with `stopped`. |
 
@@ -136,7 +136,7 @@ the robot did the task.
 | `stopped` | `~/end_episode`, or an `end_success` or `end_failure` press | `SUCCEEDED` |
 | `timeout` | The episode reached its maximum duration | `SUCCEEDED` |
 | `reward_threshold` | The reward reached `success_reward_threshold`. An unlabeled outcome becomes `success`. | `SUCCEEDED` |
-| `cancelled` | An action cancel or `~/cancel_episode` | `CANCELED` |
+| `canceled` | An action cancel or `~/cancel_episode` | `CANCELED` |
 | `node_deactivated` | The manager was deactivated during the episode | `ABORTED` |
 | `error` | The recorder or policy goal failed to start, or the episode raised | `ABORTED` |
 

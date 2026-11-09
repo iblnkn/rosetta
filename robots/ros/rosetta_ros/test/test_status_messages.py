@@ -21,27 +21,26 @@ message/action pair in rosetta_interfaces, rosetta_ros_hil's included.
 
 import pytest
 
-from rosetta_interfaces.action import ManageEpisode, RecordEpisode, RunPolicy
+from rosetta_interfaces.action import ManageHILEpisode, RecordEpisode, RunPolicy
 from rosetta_interfaces.msg import (
-    ManageEpisodeResult,
-    ManageEpisodeStatus,
+    ManageHILEpisodeResult,
+    ManageHILEpisodeStatus,
     RecordEpisodeResult,
     RecordEpisodeStatus,
     RunPolicyResult,
     RunPolicyStatus,
 )
 
+PAIRS = [
+    (RecordEpisodeStatus, RecordEpisode, RecordEpisode.Feedback),
+    (RecordEpisodeResult, RecordEpisode, RecordEpisode.Result),
+    (RunPolicyStatus, RunPolicy, RunPolicy.Feedback),
+    (RunPolicyResult, RunPolicy, RunPolicy.Result),
+    (ManageHILEpisodeStatus, ManageHILEpisode, ManageHILEpisode.Feedback),
+    (ManageHILEpisodeResult, ManageHILEpisode, ManageHILEpisode.Result),
+]
 
-@pytest.mark.parametrize(
-    ("message", "action_part"),
-    [
-        (RecordEpisodeStatus, RecordEpisode.Feedback),
-        (RecordEpisodeResult, RecordEpisode.Result),
-        (RunPolicyStatus, RunPolicy.Feedback),
-        (RunPolicyResult, RunPolicy.Result),
-        (ManageEpisodeStatus, ManageEpisode.Feedback),
-        (ManageEpisodeResult, ManageEpisode.Result),
-    ],
-)
-def test_message_matches_the_action(message, action_part):
+
+@pytest.mark.parametrize(("message", "action", "action_part"), PAIRS)
+def test_message_matches_the_action(message, action, action_part):
     assert message.get_fields_and_field_types() == action_part.get_fields_and_field_types()

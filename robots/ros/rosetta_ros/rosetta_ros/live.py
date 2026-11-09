@@ -16,7 +16,7 @@
 
 A framework that hosts the run itself (LeRobot's CLIs driving a ``Robot`` or
 ``Teleoperator``) runs in a process rosetta doesn't own. The connection embeds
-a lifecycle node there: a :class:`NodeHost` spins it on a private context, the
+a lifecycle node there: a :class:`EmbeddedNode` spins it on a private context, the
 node's :class:`TopicBridge` serves frames, and an optional subscription follows
 the contract's teleop events.
 """
@@ -31,11 +31,12 @@ from typing import TYPE_CHECKING, Any
 from rclpy.parameter import Parameter
 from rosidl_runtime_py.utilities import get_message
 
+from rosetta_ros.embedded_node import EmbeddedNode
 from rosetta_ros.field_access import resolve_indexed
-from rosetta_ros.node_host import NodeHost
-from rosetta_ros.rclpy_utils import qos_profile_from_dict, require_transition_success
+from rosetta_ros.lifecycle import require_transition_success
 from rosetta_ros.rosetta_lifecycle_node import BridgeLifecycleNode
 from rosetta_ros.topic_bridge import RosClock
+from rosetta_ros.topics import qos_profile_from_dict
 
 if TYPE_CHECKING:
     from rosetta.contract.schema import TeleopEventMap
@@ -129,10 +130,10 @@ class RosConnection:
         use_sim_time: bool = False,
     ) -> None:
         overrides = [Parameter("use_sim_time", Parameter.Type.BOOL, True)] if use_sim_time else None
-        self._host = NodeHost()
+        self._embedded = EmbeddedNode()
         # Kept for close() alone: everything else goes through _live(), but the
         # safety action must still go out after the spin thread has died.
-        self._node = node = self._host.start(
+        self._node = node = self._embedded.start(
             lambda context: _ConnectionNode(
                 name, observations, actions, fps, events, context=context, parameter_overrides=overrides
             )
@@ -157,7 +158,7 @@ class RosConnection:
         Every call goes through here rather than a cached node, so a robot
         that is gone raises instead of serving its last frames.
         """
-        node = self._host.node  # raises if the spin thread died
+        node = self._embedded.node  # raises if the spin thread died
         if node is None:
             raise RuntimeError("RosConnection is closed")
         return node
@@ -193,14 +194,14 @@ class RosConnection:
         # Deactivating sends the safety action. trigger_* runs on the calling
         # thread, so it works even after the spin thread has died, when the
         # watchdog has stopped and the robot would otherwise keep its last
-        # command. The host stops even if a transition raises, so a failed
+        # command. The embedded node stops even if a transition raises, so a failed
         # close still releases the spin thread and context.
         node, self._node = self._node, None
         try:
             if node is not None:
                 was_active = node.is_active
                 try:
-                    if self._host.context_ok:
+                    if self._embedded.context_ok:
                         if node.is_active:
                             node.trigger_deactivate()
                         if node.is_configured:
@@ -209,12 +210,12 @@ class RosConnection:
                         _warn_no_safety_action()
                 except Exception:
                     # The context can go down between the check and the publish.
-                    if self._host.context_ok:
+                    if self._embedded.context_ok:
                         raise
                     if was_active:
                         _warn_no_safety_action()
         finally:
-            self._host.stop()
+            self._embedded.stop()
 
 
 def _warn_no_safety_action() -> None:

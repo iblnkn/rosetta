@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Shared rclpy context for the whole test session, and HilManagerNode fixtures.
+"""Shared rclpy context for the whole test session, and HilEpisodeManagerNode fixtures.
 
 rclpy.init() is global-context and process-wide — calling it a second time
 before a prior call's rclpy.shutdown() raises, so test modules must not
@@ -30,8 +30,8 @@ import rclpy
 from forwarder_fakes import FakePublisher
 from std_msgs.msg import Int8
 
-from rosetta_interfaces.msg import ManageEpisodeResult, ManageEpisodeStatus
-from rosetta_ros_hil.hil_manager_node import HilManagerNode
+from rosetta_interfaces.msg import ManageHILEpisodeResult, ManageHILEpisodeStatus
+from rosetta_ros_hil.hil_episode_manager_node import HilEpisodeManagerNode
 
 # This package's tests run on their own domain, so a robot or sim on this
 # machine, or another package's tests run in parallel by colcon, never shares
@@ -48,16 +48,16 @@ def rclpy_ctx():
 
 @pytest.fixture
 def make_node(rclpy_ctx):
-    """Build HilManagerNodes with the ~/status, ~/result and hil_intervention publishers setup() would create.
+    """Build HilEpisodeManagerNodes with the ~/status, ~/result and hil_intervention publishers setup() would create.
 
     No contract is loaded; each node is destroyed after the test.
     """
     nodes = []
 
     def make(**kwargs):
-        node = HilManagerNode(**kwargs)
-        node._status_pub = FakePublisher(ManageEpisodeStatus)
-        node._result_pub = FakePublisher(ManageEpisodeResult)
+        node = HilEpisodeManagerNode(**kwargs)
+        node._status_pub = FakePublisher(ManageHILEpisodeStatus)
+        node._result_pub = FakePublisher(ManageHILEpisodeResult)
         node._intervention_pub = FakePublisher(Int8)
         nodes.append(node)
         return node
@@ -73,14 +73,14 @@ def node(make_node):
 
 
 @pytest.fixture
-def child_prompts(node, monkeypatch):
-    """Every child goal (recorder, policy, classifier) is accepted without a server; returns the prompts sent."""
-    prompts = []
+def child_tasks(node, monkeypatch):
+    """Every child goal (recorder, policy, classifier) is accepted without a server; returns the tasks sent."""
+    tasks = []
     monkeypatch.setattr(
         node,
         "_send_child_goal",
-        lambda _c, goal, *a, **k: prompts.append(goal.prompt) or SimpleNamespace(accepted=True),
+        lambda _c, goal, *a, **k: tasks.append(goal.task) or SimpleNamespace(accepted=True),
     )
     monkeypatch.setattr(node, "_cancel_child", lambda *a, **k: None)
     monkeypatch.setattr(node, "_stop_recorder", lambda: None)
-    return prompts
+    return tasks

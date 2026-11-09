@@ -74,15 +74,15 @@ The launch file starts these nodes and configures and activates each:
 | `/robot_policy/policy_runner` | The policy, publishing every action topic under `/hil/policy` (`policy_remap_prefix`). |
 | `/reward_classifier/policy_runner` | The reward classifier, only with `enable_reward_classifier:=true`. Publishes every reward topic under `/hil/reward` (`reward_remap_prefix`). |
 | `/episode_recorder` | The episode recorder. It records the contract topics, so the bag holds the commands the robot got, whoever sent them. |
-| `/hil_manager` | Forwards the policy's or the person's commands onto the action topics, and runs the episodes. |
+| `/hil_episode_manager` | Forwards the policy's or the person's commands onto the action topics, and runs the episodes. |
 
 The manager logs each route at configure. With `so_101_hil.yaml`:
 
 ```console
-[hil_manager_node-3] [INFO] [1793144303.129239501] [hil_manager]: Policy output: /hil/policy/leader_arm/joint_states -> /leader_arm/joint_states
-[hil_manager_node-3] [INFO] [1793144303.130129308] [hil_manager]: Teleop input: /human/leader_arm/joint_states -> /leader_arm/joint_states
-[hil_manager_node-3] [INFO] [1793144303.130864114] [hil_manager]: Reward publisher: /reward
-[hil_manager_node-3] [INFO] [1793144303.131638163] [hil_manager]: Teleop events: /joy
+[hil_episode_manager_node-3] [INFO] [1793144303.129239501] [hil_episode_manager]: Policy output: /hil/policy/leader_arm/joint_states -> /leader_arm/joint_states
+[hil_episode_manager_node-3] [INFO] [1793144303.130129308] [hil_episode_manager]: Teleop input: /human/leader_arm/joint_states -> /leader_arm/joint_states
+[hil_episode_manager_node-3] [INFO] [1793144303.130864114] [hil_episode_manager]: Reward publisher: /reward
+[hil_episode_manager_node-3] [INFO] [1793144303.131638163] [hil_episode_manager]: Teleop events: /joy
 ```
 
 The runners and the recorder take their settings from params files in the
@@ -110,12 +110,12 @@ file sets `server_address` to
 
 ## Run an episode
 
-Send a `ManageEpisode` goal:
+Send a `ManageHILEpisode` goal:
 
 ```bash
-ros2 action send_goal /manage_episode \
-    rosetta_interfaces/action/ManageEpisode \
-    "{prompt: 'place cubes on tray', max_duration_s: 90.0}" --feedback
+ros2 action send_goal /manage_hil_episode \
+    rosetta_interfaces/action/ManageHILEpisode \
+    "{task: 'place cubes on tray', max_duration_s: 90.0}" --feedback
 ```
 
 The manager starts a recording, then the policy, then the classifier if it is
@@ -128,9 +128,9 @@ Feedback carries `elapsed_s`, `current_reward`, `control_source` (`policy` or
 `teleop`), the `outcome` so far, and `messages_written`.
 
 You can also start an episode with the `start_episode` button or the
-`/hil_manager/start_episode` service (`rosetta_interfaces/srv/StartHILEpisode`).
-Those have no action client, so follow the episode on `/hil_manager/status` and
-read how it ended on `/hil_manager/result`. The manager runs one episode at a
+`/hil_episode_manager/start_episode` service (`rosetta_interfaces/srv/StartHILEpisode`).
+Those have no action client, so follow the episode on `/hil_episode_manager/status` and
+read how it ended on `/hil_episode_manager/result`. The manager runs one episode at a
 time. A second start is rejected: the service answers `Rejected: already busy`,
 and a goal is rejected.
 
@@ -140,7 +140,7 @@ Hold the `is_intervention` button to take control, and release it to hand
 control back to the policy. From a script:
 
 ```bash
-ros2 service call /hil_manager/set_intervention std_srvs/srv/SetBool "{data: true}"
+ros2 service call /hil_episode_manager/set_intervention std_srvs/srv/SetBool "{data: true}"
 ```
 
 While the person has control, the manager drops the policy's commands and
@@ -162,11 +162,7 @@ control.
 
 | To | Button | Service | `termination_reason` | Goal status |
 |---|---|---|---|---|
-| End as a success | `end_success` | `/hil_manager/end_episode` with `data: true` | `stopped` | `SUCCEEDED` |
-| End as a failure | `end_failure` | `/hil_manager/end_episode` with `data: false` | `stopped` | `SUCCEEDED` |
-| Abandon it | none | `/hil_manager/cancel_episode` | `cancelled` | `CANCELED` |
-| Label without ending | `success`, `failure` | `/hil_manager/set_reward_override` | not ended | not ended |
-| Retract the label | none | `/hil_manager/clear_reward_override` | not ended | not ended |
+| Abandon it | none | `/hil_episode_manager/cancel_episode` | `canceled` | `CANCELED` |
 
 The episode also ends on its own:
 
@@ -199,8 +195,8 @@ recorder:
 ros2 service call /episode_recorder/delete_last_bag std_srvs/srv/Trigger
 ```
 
-The recorder's own result for an episode always says `cancelled`, because the
-manager stops it with a cancel. The real reason is on the `ManageEpisode`
+The recorder's own result for an episode always says `canceled`, because the
+manager stops it with a cancel. The real reason is on the `ManageHILEpisode`
 result. See [Record episodes](record-episodes.md) for checking a bag.
 
 ## Run without recording or with your own policy

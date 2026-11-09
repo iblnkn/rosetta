@@ -103,7 +103,7 @@ tasks:
   # demonstrates: per-frame task labels from a channel. The porter stamps
   # every frame with the latest string received here (hold semantics: the
   # task may change mid-episode); frames before the first message, or bags
-  # with none, fall back to the operator prompt from the record goal.
+  # with none, fall back to the task from the record goal.
   # LeRobot consumes this natively as its per-frame task_index column.
   # One task string per frame; richer multi-label annotation goes through
   # LeRobot's language_persistent/language_events columns instead. Live

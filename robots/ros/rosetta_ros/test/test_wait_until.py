@@ -21,7 +21,7 @@ turn those waits into no-ops or hangs, so its contract is pinned directly.
 
 import time
 
-from rosetta_ros.node_utils import wait_until
+from rosetta_ros.lifecycle import wait_until
 
 
 def test_false_predicate_times_out_within_bound():

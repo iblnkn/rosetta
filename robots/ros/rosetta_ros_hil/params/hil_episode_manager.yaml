@@ -1,4 +1,4 @@
-# hil_manager_node parameters.
+# hil_episode_manager_node parameters.
 #
 # hil_launch.py includes rosetta's own launch files for the other nodes, each
 # with a params file from this directory layered over rosetta's defaults:
@@ -7,7 +7,7 @@
 #   episode_recorder.yaml   the episode recorder
 # Pass your own with robot_policy_params_file:=..., and so on.
 
-hil_manager:
+hil_episode_manager:
   ros__parameters:
     # Whether to use a reward classifier policy (requires separate contract + model).
     # Off by default: most setups don't have a trained classifier yet, and
@@ -20,15 +20,15 @@ hil_manager:
     # bag write is skipped.
     enable_recording: true
 
-    # Whether hil_manager owns the policy's lifecycle: send a RunPolicy goal
+    # Whether hil_episode_manager owns the policy's lifecycle: send a RunPolicy goal
     # at episode start, cancel it at episode end. False assumes a policy is
-    # already running (started some other way) and hil_manager just
+    # already running (started some other way) and hil_episode_manager just
     # forwards/records/labels around it, and never sends or cancels a goal.
     manage_policy_lifecycle: true
 
-    # Task prompt used whenever a goal, service call, or the start_episode
-    # teleop event leaves prompt empty (a button carries no text input).
-    default_prompt: ""
+    # Task used whenever a goal, service call, or the start_episode
+    # teleop event leaves task empty (a button carries no text input).
+    default_task: ""
 
     # Action names for child node action clients
     # These must match the namespaced action names from the launch file
@@ -62,10 +62,10 @@ hil_manager:
     human_reward_positive: 1.0
     human_reward_negative: -1.0
 
-    # Rate at which to publish ManageEpisode feedback (Hz)
+    # Rate at which to publish ManageHILEpisode feedback (Hz)
     feedback_rate_hz: 30.0
 
     # Default max episode duration in seconds
-    # (used when a ManageEpisode request does not specify max_duration_s)
+    # (used when a ManageHILEpisode request does not specify max_duration_s)
     # 0 (or negative) = run until stopped, no time limit
     default_max_duration_s: 0.0

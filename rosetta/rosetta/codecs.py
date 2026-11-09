@@ -97,7 +97,7 @@ def is_valid_dtype(dtype: str) -> bool:
 # =============================================================================
 
 DECODERS: dict[str, DecoderFn] = {}
-DTYPES: dict[str, str] = {}  # msg_type -> LeRobot dtype
+DTYPES: dict[str, str] = {}  # msg_type -> dataset dtype
 DECODER_REQUIRES_SELECT: set[str] = set()
 DECODER_DEVICE_CAPABLE: set[str] = set()
 ENCODERS: dict[str, EncoderFn] = {}
@@ -135,7 +135,7 @@ def register_decoder(
     device_capable: bool = False,
 ):
     """
-    Register a decoder for a ROS message type.
+    Register a decoder for a message type.
 
     Args:
     ----
@@ -189,7 +189,7 @@ def register_decoder(
 
 def register_encoder(type_str: str, *, override: bool = False, requires_select: bool = False):
     """
-    Register an encoder for a ROS message type.
+    Register an encoder for a message type.
 
     Args:
     ----
@@ -200,7 +200,7 @@ def register_encoder(type_str: str, *, override: bool = False, requires_select: 
     requires_select: The encoder scatters values by the spec's selected field
         names, the same load-time contract check as :func:`register_decoder`.
 
-    Encoder signature: (action_vec, spec, stamp_ns=None) -> ROS message
+    Encoder signature: (action_vec, spec, stamp_ns=None) -> message
 
     Example:
     -------
@@ -271,7 +271,7 @@ def load_codec(path: str) -> Callable:
 
 
 def get_decoder_dtype(msg_type: str) -> str:
-    """Get the LeRobot dtype for a message type."""
+    """Get the dataset dtype for a message type."""
     if msg_type not in DTYPES:
         raise ValueError(f"No decoder registered for '{msg_type}'")
     return DTYPES[msg_type]

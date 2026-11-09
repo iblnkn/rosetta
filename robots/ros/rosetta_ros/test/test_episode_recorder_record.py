@@ -47,8 +47,8 @@ from rosetta_ros.bag_metadata import (
     BAG_PROMPT_KEY,
 )
 from rosetta_ros.bag_topics import policy_topics
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
     TERMINATION_ERROR,
     TERMINATION_NODE_DEACTIVATED,
     TERMINATION_STOPPED,
@@ -281,17 +281,17 @@ def test_action_cancel_finishes_canceled(make_recorder):
     # What the base's on_cancel does, including for the cancels that
     # ~/cancel_recording forwards to the action server's own cancel service.
     rec = make_recorder()
-    rec.signal_stop(TERMINATION_CANCELLED)
+    rec.signal_stop(TERMINATION_CANCELED)
     handle = FakeGoalHandle(cancel_requested=True)
     result = rec._record("p", handle)
     assert handle.calls == ["canceled"]
-    assert result.termination_reason == TERMINATION_CANCELLED
-    # A cancelled recording still hands back its bag: CANCELED says who ended
+    assert result.termination_reason == TERMINATION_CANCELED
+    # A canceled recording still hands back its bag: CANCELED says who ended
     # the work, not that anything was lost.
     assert result.messages_written == 7
     assert result.bag_path == str(rec.bag_dir)
     # The reason is read, never rewritten: a new claim owns it once busy drops.
-    assert rec.stop_reason == TERMINATION_CANCELLED
+    assert rec.stop_reason == TERMINATION_CANCELED
     _assert_reconciled(rec)
 
 
@@ -352,7 +352,7 @@ def test_delete_during_recording_discards_it_when_it_ends(make_recorder, tmp_pat
 
     def delete_then_stop():
         responses.append(_delete_last_bag(rec))
-        rec.signal_stop(TERMINATION_CANCELLED)
+        rec.signal_stop(TERMINATION_CANCELED)
 
     rec._record("p", FakeGoalHandle(on_feedback=delete_then_stop))
     assert responses[0].success is True

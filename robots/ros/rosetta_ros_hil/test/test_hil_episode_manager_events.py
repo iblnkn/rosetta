@@ -29,15 +29,15 @@ from rclpy.parameter import Parameter
 from std_srvs.srv import SetBool
 
 from rosetta_interfaces.action import RecordEpisode
-from rosetta_interfaces.msg import ManageEpisodeResult
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
+from rosetta_interfaces.msg import ManageHILEpisodeResult
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
     TERMINATION_ERROR,
     TERMINATION_NODE_DEACTIVATED,
     TERMINATION_STOPPED,
-    wait_until,
 )
-from rosetta_ros_hil import hil_manager_node as hmn
+from rosetta_ros.lifecycle import wait_until
+from rosetta_ros_hil import hil_episode_manager_node as hmn
 from rosetta_ros_hil.hil_episode import (
     OUTCOME_FAILURE,
     OUTCOME_SUCCESS,
@@ -148,10 +148,10 @@ def test_service_intervention_not_fought_by_unpressed_joystick(node):
     assert _announced(node) == [1]
 
 
-def test_start_episode_button_starts_when_idle(node, child_prompts):
-    # The button carries no text, so the episode runs with default_prompt.
+def test_start_episode_button_starts_when_idle(node, child_tasks):
+    # The button carries no text, so the episode runs with default_task.
     node.set_parameters(
-        [Parameter("default_prompt", value="pick up the cube"), Parameter("default_max_duration_s", value=0.05)]
+        [Parameter("default_task", value="pick up the cube"), Parameter("default_max_duration_s", value=0.05)]
     )
     node._accepting_work = True
 
@@ -160,7 +160,7 @@ def test_start_episode_button_starts_when_idle(node, child_prompts):
     # The episode runs on its own thread and releases the work slot when done.
     assert wait_until(lambda: not node.busy, timeout=5.0, poll=0.01)
     (result,) = node._result_pub.published
-    assert (result.termination_reason, set(child_prompts)) == (TERMINATION_TIMEOUT, {"pick up the cube"})
+    assert (result.termination_reason, set(child_tasks)) == (TERMINATION_TIMEOUT, {"pick up the cube"})
 
 
 @pytest.mark.parametrize(("accepting", "busy"), [(True, True), (False, False)], ids=["busy", "inactive"])
@@ -181,7 +181,7 @@ def test_start_episode_button_is_ignored_when_work_cannot_be_claimed(node, monke
     [([], True), ([Parameter("manage_policy_lifecycle", value=False)], False)],
     ids=["default", "manage_policy_lifecycle=false"],
 )
-def test_manage_policy_lifecycle_decides_whether_the_policy_is_sent_and_cancelled(
+def test_manage_policy_lifecycle_decides_whether_the_policy_is_sent_and_canceled(
     make_node, monkeypatch, overrides, drives_policy
 ):
     node = make_node(parameter_overrides=overrides)
@@ -230,7 +230,7 @@ def _claimed(node):
 
 @pytest.mark.parametrize(
     "reason",
-    [TERMINATION_CANCELLED, TERMINATION_NODE_DEACTIVATED, TERMINATION_STOPPED],
+    [TERMINATION_CANCELED, TERMINATION_NODE_DEACTIVATED, TERMINATION_STOPPED],
 )
 def test_feedback_loop_reports_the_recorded_stop_reason(node, reason):
     stop_event = _claimed(node)
@@ -389,18 +389,17 @@ def test_a_child_that_fails_to_start_reports_and_publishes_an_error(node, monkey
 
 
 @pytest.mark.parametrize(
-    ("prompt", "sent"),
+    ("task", "sent"),
     [("", "pick up the cube"), ("open the drawer", "open the drawer")],
     ids=["empty-falls-back", "explicit-wins"],
 )
-def test_the_prompt_or_the_node_default_reaches_the_children(node, child_prompts, prompt, sent):
-    """A caller with no prompt to give -- a button, a bare `{}` goal, a
+def test_the_task_or_the_node_default_reaches_the_children(node, child_tasks, monkeypatch, task, sent):
+    """A caller with no task to give -- a button, a bare `{}` goal, a
     dashboard with no text box -- gets the node's configured one."""
-    node.set_parameters([Parameter("default_prompt", value="pick up the cube")])
-    stopped = threading.Event()
-    stopped.set()  # end the episode as soon as its children start
-    node._run_episode(prompt, 0.0, 0.0, stopped)
-    assert set(child_prompts) == {sent}
+    node.set_parameters([Parameter("default_task", value="pick up the cube")])
+    monkeypatch.setattr(node, "_feedback_loop", lambda *a, **k: TERMINATION_STOPPED)
+    node._run_episode(task, 0.0, 0.0, threading.Event())
+    assert child_tasks and set(child_tasks) == {sent}
 
 
 # -------------------- ~/status and ~/result: visible without an action client --------------------
@@ -409,7 +408,7 @@ def test_the_prompt_or_the_node_default_reaches_the_children(node, child_prompts
 def test_an_episode_publishes_the_result_it_returns(node, monkeypatch):
     fields = _run_episode_with(node, monkeypatch, TERMINATION_REWARD_THRESHOLD, reward_threshold=1.0)
     (published,) = node._result_pub.published
-    assert published == ManageEpisodeResult(**fields)
+    assert published == ManageHILEpisodeResult(**fields)
 
 
 def test_status_is_published_without_a_goal(node):

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 class RunnerFeedback:
     """Progress snapshot a :class:`PolicyRunner` emits during execution.
 
-    Keeps the host's feedback message separate from adapter internals. The
+    Keeps the host's feedback message separate from runner internals. The
     counters must stay non-negative: hosts may carry them as unsigned fields
     (the ROS 2 host uses ``uint32``).
     """

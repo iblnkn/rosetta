@@ -26,7 +26,7 @@ Two constraints it must respect, both of which have bitten before:
 - ``canceled()`` is legal ONLY from CANCELING. Calling it from EXECUTING raises
   RCLError out of the execute callback, which once leaked the busy flag and
   rejected every subsequent recording until node restart. So the
-  ``is_cancel_requested`` branch decides first, and a "cancelled" reason on a
+  ``is_cancel_requested`` branch decides first, and a "canceled" reason on a
   goal that never entered CANCELING must still abort rather than raise.
 - finish_goal must never write ``termination_reason``. The work loop is its
   single writer, which is what keeps the terminal state and the reported reason
@@ -43,8 +43,8 @@ from types import SimpleNamespace
 import pytest
 from node_helpers import FakeGoalHandle
 
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
     TERMINATION_COMPLETED,
     TERMINATION_ERROR,
     TERMINATION_STOPPED,
@@ -72,17 +72,17 @@ def test_work_that_reached_a_defined_end_succeeds(reason):
     assert handle.calls == ["succeed"]
 
 
-def test_cancelled_reason_without_canceling_state_aborts():
-    # The original brick, in its current form: a "cancelled" reason recorded
+def test_canceled_reason_without_canceling_state_aborts():
+    # The original brick, in its current form: a "canceled" reason recorded
     # against a goal that never entered CANCELING must NOT call canceled().
     # Reachable if a cancel forward is dropped but the reason was already
     # latched.
     handle = FakeGoalHandle(cancel_requested=False)
-    finish_goal(handle, _result(TERMINATION_CANCELLED))
+    finish_goal(handle, _result(TERMINATION_CANCELED))
     assert handle.calls == ["abort"]
 
 
-@pytest.mark.parametrize("reason", [TERMINATION_CANCELLED, TERMINATION_ERROR])
+@pytest.mark.parametrize("reason", [TERMINATION_CANCELED, TERMINATION_ERROR])
 def test_cancel_state_wins_over_the_recorded_reason(reason):
     # The goal IS in CANCELING, so canceled() is the only legal terminal
     # transition regardless of what the loop recorded.

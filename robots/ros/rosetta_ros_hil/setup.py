@@ -33,7 +33,7 @@ setup(
     install_requires=["setuptools", "pyyaml", "rclpy", "rosetta", "rosetta_ros"],
     entry_points={
         "console_scripts": [
-            "hil_manager_node = rosetta_ros_hil.hil_manager_node:main",
+            "hil_episode_manager_node = rosetta_ros_hil.hil_episode_manager_node:main",
         ],
     },
     extras_require={"test": ["pytest"]},

@@ -41,7 +41,7 @@ from rosetta.contract.specs import (
     iter_teleop_input_specs,
 )
 from rosetta.frames.codecs import decode_value, encode_value
-from rosetta_ros.rclpy_utils import prefixed_topic, qos_profile_from_dict
+from rosetta_ros.topics import prefixed_topic, qos_profile_from_dict
 from rosetta_ros_hil.hil_episode import Control
 
 

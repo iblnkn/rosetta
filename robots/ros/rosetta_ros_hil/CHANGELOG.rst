@@ -4,18 +4,38 @@ Changelog for package rosetta_ros_hil
 
 Forthcoming
 -----------
-* ``hil_manager_node`` passes the recorder's ``message`` on as
+First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
+``rosetta.robots.ros2.nodes.hil_manager_node``, in today's names.
+
+* ``hil_episode_manager_node``, ``hil_launch.py``, ``params/hil_episode_manager.yaml`` and
+  ``contracts/so_101_hil.yaml`` (the launch file's default contract) moved
+  here from ``rosetta``: a ROS app built on ``rosetta_ros``, named like
+  MoveIt's ``moveit_ros_*`` packages. The node uses only Rosetta's public
+  Python API, and its interfaces stay in ``rosetta_interfaces``. Launch with
+  ``ros2 launch rosetta_ros_hil hil_launch.py``.
+* Breaking: the node is ``hil_episode_manager`` (executable
+  ``hil_episode_manager_node``, ``params/hil_episode_manager.yaml``), named
+  for the ``ManageHILEpisode`` action it serves, as ``episode_recorder``
+  serves ``RecordEpisode``. Its services are ``/hil_episode_manager/...`` and
+  its action ``manage_hil_episode``.
+* Breaking: ``default_episode_prompt`` is ``default_task``, and applies to
+  every empty-task path: the action goal and ``~/start_episode`` as well as
+  the ``start_episode`` button. ``default_max_duration`` is
+  ``default_max_duration_s``.
+* ``ManageHILEpisode`` reports ``outcome``, whether the robot did the task,
+  beside ``termination_reason``, how the episode ended (see
+  ``rosetta_interfaces``). Fixed: a lifecycle deactivate was reported as a
+  human stop; every stop now names its own reason.
+* ``hil_episode_manager_node`` passes the recorder's ``message`` on as
   ``recorder: <message>`` in the episode's result, so a recording that missed
-  an observation or action topic says so in ``ManageEpisode`` too.
-* ``hil_manager_node`` spins on ``EventsExecutor``: about a sixth of the CPU,
+  an observation or action topic says so in ``ManageHILEpisode`` too.
+* ``hil_episode_manager_node`` spins on ``EventsExecutor``: about a sixth of the CPU,
   and policy and teleop commands forward in about 1 ms instead of tens of
   milliseconds. Breaking: ``CommandForwarder`` drops ``callback_group``.
 * Deactivating mid-episode sends child goals their cancels without waiting
   for their results, and waits up to 5 s (was 10 s) for the episode to stop.
 * Breaking: ``hil_launch.py`` drops ``reward_classifier_policy_type``. The
   classifier is always a ``reward_classifier``.
-* Renamed from ``rosetta_hil``: a ROS app built on ``rosetta_ros``, named like
-  MoveIt's ``moveit_ros_*`` packages. ``ros2 launch rosetta_ros_hil hil_launch.py``.
 * Breaking: ``action_remap_from`` and ``reward_remap_from`` are gone. The policy
   and the classifier publish every contract action and reward topic under
   ``policy_remap_prefix`` / ``reward_remap_prefix``, so takeover covers every
@@ -31,8 +51,8 @@ Forthcoming
 * Owns its teleop event names (``HIL_EVENT_NAMES``) and logs a warning at
   configure for contract event names it ignores.
 * Ships ``contracts/so_101_hil.yaml``, the launch file's default contract.
-* Added ``~/status`` and ``~/result`` topics (``ManageEpisodeStatus``,
-  ``ManageEpisodeResult``): the action feedback and result fields for every
+* Added ``~/status`` and ``~/result`` topics (``ManageHILEpisodeStatus``,
+  ``ManageHILEpisodeResult``): the action feedback and result fields for every
   episode, including ones started by service or button. ``~/result`` is
   transient-local.
 * ``hil_launch.py`` includes Rosetta's ``policy_runner_launch.py`` and
@@ -42,7 +62,3 @@ Forthcoming
   over Rosetta's defaults. The tuning launch arguments ``actions_per_chunk``,
   ``chunk_size_threshold``, ``aggregate_fn_name``, ``obs_similarity_atol``,
   ``feedback_rate_hz`` and ``default_max_duration_s`` moved into those files.
-* ``hil_manager_node``, ``hil_launch.py`` and ``params/hil_manager.yaml`` moved
-  here from ``rosetta``. The node uses only Rosetta's public Python API, and its
-  interfaces stay in ``rosetta_interfaces``. Launch with
-  ``ros2 launch rosetta_ros_hil hil_launch.py``.

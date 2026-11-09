@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from rosetta_ros.launch_utils import contract_output_remaps
-from rosetta_ros.rclpy_utils import prefixed_topic
+from rosetta_ros.topics import prefixed_topic
 
 STONE = str(Path(__file__).resolve().parent.parent / "contracts" / "stone.yaml")
 

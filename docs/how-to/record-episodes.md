@@ -74,7 +74,7 @@ It needs an interactive terminal. Without one it exits with
 
 | Key | Action |
 |---|---|
-| `t` | Edit the task prompt for the next episode. Enter applies, Esc cancels. |
+| `t` | Edit the task for the next episode. Enter applies, Esc cancels. |
 | `r` or Right arrow | Start recording. |
 | `s` or Left arrow | Stop and keep the bag. |
 | `d` or Backspace | Stop and delete the bag. After a stop, delete the bag that stop kept. |
@@ -106,10 +106,10 @@ Send a `RecordEpisode` goal. To bound the episode, set `max_duration_s`:
 ```console
 $ ros2 action send_goal /record_episode \
     rosetta_interfaces/action/RecordEpisode \
-    "{prompt: place cubes on tray, max_duration_s: 2.0}"
+    "{task: place cubes on tray, max_duration_s: 2.0}"
 Waiting for an action server to become available...
 Sending goal:
-     prompt: place cubes on tray
+     task: place cubes on tray
 max_duration_s: 2.0
 
 Goal accepted with ID: 76de3b830bb748b0abd42bad7cd633e3
@@ -128,7 +128,7 @@ Goal finished with status: SUCCEEDED
 
 Without `max_duration_s` the recording runs until you stop it. Stop it with
 Ctrl+C on the client or with the cancel service. Either way the bag is kept,
-and the goal ends `CANCELED` with `termination_reason: cancelled`. That's the
+and the goal ends `CANCELED` with `termination_reason: canceled`. That's the
 normal end of an untimed recording, not an error.
 
 ```bash

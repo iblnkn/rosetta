@@ -37,8 +37,8 @@ between the two, and still break ties by list order. Order is the whole
 mechanism, not a limit to work around.
 
 Everything that assembles frames (live bridge, bag porter), splits action
-frames back into per-stream slices, or derives per-key offsets for a backend
-(LeRobot features, other adapters' schema views) goes through
+frames back into per-stream slices, or derives per-key offsets for a dataset backend
+(LeRobot features, other backends' schema views) goes through
 a FrameLayout, so the layouts agree by construction.
 
 The dtype vocabulary lives in :mod:`rosetta.codecs` (SUPPORTED_NUMERIC_DTYPES /
@@ -160,7 +160,7 @@ class KeyLayout:
 
     key: str
     category: str  # 'image' | 'string' | 'numeric'
-    dtype: str  # resolved LeRobot dtype string
+    dtype: str  # resolved dataset dtype string
     slices: tuple[SpecSlice, ...]  # declaration order within the key
 
     @property
@@ -349,7 +349,7 @@ class FrameLayout:
         This is the shape of LeRobot's dataset features, by choice, so a
         LeRobot dataset writer and a LeRobot policy take it as is, and a
         dataset reader such as ``rerun_rosetta`` hands the same schema to its
-        trainer. It lives here, not in an adapter, so the declared shapes and
+        trainer. It lives here, not in a plugin, so the declared shapes and
         the zero-fill shapes both come from ``spec.shape`` by construction.
         """
         feats: dict[str, dict[str, Any]] = {}

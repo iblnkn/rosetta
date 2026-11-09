@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Raw-terminal input for episode_keyboard_node: key decoding and the prompt editor.
+"""Raw-terminal input for episode_keyboard_node: key decoding and the task editor.
 
 Byte-level and ROS-free: both classes take one input byte at a time.
 """
@@ -58,8 +58,8 @@ class KeyDecoder:
         return _KEYS.get(ch)
 
 
-class PromptEditor:
-    """Single-line editor for the task prompt. Enter applies, Esc cancels."""
+class TaskEditor:
+    """Single-line editor for the task. Enter applies, Esc cancels."""
 
     def __init__(self) -> None:
         self.active = False
@@ -70,10 +70,10 @@ class PromptEditor:
         self.text = text
 
     def feed(self, ch: int) -> str | None:
-        """Consume one byte; return "applied" or "cancelled" when editing ends."""
+        """Consume one byte; return "applied" or "canceled" when editing ends."""
         if ch == _ESC:
             self.active = False
-            return "cancelled"
+            return "canceled"
         if ch in _ENTER:
             self.active = False
             return "applied"

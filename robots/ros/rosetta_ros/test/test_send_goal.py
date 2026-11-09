@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rosetta_ros.child_goals import cancel_goal, send_goal
+from rosetta_ros.goals import cancel_goal, send_goal
 
 
 class Logger:
@@ -115,7 +115,7 @@ def _cancel(handle, logger, **kwargs):
     return cancel_goal(handle, name="Child", logger=logger, result_timeout=0.02, **kwargs)
 
 
-def test_cancelling_no_goal_is_a_no_op():
+def test_canceling_no_goal_is_a_no_op():
     logger = Logger()
     assert _cancel(None, logger) is None
     assert logger.lines == []
@@ -172,3 +172,15 @@ def test_an_accepted_cancel_logs_nothing_more():
     _cancel(handle, logger)
     handle.cancel_future.complete(SimpleNamespace(return_code=0, goals_canceling=["g"]))
     assert logger.lines == [("info", "Child cancel requested")]
+
+
+@pytest.mark.parametrize("accepted", [True, False], ids=["accepted", "rejected"])
+def test_a_goal_answered_after_the_send_timed_out_is_canceled_if_accepted(accepted):
+    # send_goal has returned None, so the caller treats the child as failed.
+    # A goal it accepts later would run, and hold the child, with nobody to stop it.
+    response, logger = Future(done=False), Logger()
+    assert _send(Client(response=response), logger) is None
+    late = Handle()
+    late.accepted = accepted
+    response.complete(late)
+    assert late.calls == (["cancel"] if accepted else [])

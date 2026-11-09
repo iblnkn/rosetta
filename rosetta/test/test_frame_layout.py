@@ -230,7 +230,7 @@ def test_split_selectless_single_spec_is_scalar():
 
 
 def test_split_rejects_unknown_keys():
-    # A policy adapter emitting a misnamed key must fail loudly, not be
+    # A policy runner emitting a misnamed key must fail loudly, not be
     # silently part-consumed.
     layout = FrameLayout([act_spec("action", ["j1"])])
     with pytest.raises(ValueError, match="unknown key"):
