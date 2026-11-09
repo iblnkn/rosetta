@@ -24,11 +24,12 @@ rates, ecosystem-specific message types) adapted onto two clean surfaces:
 - recorded: an iterator of the same frame dicts replayed from the
   ecosystem's recording format.
 
-:mod:`.protocols` is the live interface (:class:`~.protocols.RobotInterface`,
-which adds ``connect`` to what contract loading asks of it, in
-:mod:`rosetta.contract.robot_interface`, which also finds and caches the
-interface a contract names), and its :func:`~.protocols.load_robot_interface`
-opens that interface live.
+:mod:`.protocols` is the live interface. :class:`~.protocols.RobotInterface`
+adds ``connect`` to what contract loading asks of an interface (see
+:mod:`rosetta.contract.robot_interface`, which finds and caches the interface
+a contract names). :func:`~.protocols.load_robot_interface` returns that
+cached interface, checked against the full protocol; its ``connect`` opens the
+live robot.
 The ROS2 implementation (topic bridge, rosbag2 replay, nodes, message codecs)
 is the ``rosetta_ros`` package. A future ecosystem (ROS1,
 zenoh-native, MQTT, ...) is a sibling package implementing the same

@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 from fake_interface import FakeVector
 
-from rosetta.contract import robot_interface
+from rosetta.contract import robot_interface as robot_interface_module
 from rosetta.contract.schema import load_contract
 from rosetta.contract.specs import iter_action_specs, iter_observation_specs
 from rosetta.errors import ContractValidationError
@@ -78,10 +78,14 @@ def test_the_interface_decides_what_loads(fake_interface, tmp_path, old, new, ma
 def broken_interface_too(fake_interface, monkeypatch):
     """Install a second interface, ``broken``, whose package fails to import."""
     eps = [
-        ilm.EntryPoint(name="fake", value="fake_interface:FakeInterface", group=robot_interface.ROBOT_INTERFACE_GROUP),
-        ilm.EntryPoint(name="broken", value="no_such_module:Interface", group=robot_interface.ROBOT_INTERFACE_GROUP),
+        ilm.EntryPoint(
+            name="fake", value="fake_interface:FakeInterface", group=robot_interface_module.ROBOT_INTERFACE_GROUP
+        ),
+        ilm.EntryPoint(
+            name="broken", value="no_such_module:Interface", group=robot_interface_module.ROBOT_INTERFACE_GROUP
+        ),
     ]
-    monkeypatch.setattr(robot_interface, "_ilm", SimpleNamespace(entry_points=lambda group: eps))
+    monkeypatch.setattr(robot_interface_module, "_ilm", SimpleNamespace(entry_points=lambda group: eps))
 
 
 def test_a_broken_interface_does_not_block_contracts_for_another(broken_interface_too, tmp_path):
@@ -130,9 +134,9 @@ def offline_only_interface(fake_interface, monkeypatch):
 
     monkeypatch.setattr(module, "OfflineInterface", OfflineInterface, raising=False)
     ep = ilm.EntryPoint(
-        name="fake", value="fake_interface:OfflineInterface", group=robot_interface.ROBOT_INTERFACE_GROUP
+        name="fake", value="fake_interface:OfflineInterface", group=robot_interface_module.ROBOT_INTERFACE_GROUP
     )
-    monkeypatch.setattr(robot_interface, "_ilm", SimpleNamespace(entry_points=lambda group: [ep]))
+    monkeypatch.setattr(robot_interface_module, "_ilm", SimpleNamespace(entry_points=lambda group: [ep]))
 
 
 def test_an_offline_only_interface_loads_contracts_but_not_live_robots(offline_only_interface, tmp_path):

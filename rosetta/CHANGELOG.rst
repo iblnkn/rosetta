@@ -37,6 +37,9 @@ Forthcoming
   - ``rosetta.frames.naming``: ``rosetta.contract.naming``, which keeps
     ``IMAGE_KEY_PREFIX`` only. ``camera_name`` and ``sanitize_field_name``
     had no caller and are removed.
+  - ``rosetta.robots.registry``: removed. ``load_robot_interface`` is in
+    ``rosetta.robots.protocols``; ``ROBOT_INTERFACE_GROUP`` and
+    ``available_robot_interfaces`` are in ``rosetta.contract.robot_interface``.
   - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``
   - ``rosetta.frames.layout.build_feature``: removed
   - ``LEROBOT_CONTRACT_SIDECAR_PATH`` and ``find_contract_for_pretrained`` from
