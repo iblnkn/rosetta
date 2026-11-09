@@ -9,7 +9,7 @@ is the full example.
 The runner imports no ROS: the robot reaches it only through frames. Where
 your framework hosts a run itself, open the robot with
 `load_robot_interface(contract.robot_interface).connect(...)` from
-`rosetta.robots.registry` instead, as `lerobot_robot_rosetta` does. To write
+`rosetta.robots.protocols` instead, as `lerobot_robot_rosetta` does. To write
 your framework's dataset format as well, write a dataset writer too
 ([Add a dataset writer](add-a-dataset-writer.md)). The
 [Python API](../reference/python-api.md) lists the names you can import.

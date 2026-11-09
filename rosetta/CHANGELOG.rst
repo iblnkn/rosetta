@@ -33,16 +33,15 @@ Forthcoming
     ``SUPPORTED_NUMERIC_DTYPES`` and ``CODEC_ENTRY_POINT_GROUP`` from
     ``rosetta.frames.codecs``: ``rosetta.codecs``
   - ``rosetta.frames.codecs.discover_codecs``:
-    ``rosetta.contract.interfaces.discover_codecs``
-  - ``rosetta.frames.naming``: ``rosetta.contract.naming``
+    ``rosetta.contract.robot_interface.discover_codecs``.
+  - ``rosetta.frames.naming``: ``rosetta.contract.naming``, which keeps
+    ``IMAGE_KEY_PREFIX`` only. ``camera_name`` and ``sanitize_field_name``
+    had no caller and are removed.
   - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``
   - ``rosetta.frames.layout.build_feature``: removed
   - ``LEROBOT_CONTRACT_SIDECAR_PATH`` and ``find_contract_for_pretrained`` from
     ``rosetta.contract.sidecar``: ``lerobot_dataset_rosetta.sidecar``
 
-  Contract loading asks a robot interface only the new
-  ``rosetta.contract.interfaces.ContractInterface`` questions;
-  ``RobotInterface`` adds ``connect``, which ``load_robot_interface`` checks.
   ``PolicyRunner`` gains ``find_contract(pretrained, *, warn)``, which
   ``policy_runner_node`` calls when it has no ``contract_path``; a runner
   without it no longer loads. Registry lookups such as ``has_decoder`` no
@@ -55,11 +54,13 @@ Forthcoming
   (``ros2 launch rosetta_ros ...``, ``ros2 run rosetta_ros rosetta_port``).
   ``rosetta`` now depends only on ``numpy`` and ``pyyaml``.
 * **Robot interfaces are plugins.** A contract's ``robot_interface`` names a
-  class registered under ``rosetta.robot_interfaces``
-  (``rosetta.robots.protocols.RobotInterface``). It checks message types,
-  timelines and qos at load and registers its built-in codecs. Breaking: a
-  contract for an interface that isn't installed no longer loads; before, the
-  checks were skipped when ROS wasn't installed.
+  class registered under ``rosetta.robot_interfaces``. Contract loading asks
+  it the ``rosetta.contract.robot_interface.ContractInterface`` questions
+  (message types, timelines, qos) and has it register its built-in codecs.
+  ``rosetta.robots.protocols.RobotInterface`` adds ``connect``, for a
+  framework that hosts a run itself, and ``load_robot_interface`` checks for
+  it. Breaking: a contract for an interface that isn't installed no longer
+  loads; before, the checks were skipped when ROS wasn't installed.
 * **Breaking: ``PolicyRunner.setup(host, contract)``** takes a ``RunnerHost``
   (``declare``, ``get``, ``logger``) instead of an rclpy node, so framework
   adapters import no ROS. ``NodeLike`` is removed.

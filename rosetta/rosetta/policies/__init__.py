@@ -37,7 +37,7 @@ time and fails fast otherwise. A package registers itself like so::
 This seam imports only lower layers of core (:mod:`rosetta.contract`,
 :mod:`rosetta.frames`), never :mod:`rosetta.robots` or :mod:`rosetta.data`.
 A framework that hosts a live run itself opens its robot through
-:func:`rosetta.robots.registry.load_robot_interface` and ``connect``; it
+:func:`rosetta.robots.protocols.load_robot_interface` and ``connect``; it
 never imports a robot interface package.
 
 Modules: :mod:`.protocols` is what a runner *implements* (the protocol and

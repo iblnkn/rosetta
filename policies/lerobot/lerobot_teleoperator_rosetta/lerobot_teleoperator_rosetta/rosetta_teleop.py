@@ -40,7 +40,7 @@ from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnected
 
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.protocols import Connection
-from rosetta.robots.registry import load_robot_interface
+from rosetta.robots.protocols import load_robot_interface
 
 from .config_rosetta_teleop import RosettaTeleopConfig
 

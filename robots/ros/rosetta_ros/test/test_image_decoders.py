@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 
 from rosetta.codecs import DECODERS
-from rosetta.contract.interfaces import discover_codecs
+from rosetta.contract.robot_interface import discover_codecs
 from rosetta_ros.decoders import DepthEncodingNotSupported
 
 
