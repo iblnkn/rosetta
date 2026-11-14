@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The seam a dataset writer implements.
+"""The protocol a dataset writer implements.
 
 :class:`DatasetWriter` consumes frame dicts offline and writes a dataset in
 its framework's format. See :mod:`rosetta.data` for how a package registers
@@ -43,9 +43,9 @@ class DatasetWriter(Protocol):
 
     A frame dict maps each contract key to a ``np.ndarray`` (or ``str`` for
     task-like values), plus the boundary markers ``is_first``/``is_last``/
-    ``is_terminal`` (``(1,)`` bool arrays) and a ``task`` string.
-    :func:`rosetta_ros.offline.bag_frames.iter_bag_frames` produces
-    exactly this shape.
+    ``is_terminal`` (``(1,)`` bool arrays) and a ``task`` string:
+    :func:`rosetta.frames.recording.episode_frame` is that shape, and every
+    frame source builds it.
     """
 
     def open(

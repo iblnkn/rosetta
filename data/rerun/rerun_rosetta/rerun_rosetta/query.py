@@ -40,9 +40,11 @@ from typing import TYPE_CHECKING
 from rerun.experimental.dataloader import Field, FixedRateSampling
 
 from rosetta.contract.schema import ResamplePolicy
-from rosetta.contract.specs import iter_observation_specs, iter_policy_specs
+from rosetta.frames.recording import EpisodePlan
 
 from .decoders import ContractDecoder, PositionDecoder
+
+__all__ = ["CompiledQuery", "compile_contract"]
 
 if TYPE_CHECKING:
     from rosetta.contract.schema import Contract
@@ -64,7 +66,7 @@ class CompiledQuery:
     index: str
     sampling: FixedRateSampling
     fields: dict[str, Field]
-    required: tuple[str, ...]  # observation fields: a sample needs all of them (the porter's warmup gate)
+    required: tuple[str, ...]  # the plan's warmup streams: a sample needs all of them (core's warmup gate)
     windows: dict[str, tuple[int, int]]  # contract key -> inclusive (start, end) grid offsets
 
 
@@ -97,12 +99,14 @@ def compile_contract(
     With ``positions``, a field named :data:`POSITION_FIELD` reports each
     sample's ``(segment_id, index_ns)``.
 
-    Each stream reads the column the layout names. A missing observation topic
-    raises, since its frames would be all zeros; any other missing topic warns
-    and zero-fills, as in the porter.
+    Each stream reads the column the layout names. A topic the episode plan
+    refuses to go without (an observation) raises, since its frames would be
+    all zeros; any other missing topic warns and zero-fills. The rule is
+    :meth:`rosetta.frames.recording.EpisodePlan.absent`, the porter's too.
     """
     windows = dict(windows or {})
-    specs = tuple(iter_policy_specs(contract))
+    plan = EpisodePlan.from_contract(contract)
+    specs = plan.policy_specs
     if not specs:
         raise ValueError("Contract has no policy streams to compile")
 
@@ -131,7 +135,6 @@ def compile_contract(
         )
 
     columns = set(columns)
-    observation_keys = {s.key for s in iter_observation_specs(contract)}
     step_ns = round(1e9 / contract.fps)  # FixedRateSampling's step at this rate
     fields: dict[str, Field] = {}
     required: list[str] = []
@@ -140,7 +143,7 @@ def compile_contract(
         channel = spec.source.channel
         path = layout.column(channel, columns)
         if path is None:
-            if spec.key in observation_keys:
+            if plan.absent(spec.key) == "refuse":
                 missing.append(f"{spec.key} ({channel.topic} as {channel.type})")
             else:
                 logging.warning("Topic %s not in dataset, %s will be zero-filled", channel.topic, spec.key)
@@ -161,7 +164,7 @@ def compile_contract(
             decode=ContractDecoder(spec, layout.message, window_ns=window_ns, step_ns=step_ns),
             window=offsets,
         )
-        if spec.key in observation_keys:
+        if spec.key in plan.warmup_keys:
             required.append(key)
 
     if missing:

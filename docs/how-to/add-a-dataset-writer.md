@@ -1,7 +1,7 @@
 # Add a dataset writer
 
 Write a dataset writer so `rosetta_port` writes your dataset format. A writer
-is a Python class that implements `DatasetWriter` from `rosetta.data`, has a
+is a Python class that implements `DatasetWriter` from `rosetta.data.protocols`, has a
 constructor that takes no arguments, and is registered under the
 `rosetta.dataset_writers` entry point. `lerobot_dataset_rosetta` is the full
 example.
@@ -77,7 +77,7 @@ Rebuild or reinstall the package after adding the entry point. Check that
 Rosetta finds it:
 
 ```bash
-python3 -c "from rosetta.data import available_dataset_writers; print(available_dataset_writers())"
+python3 -c "from rosetta.data.registry import available_dataset_writers; print(available_dataset_writers())"
 ```
 
 A class missing part of the protocol is rejected when it loads:

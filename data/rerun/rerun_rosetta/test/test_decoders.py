@@ -26,7 +26,9 @@ import pytest
 pytest.importorskip("rerun")
 
 from rerun.experimental.dataloader import DecodeRequest, FieldBatch
+
 from rerun_rosetta import decoders
+from rosetta.frames import ingest as ingest_mod
 
 
 @pytest.fixture
@@ -37,7 +39,8 @@ def decode_calls(monkeypatch):
         calls.append(msg)
         return np.full(3, msg, dtype=np.uint8)
 
-    monkeypatch.setattr(decoders, "decode_value", fake_decode_value)
+    # The decoder decodes through core's StreamIngest, which calls decode_value by name.
+    monkeypatch.setattr(ingest_mod, "decode_value", fake_decode_value)
     return calls
 
 

@@ -6,7 +6,24 @@ Forthcoming
 -----------
 * Requires ``rerun-sdk>=0.41,<0.42``. ``rerun-sdk`` 0.46 no longer exports
   ``rerun.experimental.dataloader.Manifest``, which the reader imports.
+* The ``ros2`` recording layout is built in: ``rerun_rosetta.ros2_layout``
+  (``Rosbag2RrdLayout``, ``MessageView``), registered by this package under
+  ``rerun_rosetta.layouts``, describes bags written by
+  ``rosbag2_storage_rrd``. It was ``rosetta_ros.offline.rrd_layout``. Every
+  other reader of a rosbag2 bag goes through rosbag2; this package reads the
+  ``.rrd`` files directly, so it owns their layout. ``rosetta_ros`` no longer
+  registers into ``rerun_rosetta.layouts``. The package declares ``pyyaml``,
+  which the layout imports.
 * Stats layers hold a depth key's 65536-bin histogram, merged through core.
+* The reader takes each episode's task from the recording layout
+  (``RecordingLayout.task_column`` and ``task``). The ``ros2`` layout reads
+  the task the recorder stored under ``rosetta.task``, with core's
+  ``recording_task``. Stats layers merge through core's ``merge_stats``.
+* The reader applies the contract's episode plan from core
+  (``rosetta.frames.recording``): the streams it reads, the warmup gate and
+  what an unrecorded stream does come from there, as they do for the
+  porter. A recorded message that fails to decode is now dropped with a
+  warning, as the porter drops it, instead of ending the epoch.
 * ``RerunReader``, the ``rerun`` frame reader: ``rosetta-lerobot-train
   --rosetta.reader=rerun`` trains any LeRobot policy on a Rerun catalog. It
   serves samples by index through Rerun's map-style dataset, one catalog query
@@ -15,7 +32,7 @@ Forthcoming
   ``timestamp`` count from an episode's first frame after warmup, as the port
   numbers them. ``index`` counts only the sample starts Rerun keeps, so where
   windows trim it runs behind a ported dataset's. Each episode's task is the
-  one stored in the recording. Windows are trimmed at episode
+  task stored in the recording. Windows are trimmed at episode
   edges, so ``<key>_is_pad`` is always false, and a recording too short for
   the windows isn't an episode. A contract with a ``tasks`` section is
   refused.

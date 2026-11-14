@@ -21,6 +21,7 @@ import json
 import sys
 
 import pytest
+
 from lerobot_dataset_rosetta.sidecar import LEROBOT_CONTRACT_SIDECAR_PATH, find_contract_for_pretrained
 
 

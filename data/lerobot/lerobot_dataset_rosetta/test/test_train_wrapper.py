@@ -24,10 +24,10 @@ pytest.importorskip("rosbag2_py")
 
 from bag_helpers import image, joint_state, write_bag
 from lerobot.scripts import lerobot_train
+
 from lerobot_dataset_rosetta import sidecar
 from lerobot_dataset_rosetta.sidecar import READER_DATASET_NAMESPACE, find_contract_for_pretrained
 from lerobot_dataset_rosetta.train import PATCHED, main, split_rosetta_args
-
 from rosetta.data import registry
 from rosetta.data.registry import FRAME_READER_GROUP
 

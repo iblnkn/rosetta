@@ -26,6 +26,5 @@ Contract loading reaches this package through :class:`.interface.Ros2Interface`,
 registered as the ``ros2`` robot interface. That module, :mod:`.decoders`,
 :mod:`.encoders`, :mod:`.field_access` and :mod:`.timelines` import without
 ROS (rclpy/rosidl are call-time dependencies), so finding the interface and
-registering its codecs stays cheap; :mod:`.ingest` stays unit-testable
-without a ROS install.
+registering its codecs stays cheap.
 """

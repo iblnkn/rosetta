@@ -49,6 +49,7 @@ from rosetta.contract.schema import Align, Channel, Source
 from rosetta.contract.specs import ActionStreamSpec
 from rosetta.frames.codecs import decode_value
 from rosetta.frames.layout import FrameLayout
+from rosetta.frames.recording import EpisodePlan
 from rosetta.frames.resample import StreamBuffer
 from rosetta_ros.offline.bag_frames import iter_bag_frames
 
@@ -126,7 +127,7 @@ def bag_dir(tmp_path):
 
 
 def test_porter_matches_live_oracle(bag_dir):
-    ported = list(iter_bag_frames(bag_dir, SPECS, warmup_keys=WARMUP_KEYS))
+    ported = list(iter_bag_frames(bag_dir, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
     oracle = _oracle_frames(SPECS, EVENTS, WARMUP_KEYS)
 
     assert len(ported) == len(oracle), f"porter emitted {len(ported)} frames, live oracle expects {len(oracle)}"
@@ -159,7 +160,7 @@ def test_porter_grid_does_not_drift_when_period_is_not_whole_ns(tmp_path):
     d = tmp_path / "bag_15fps"
     write_bag(d, events)
 
-    ported = list(iter_bag_frames(d, specs, warmup_keys=WARMUP_KEYS))
+    ported = list(iter_bag_frames(d, EpisodePlan.of(specs, warmup_keys=WARMUP_KEYS)))
     oracle = _oracle_frames(specs, events, WARMUP_KEYS, fps=fps)
 
     assert len(ported) == len(oracle) == 15
@@ -173,7 +174,7 @@ def test_porter_grid_does_not_drift_when_period_is_not_whole_ns(tmp_path):
 def test_warmup_skips_until_all_observations_present(bag_dir):
     # Grid: T0, +100, +200, +300, +400 ms. /obs_b first sample at +150ms ->
     # ticks 0 and 1 skipped; 3 frames emitted (+200, +300, +400).
-    ported = list(iter_bag_frames(bag_dir, SPECS, warmup_keys=WARMUP_KEYS))
+    ported = list(iter_bag_frames(bag_dir, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
     assert len(ported) == 3
     # First emitted frame holds the latest data as of +200ms.
     np.testing.assert_array_equal(ported[0]["observation.state"], [3.0, 4.0])
@@ -192,7 +193,7 @@ def test_observation_stream_with_no_messages_raises(tmp_path):
     d = tmp_path / "bag_stale"
     write_bag(d, events, extra_topics={"/obs_b": "sensor_msgs/msg/JointState"})
     with pytest.raises(RuntimeError, match="observation.env"):
-        list(iter_bag_frames(d, SPECS, warmup_keys=WARMUP_KEYS))
+        list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
 
 
 def test_observation_topic_absent_from_bag_raises(tmp_path):
@@ -203,7 +204,7 @@ def test_observation_topic_absent_from_bag_raises(tmp_path):
     d = tmp_path / "bag_absent"
     write_bag(d, events)
     with pytest.raises(RuntimeError, match="missing from bag.*observation.env"):
-        list(iter_bag_frames(d, SPECS, warmup_keys=WARMUP_KEYS))
+        list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
 
 
 def test_absent_action_topic_still_ports(tmp_path, caplog):
@@ -212,7 +213,7 @@ def test_absent_action_topic_still_ports(tmp_path, caplog):
     d = tmp_path / "bag_no_cmd"
     write_bag(d, events)
     with caplog.at_level(logging.WARNING):
-        ported = list(iter_bag_frames(d, SPECS, warmup_keys=WARMUP_KEYS))
+        ported = list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
     # Named, so the bag can be found among a thousand.
     assert "bag_no_cmd: topic /cmd not in bag, action will be zero-filled" in caplog.messages
     assert ported
@@ -228,7 +229,7 @@ def test_an_action_topic_with_no_messages_is_warned_about(tmp_path, caplog):
     d = tmp_path / "bag_silent_cmd"
     write_bag(d, events, extra_topics={"/cmd": "sensor_msgs/msg/JointState"})
     with caplog.at_level(logging.WARNING):
-        assert list(iter_bag_frames(d, SPECS, warmup_keys=WARMUP_KEYS, warn_empty_keys={"action"}))
+        assert list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS, warn_empty_keys={"action"})))
     assert "bag_silent_cmd: /cmd has no messages, action is all zeros" in caplog.messages
 
 
@@ -243,7 +244,7 @@ def test_action_messages_that_were_all_dropped_are_not_reported_as_missing(tmp_p
     d = tmp_path / "bag_unstamped_cmd"
     write_bag(d, EVENTS)  # /cmd messages carry no header stamp
     with caplog.at_level(logging.WARNING):
-        list(iter_bag_frames(d, specs, warmup_keys=WARMUP_KEYS, warn_empty_keys={"action"}))
+        list(iter_bag_frames(d, EpisodePlan.of(specs, warmup_keys=WARMUP_KEYS, warn_empty_keys={"action"})))
     assert not [m for m in caplog.messages if "has no messages" in m]
 
 
@@ -262,7 +263,7 @@ def test_undecodable_spec_fails_fast(bag_dir):
         dtype="float64",
     )
     with pytest.raises(RuntimeError, match="cannot be decoded for porting"):
-        next(iter_bag_frames(bag_dir, [*SPECS, encode_only], warmup_keys=WARMUP_KEYS))
+        next(iter_bag_frames(bag_dir, EpisodePlan.of([*SPECS, encode_only], warmup_keys=WARMUP_KEYS)))
 
 
 def test_header_timeline_drop_and_recovery_offline(tmp_path):
@@ -279,7 +280,7 @@ def test_header_timeline_drop_and_recovery_offline(tmp_path):
     d = tmp_path / "bag_header"
     write_bag(d, events)
 
-    frames = list(iter_bag_frames(d, [spec], warmup_keys={"observation.h"}))
+    frames = list(iter_bag_frames(d, EpisodePlan.of([spec], warmup_keys={"observation.h"})))
 
     # Tick 0 (T0) is a warmup skip (its only message was dropped); the first
     # emitted frame carries the recovered, stamped value.

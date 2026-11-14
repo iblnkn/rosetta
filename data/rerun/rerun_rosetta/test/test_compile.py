@@ -29,7 +29,6 @@ pytest.importorskip("rerun")
 
 from rerun_rosetta import RecordingLayout, compile_contract, load_layout
 from rerun_rosetta.query import POSITION_FIELD
-
 from rosetta.contract.schema import load_contract
 
 BASE = textwrap.dedent(

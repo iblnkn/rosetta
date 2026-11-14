@@ -56,6 +56,8 @@ known-first-party = [
   "lerobot_rosetta",
   "lerobot_robot_rosetta",
   "lerobot_teleoperator_rosetta",
+  "lerobot_dataset_rosetta",
+  "rerun_rosetta",
 ]
 # `robots/ros/rosetta_ros/launch/` is a real directory, so from that package's
 # root ruff would read the ROS `launch` package as a local module.

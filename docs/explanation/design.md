@@ -29,11 +29,21 @@ Two copies of one transform risk drifting apart. Say data preparation
 resizes with one library and inference uses another. Nothing crashes. The
 policy will likely just perform a little worse than it should.
 
-So both paths run the same three classes. `StreamIngest` reads a message on
-its timeline, selects the fields and applies the operators. `StreamBuffer`
-picks the sample for each tick. `FrameLayout` lays the values out under
-their keys. Offline, `bag_frames` feeds them from a bag. Live, `TopicBridge`
-feeds them from subscriptions.
+So both paths run the same three classes, all core's. `StreamIngest` reads
+a message on its timeline, selects the fields and applies the operators.
+`StreamBuffer` picks the sample for each tick. `FrameLayout` lays the values
+out under their keys. Offline, `bag_frames` feeds them from a bag. Live,
+`TopicBridge` feeds them from subscriptions.
+
+The rules of an episode are core's too, in `rosetta.frames.recording`: which
+streams a recording stores, which gate warmup (the observations), what
+happens to a stream that wasn't recorded (an observation refuses the episode,
+anything else zero-fills with a warning), the exact tick grid, the frame
+with its `is_first`, `is_last` and `is_terminal` markers, and where the task
+comes from (the latest task-topic string, else the task the recording was started with). The porter
+applies them to a bag, the live bridge asks the same warmup gate, and
+`rerun_rosetta` applies the same plan to a catalog, so the three agree by
+construction rather than by copies kept in step.
 
 ![TopicBridge and bag_frames both feed StreamIngest, StreamBuffer and FrameLayout, which the contract configures. Frames go on to PolicyRunner or DatasetWriter.](../_static/data-flow.svg)
 
@@ -165,9 +175,11 @@ inside the training process, at the framework's dataset API: for LeRobot,
 the windows each policy's config asks for, `<key>_is_pad` at episode edges,
 the task string and the dataset metadata.
 
-That meeting is split in two so it scales. A reader (`rosetta.data.FrameReader`)
+That meeting is split in two so it scales. A reader (`rosetta.data.readers.FrameReader`)
 knows its storage and no framework: `rerun_rosetta`'s `RerunReader` reads a
-Rerun catalog. A view knows one framework's dataset API and no
+Rerun catalog, applying the contract's episode plan from core and leaving
+the sampling grid to Rerun's dataloader (whose whole-nanosecond step differs
+from the porter's exact grid at some rates; its README says by how much). A view knows one framework's dataset API and no
 storage: `lerobot_dataset_rosetta.view.LeRobotView` serves any reader to
 LeRobot, and `rosetta-lerobot-train` hands it to `lerobot-train`. A new
 storage needs one reader and a new framework one view, not one of each per

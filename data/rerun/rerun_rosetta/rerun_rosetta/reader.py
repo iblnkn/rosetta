@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Train from a Rerun catalog without porting: a :class:`~rosetta.data.FrameReader` over ``.rrd`` recordings.
+"""Train from a Rerun catalog without porting: a :class:`~rosetta.data.readers.FrameReader` over ``.rrd`` recordings.
 
 Each catalog segment with at least one sample start is an episode, so a
 recording shorter than the windows after warmup isn't one. Frames come from :class:`~.dataset.ContractFrames`,
@@ -51,8 +51,9 @@ from rerun.catalog import CatalogClient
 
 from rosetta.contract.schema import load_contract
 from rosetta.contract.specs import iter_policy_specs
-from rosetta.data import ReaderInfo
+from rosetta.data.readers import ReaderInfo
 from rosetta.frames.layout import FrameLayout
+from rosetta.frames.recording import first_tick_at_or_after
 
 from .dataset import ContractFrames
 from .layout import observation_starts
@@ -256,9 +257,10 @@ def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None])
     """Each segment's episode number, first frame's index value and task, by segment id.
 
     ``observed`` holds the segments to number, with the index value at which
-    every observation stream has data. The first frame is the first tick at or
-    after it, as the porter's warmup ends, so frames are numbered as the
-    porter numbers them.
+    every warmup stream has data. The first frame is the first tick at or
+    after it, on the dataloader's whole-nanosecond step, as warmup ends in
+    :mod:`rosetta.frames.recording`, so frames are numbered as the porter
+    numbers them.
     """
     table = entry.segment_table().to_arrow_table()
     ids = table.column("rerun_segment_id").to_pylist()
@@ -270,7 +272,7 @@ def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None])
         if segment not in observed or start is None:
             continue  # no data on the index timeline: no samples either
         warm = observed[segment]
-        first = start if warm is None else start - (start - warm) // step * step
+        first = start if warm is None else first_tick_at_or_after(start, warm, step)
         episodes[segment] = _Episode(len(episodes), first, _task(text))
     return episodes
 

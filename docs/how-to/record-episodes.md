@@ -196,8 +196,8 @@ when nothing arrived. Every observation topic needs a count above zero, or
 `rosetta_port` fails that episode and goes on with the others.
 
 The bag's `metadata.yaml` holds the task under `custom_data` as
-`rosetta.task` and, unless `embed_contract` is off, the contract
-text as `rosetta.contract_yaml`.
+`rosetta.task` and, unless `embed_contract` is off, the contract text as
+`rosetta.contract_yaml`.
 
 ## Use bags you already have
 

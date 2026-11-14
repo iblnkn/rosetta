@@ -18,7 +18,7 @@ Rosbag to dataset porter.
 
 Reads rosbag2 recordings, decodes and resamples them through the contract using
 the same ``StreamBuffer`` used live (so train and inference match), then feeds
-the frame dicts to a :class:`~rosetta.data.DatasetWriter` chosen
+the frame dicts to a :class:`~rosetta.data.protocols.DatasetWriter` chosen
 by ``--format``.
 
 Usage:
@@ -41,13 +41,13 @@ from typing import TYPE_CHECKING, Any, Iterable
 import yaml
 
 from rosetta.contract.schema import load_contract
-from rosetta.contract.specs import iter_action_specs, iter_observation_specs, iter_specs
-from rosetta.data import available_dataset_writers, load_dataset_writer
+from rosetta.data.registry import available_dataset_writers, load_dataset_writer
+from rosetta.frames.recording import EpisodePlan
 from rosetta_ros.offline.bag_frames import find_bag_dirs, iter_bag_frames, read_bag_contract_text
 
 if TYPE_CHECKING:
     from rosetta.contract.schema import Contract
-    from rosetta.data import DatasetWriter
+    from rosetta.data.protocols import DatasetWriter
 
 
 def warn_if_contract_mismatch(contract_path: Path, bag_contract: str) -> None:
@@ -174,13 +174,7 @@ def port(
 
     """
     contract = load_contract(contract_path)
-    specs = list(iter_specs(contract))
-    # Only observation streams gate warmup: actions and extended sections
-    # (rewards/signals/info) may legitimately start late or publish sparsely.
-    warmup_keys = {s.key for s in iter_observation_specs(contract)}
-    action_keys = {s.key for s in iter_action_specs(contract)}
-    # Per-frame task labels: task topics win over the recorded task.
-    task_topics = {t.channel.topic: t.channel.type for t in contract.tasks}
+    plan = EpisodePlan.from_contract(contract)
 
     bag_dirs = find_bag_dirs(raw_dir, num_shards=num_shards, shard_index=shard_index)
     if not bag_dirs:
@@ -191,15 +185,7 @@ def port(
     # recorded by one recorder config, so one comparison suffices.
     warn_if_contract_mismatch(contract_path, read_bag_contract_text(bag_dirs[0]))
 
-    episodes = (
-        (
-            bag_dir.name,
-            iter_bag_frames(
-                bag_dir, specs, warmup_keys=warmup_keys, task_topics=task_topics, warn_empty_keys=action_keys
-            ),
-        )
-        for bag_dir in bag_dirs
-    )
+    episodes = ((bag_dir.name, iter_bag_frames(bag_dir, plan)) for bag_dir in bag_dirs)
     return write_dataset(
         load_dataset_writer(dataset_format),
         episodes,

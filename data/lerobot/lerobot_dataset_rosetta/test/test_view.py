@@ -21,6 +21,8 @@ from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
 from lerobot.policies.factory import make_policy
+from memory_reader import MemoryReader, PortedFramesReader
+
 from lerobot_dataset_rosetta.view import (
     LeRobotStreamView,
     LeRobotView,
@@ -28,9 +30,7 @@ from lerobot_dataset_rosetta.view import (
     split_episodes,
     train_eval_views,
 )
-from memory_reader import MemoryReader, PortedFramesReader
-
-from rosetta.data import FrameReader, ReaderInfo
+from rosetta.data.readers import FrameReader, ReaderInfo
 
 LENGTHS = (4, 6)
 

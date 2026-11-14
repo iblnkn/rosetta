@@ -22,7 +22,6 @@ that the runner is a PolicyRunner and hands the chase the checkpoint unchanged.
 import json
 
 from lerobot_dataset_rosetta.sidecar import LEROBOT_CONTRACT_SIDECAR_PATH
-
 from lerobot_rosetta.policy_runner import LeRobotPolicyRunner
 from rosetta.policies import PolicyRunner
 

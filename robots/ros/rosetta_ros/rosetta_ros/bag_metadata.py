@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Bag metadata custom_data helpers: the recorder/porter seam.
+"""Bag metadata custom_data helpers, shared by the recorder and the porter.
 
-The episode recorder hands the episode's task, embedded contract and goal id
+The episode recorder hands the task, embedded contract and goal id
 to rosbag2 as ``custom_data`` when it opens a bag, and writes them into
 metadata.yaml's ``custom_data`` block again after the bag closes. The bag
 porter reads them back.
@@ -32,9 +32,11 @@ from typing import Any
 
 import yaml
 
+from rosetta.frames.recording import TASK_KEY, recording_task
+
 BAG_METADATA_KEY = "rosbag2_bagfile_information"
 BAG_CUSTOM_DATA_KEY = "custom_data"
-BAG_TASK_KEY = "rosetta.task"
+BAG_TASK_KEY = TASK_KEY
 BAG_CONTRACT_KEY = "rosetta.contract_yaml"
 #: UUID of the RecordEpisode goal that produced the bag, as the canonical
 #: 8-4-4-4-12 hex string. Empty for a service-started recording, which has no
@@ -81,6 +83,12 @@ def update_custom_data(meta_path: Path, entries: dict[str, str]) -> None:
     custom.update(entries)
     with meta_path.open("w") as f:
         yaml.safe_dump(meta, f, sort_keys=False)
+
+
+def read_task(meta: dict[str, Any]) -> str:
+    """The task a bag was recorded with ("" when absent), read by core's rule."""
+    custom = (meta.get(BAG_METADATA_KEY) or {}).get(BAG_CUSTOM_DATA_KEY) or {}
+    return recording_task(custom) if isinstance(custom, dict) else ""
 
 
 def provenance_entries(*, task: str = "", contract_text: str = "", goal_id: str = "") -> dict[str, str]:

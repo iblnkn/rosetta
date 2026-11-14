@@ -14,7 +14,7 @@
 
 """Any Rosetta frame reader as a dataset LeRobot's trainer takes.
 
-:class:`LeRobotView` wraps a :class:`~rosetta.data.FrameReader` (a Rerun
+:class:`LeRobotView` wraps a :class:`~rosetta.data.readers.FrameReader` (a Rerun
 catalog, ...) and serves it the way a ported ``LeRobotDataset`` serves
 its frames, by index, to LeRobot's own sampler. :class:`LeRobotStreamView`
 streams a reader that reads faster in an order of its own instead, the way
@@ -47,7 +47,7 @@ from lerobot.datasets.dataset_metadata import CODEBASE_VERSION, LeRobotDatasetMe
 from lerobot.datasets.feature_utils import create_empty_dataset_info
 from lerobot.utils.constants import ACTION, DEFAULT_FEATURES, IMAGENET_STATS, OBS_PREFIX, REWARD
 
-from rosetta.data import FrameReader, ReaderInfo, StreamingFrameReader, Windows
+from rosetta.data.readers import FrameReader, ReaderInfo, StreamingFrameReader, Windows
 
 __all__ = ["LeRobotStreamView", "LeRobotView", "policy_windows", "split_episodes"]
 
@@ -108,7 +108,7 @@ class _ViewProperties:
 
     @property
     def info(self) -> ReaderInfo:
-        """The reader's :class:`~rosetta.data.ReaderInfo`, every episode included."""
+        """The reader's :class:`~rosetta.data.readers.ReaderInfo`, every episode included."""
         return self._prepared.info
 
     @property
@@ -208,7 +208,7 @@ class LeRobotStreamView(_ViewProperties, torch.utils.data.IterableDataset):
     gives each DataLoader worker its share, and each pass is a new epoch with
     a new order. Streaming has no eval split and resumes at an epoch, not a
     sample, as LeRobot's own streaming does. ``reader`` must be a
-    :class:`~rosetta.data.StreamingFrameReader`.
+    :class:`~rosetta.data.readers.StreamingFrameReader`.
     """
 
     def __init__(

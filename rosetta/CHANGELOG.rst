@@ -4,17 +4,19 @@ Changelog for package rosetta
 
 Forthcoming
 -----------
-* **Frame readers.** ``rosetta.data.FrameReader`` applies the contract at
-  training time. It serves samples from recordings by index, with the windows
-  a trainer asks for, ``<key>_is_pad``, and task and index columns, so a
-  framework can train on recordings without porting them.
+* **Frame readers.** ``rosetta.data.readers.FrameReader`` applies the contract
+  at training time. It serves samples from recordings by index, with the
+  windows a trainer asks for (``Windows``), ``<key>_is_pad``, and task and
+  index columns, so a framework can train on recordings without porting them.
   ``StreamingFrameReader`` adds ``stream(seed, epoch, worker)`` for a reader
   that reads faster in an order of its own. ``ReaderInfo`` describes a
   reader's episodes. Readers register under ``rosetta.frame_readers`` and load
-  with ``load_frame_reader(name, **options)``, or ``frame_reader_class(name)``
-  for the class itself. ``Windows`` is the mapping a reader's ``prepare``
-  takes, from frame key to tick offsets. ``rosetta.data.stats`` holds the
-  exact normalization stats that were ``rerun_rosetta``'s.
+  with ``rosetta.data.registry.load_frame_reader(name, **options)``, or
+  ``frame_reader_class(name)`` for the class.
+* **Normalization statistics.** ``rosetta.data.stats`` computes exact stats
+  over contract frames (``count``, ``mean``, ``std``, ``min``, ``max`` and
+  quantiles), per episode with ``sufficient_statistics`` and combined with
+  ``merge_stats``.
 * **Breaking: a declared public Python API.** The public modules and the
   names in each one's ``__all__`` are listed in
   ``docs/reference/python-api.md`` and pinned by ``test/test_public_api.py``;
@@ -27,8 +29,9 @@ Forthcoming
   layer, crosses seams or closes a cycle. Entry-point group names are
   unchanged, so registered plugins keep loading; imports move:
 
-  - ``rosetta.policies.DatasetWriter``, ``load_dataset_writer`` and
-    ``available_dataset_writers``: ``rosetta.data``
+  - ``DatasetWriter``: ``rosetta.data.protocols``.
+    ``load_dataset_writer``, ``available_dataset_writers`` and
+    ``DATASET_WRITER_GROUP``: ``rosetta.data.registry``.
   - ``rosetta.contract.errors``: ``rosetta.errors``
   - ``rosetta.contract.plugins``: ``rosetta.plugins`` (now public)
   - ``rosetta.contract.operators``: ``rosetta.operators``
@@ -71,6 +74,18 @@ Forthcoming
 * **Breaking: ``PolicyRunner.setup(host, contract)``** takes a ``RunnerHost``
   (``declare``, ``get``, ``logger``) instead of an rclpy node, so framework
   adapters import no ROS. ``NodeLike`` is removed.
+* **The rules of an episode are core's.** ``rosetta.frames.recording`` holds
+  the ``EpisodePlan`` a contract declares (recorded and policy streams, the
+  warmup keys, the keys warned about when silent, the task topics, and what
+  an unrecorded stream does), the warmup gate ``warmed_up``, the exact
+  ``TickGrid``, ``episode_frame`` with its markers and task, ``TaskSource``,
+  and ``recording_task``, which reads a recording's task under
+  ``TASK_KEY`` (``rosetta.task``).
+  ``rosetta.frames.ingest.StreamIngest`` (``rosetta.robots.ros2.ingest``
+  before) takes the interface's timestamp extractor. The porter, the live
+  bridge and ``rerun_rosetta`` all apply them.
+* **Frames.** ``rosetta.frames.safety.safety_command`` is the one reading of a
+  channel's ``safety``. ``frames.resample`` is public.
 * **Depth images.** An image key with ``dtype: depth`` is a ``(h, w, 1)``
   float32 depth map in metres; its source declares ``range: [min, max]`` in
   metres. Statistics bin a depth key on its range over 65536 bins
@@ -109,11 +124,6 @@ Forthcoming
 * ``RunnerFeedback.status`` removed along with the ROS feedback field it
   existed to fill (see ``rosetta_interfaces``), so adapters no longer invent an
   ``"executing"``/``"idle"`` label nothing reads.
-* Recordings now carry their provenance: the UUID of the ``RecordEpisode`` goal
-  that produced a bag is written to ``rosetta.goal_id`` in the bag's
-  ``metadata.yaml``, beside the task and contract text. A client that kept its
-  goal id can find the bag later. Absent for service-started recordings, which
-  have no goal.
 * Core's docstrings say "message" and "dataset dtype" where they said "ROS
   message" and "LeRobot dtype": the vocabulary is LeRobot-compatible by
   choice, and the codecs take any interface's messages.

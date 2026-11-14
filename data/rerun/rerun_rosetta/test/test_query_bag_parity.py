@@ -43,7 +43,7 @@ from rerun.experimental.dataloader import BlockShuffle, NoShuffle  # noqa: E402
 from sensor_msgs.msg import CompressedImage, JointState  # noqa: E402
 
 from rosetta.contract.schema import load_contract  # noqa: E402
-from rosetta.contract.specs import iter_observation_specs, iter_specs  # noqa: E402
+from rosetta.frames.recording import EpisodePlan  # noqa: E402
 from rosetta_ros.offline.bag_frames import iter_bag_frames  # noqa: E402
 
 FPS = 10
@@ -172,9 +172,7 @@ def dataset_name(bag_dir, catalog_url):
 
 
 def _porter_frames(bag_dir, contract):
-    specs = list(iter_specs(contract))
-    warmup_keys = {s.key for s in iter_observation_specs(contract)}
-    frames = list(iter_bag_frames(bag_dir, specs, warmup_keys=warmup_keys))
+    frames = list(iter_bag_frames(bag_dir, EpisodePlan.from_contract(contract)))
     # Boundary markers and task are episode-stream concerns the dataset doesn't carry.
     for frame in frames:
         for extra in ("is_first", "is_last", "is_terminal", "task"):
@@ -234,7 +232,6 @@ def test_shuffle_is_a_permutation(dataset_name, contract, catalog_url):
 
 def test_features_match_layout(contract, dataset_name, catalog_url):
     from rerun_rosetta import contract_dataset
-
     from rosetta.contract.specs import iter_policy_specs
     from rosetta.frames.layout import FrameLayout
 
@@ -259,6 +256,7 @@ def _as_list(samples):
 def test_spawned_workers_yield_the_same_samples(dataset_name, contract, catalog_url):
     """``num_workers > 0`` needs the dataset to pickle into spawned workers."""
     import torch.utils.data
+
     from rerun_rosetta import contract_dataset
 
     key = lambda f: (f["observation.state"].tobytes(), f["action"].tobytes(), f["observation.images.cam"].tobytes())  # noqa: E731
@@ -297,7 +295,6 @@ def test_saved_manifest_for_other_windows_raises(dataset_name, contract, catalog
 def test_stats_layer_matches_porter_frames(bag_dir, dataset_name, contract, contract_path, catalog_url, tmp_path):
     """Stats loaded from the layer equal numpy's over every porter frame, and a second write is a no-op."""
     from rerun_rosetta import load_stats, write_stats_layer
-
     from rosetta.data.stats import QUANTILES, quantile_name
 
     entry = CatalogClient(catalog_url).get_dataset(dataset_name)
@@ -401,6 +398,7 @@ def _epoch_ticks(frames, loader, epoch: int) -> list[tuple[int, int]]:
 
 def test_persistent_workers_reshuffle_each_epoch(ticking_dataset, contract, catalog_url):
     import torch.utils.data
+
     from rerun_rosetta import contract_dataset
 
     def loader(frames, persistent):
@@ -524,6 +522,7 @@ def test_rerun_reader_takes_segments_as_a_comma_separated_string(contract_path, 
 
 def test_rerun_reader_shuffle_options_parse_from_strings():
     from rerun.experimental.dataloader import BlockShuffle, NoShuffle, SampleShuffle
+
     from rerun_rosetta.reader import _shuffle_strategy
 
     assert isinstance(_shuffle_strategy("sample", 256), SampleShuffle)

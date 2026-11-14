@@ -21,9 +21,14 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.frames.codecs` | `decode_value`, `encode_value`, `host_only_reason`, `NonFiniteActionError` | The message to array boundary. `encode_value` raises `NonFiniteActionError` for a NaN or Inf action value. |
 | `rosetta.frames.layout` | `FrameLayout`, `KeyLayout`, `SpecSlice` | The positional layout of stream specs within frame keys. `FrameLayout.assemble` builds a frame from per-spec values and zero-fills missing ones, or with `fill_missing=False` leaves out every key with a missing value. `FrameLayout.split` cuts an action frame into per-spec `float64` vectors. `FrameLayout.features` gives each key's dtype, shape and names, in the shape of LeRobot's dataset features. |
 | `rosetta.contract.naming` | `IMAGE_KEY_PREFIX` | `IMAGE_KEY_PREFIX` is `observation.images.`, the one spelling the contract reads a meaning from. |
+| `rosetta.frames.recording` | `EpisodePlan`, `warmed_up`, `TickGrid`, `first_tick_at_or_after`, `episode_frame`, `TaskSource`, `recording_task`, `TASK_KEY` | The rules that turn a recording into frames, for every frame source: which streams a contract records and which gate warmup (`EpisodePlan`, with `absent` for a stream that wasn't recorded), the warmup gate, the exact tick grid, the frame with its markers and task, and the task fallback. `recording_task(metadata)` reads a recording's task from its metadata, under `TASK_KEY` (`rosetta.task`). |
+| `rosetta.frames.ingest` | `StreamIngest`, `TimestampExtractor` | Timeline, decode and push for one message, with warn-once drops; the robot interface injects its timestamp extractor. `decode` alone for sources that only decode. |
+| `rosetta.frames.safety` | `safety_command` | What an action stream publishes when the policy goes quiet, by its channel's `safety`: nothing, zeros, or the last command. |
 | `rosetta.frames.resample` | `StreamBuffer`, `step_ns`, `tick_ns`, `num_ticks` | Fixed-rate resampling of asynchronous messages, shared by live bridges and offline replay. `StreamBuffer` holds one stream's messages and answers what value it has at a tick. `step_ns(fps)` is the frame period, `tick_ns(start_ns, index, fps)` the time of tick `index`, and `num_ticks(duration_ns, fps)` the number of ticks in a span. |
 | `rosetta.frames.protocols` | `FrameIO`, `Connection`, `RobotClock` | The live robot as a policy runner sees it. |
-| `rosetta.data` | `DatasetWriter`, `FrameReader`, `StreamingFrameReader`, `ReaderInfo`, `Windows`, `load_dataset_writer`, `available_dataset_writers`, `load_frame_reader`, `frame_reader_class`, `available_frame_readers`, `DATASET_WRITER_GROUP`, `FRAME_READER_GROUP` | The dataset writer and frame reader protocols, and the registries that load them by name. `load_frame_reader(name, **options)` passes the options to the reader's constructor. `frame_reader_class(name)` returns the class without building it. |
+| `rosetta.data.protocols` | `DatasetWriter` | The dataset writer protocol. |
+| `rosetta.data.readers` | `FrameReader`, `StreamingFrameReader`, `ReaderInfo`, `Windows` | The frame reader protocols and the values they exchange. |
+| `rosetta.data.registry` | `load_dataset_writer`, `available_dataset_writers`, `load_frame_reader`, `frame_reader_class`, `available_frame_readers`, `DATASET_WRITER_GROUP`, `FRAME_READER_GROUP` | Writers and readers by name. `load_frame_reader(name, **options)` passes the options to the reader's constructor. `frame_reader_class(name)` returns the class without building it. |
 | `rosetta.data.stats` | `frame_stats`, `sufficient_statistics`, `merge_stats`, `value_stats`, `histogram_stats`, `quantile_name`, `QUANTILES`, `LEVELS`, `DEPTH_LEVELS`, `image_levels`, `image_histogram` | Exact normalization stats over contract frames: `count`, `mean`, `std`, `min`, `max` and the quantiles `q01` to `q99`, per element for numeric keys and per channel for images, over 0 to 255 for `video` images and the key's `range` for `depth` images. `merge_stats` combines several `sufficient_statistics` results, one per episode, into the same exact stats. |
 | `rosetta.policies` | `PolicyRunner`, `RunnerHost`, `RunnerFeedback`, `RunnerResult`, `load_policy_runner`, `available_policy_runners`, `POLICY_RUNNER_GROUP` | The policy runner protocol, its value types, and the registry that loads a runner by name. |
 | `rosetta.contract.robot_interface` | `ContractInterface`, `load_interface`, `available_robot_interfaces`, `discover_codecs`, `ROBOT_INTERFACE_GROUP` | What contract loading asks of a robot interface, and finding one by name. `discover_codecs` fills the codec registry from every installed interface, then from codec plugins. |
@@ -60,7 +65,7 @@ framework opened with `RobotInterface.connect` and closes itself:
 | `simulated` | property | `True` when the robot runs on a simulator's clock rather than wall time. |
 | `now_ns()` | method | Returns the current time on this clock, in nanoseconds. |
 
-`DatasetWriter`, from `rosetta.data`. A writer is opened once, receives
+`DatasetWriter`, from `rosetta.data.protocols`. A writer is opened once, receives
 one run of `add_frame` calls per episode, and is finalized once.
 
 | Member | Behavior |
@@ -71,7 +76,7 @@ one run of `add_frame` calls per episode, and is finalized once.
 | `discard_episode()` | Drops a partly buffered episode. Safe to call with nothing buffered. |
 | `finalize()` | Writes top-level metadata and closes the dataset. Not called when every episode fails. |
 
-`FrameReader`, from `rosetta.data`. A trainer calls `prepare` once in its
+`FrameReader`, from `rosetta.data.readers`. A trainer calls `prepare` once in its
 main process, then `read` may run in DataLoader worker processes. A reader
 serves samples by index, as a ported dataset does, and the trainer's sampler
 picks the order:
@@ -91,7 +96,7 @@ counts ticks from the episode's first frame after warmup, as `rosetta_port`
 numbers a ported dataset's frames. `index` is the sample's own index, and
 `timestamp` is `frame_index / fps`.
 
-`StreamingFrameReader`, from `rosetta.data`, is a `FrameReader` that also
+`StreamingFrameReader`, from `rosetta.data.readers`, is a `FrameReader` that also
 streams its samples in an order of its own, for a recording format that reads
 faster that way:
 
