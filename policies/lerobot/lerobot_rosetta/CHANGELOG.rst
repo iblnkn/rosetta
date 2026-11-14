@@ -15,10 +15,9 @@ Forthcoming
   about 344 MiB of GPU memory.
 * A run that can't reach the policy server names the address it tried:
   ``Failed to connect to policy server at <server_address>``.
-* ``LeRobotPolicyRunner.find_contract`` follows a checkpoint to its training
-  dataset's contract, which ``policy_runner_node`` uses when
-  ``contract_path`` is empty. ``lerobot_rosetta`` now depends on
-  ``lerobot_dataset_rosetta``, where that search lives.
+* Breaking: ``LeRobotPolicyRunner.find_contract`` is removed.
+  ``policy_runner_node`` reads a checkpoint's contract from the checkpoint
+  directory.
 * Breaking: the dataset writer moved to the new package
   ``lerobot_dataset_rosetta``. ``rosetta_port`` still finds it as ``lerobot``
   once that package is installed; code importing

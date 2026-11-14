@@ -33,7 +33,8 @@ LeRobot 0.6.1 has no hook for another dataset, so this runs LeRobot's own
 ``make_train_eval_datasets`` returns a :class:`~.view.LeRobotView` over the
 reader, and ``save_checkpoint`` also copies the contract into each
 checkpoint's ``pretrained_model/``, where
-:func:`~.sidecar.find_contract_for_pretrained` finds it at deployment.
+``policy_runner_node`` finds it at deployment
+(:func:`rosetta.contract.sidecar.checkpoint_contract`).
 
 The view is read by index, as a ported dataset is, so LeRobot's own sampler
 shuffles, resumes exactly and shards across ranks, and

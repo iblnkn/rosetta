@@ -12,12 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The contract sidecar: its file name, and auditing one before it loads.
+"""The contract sidecar: its file name, and finding one in a checkpoint.
 
 A dataset carries its contract as a sidecar file next to the data, named
-:data:`CONTRACT_SIDECAR_FILENAME`. Where a dataset format puts it, and how a
-checkpoint leads back to it, belong to that format's writer and runner (see
-:meth:`rosetta.policies.PolicyRunner.find_contract`).
+:data:`CONTRACT_SIDECAR_FILENAME`. Where a dataset format puts it is the
+writer's (LeRobot-layout datasets keep it at ``meta/rosetta_contract.yaml``).
+A checkpoint directory can carry one too: ``rosetta-lerobot-train`` copies
+it next to the weights, and a copy placed by hand works the same.
+:func:`checkpoint_contract` finds that one, so ``policy_runner_node`` started
+without a contract path runs on the contract the checkpoint was trained
+with. Where a checkpoint's training data lives is the framework's business,
+so nothing here follows a checkpoint back to its dataset.
+
+:func:`contract_digest` says whether two contract files are the same: the
+same values, whatever the formatting.
 """
 
 from __future__ import annotations
@@ -30,36 +38,24 @@ import yaml
 
 __all__ = [
     "CONTRACT_SIDECAR_FILENAME",
+    "checkpoint_contract",
     "contract_digest",
-    "scan_inline_codec_paths",
 ]
 
 CONTRACT_SIDECAR_FILENAME = "rosetta_contract.yaml"
 """Bare sidecar filename; tar-shard dataset layouts put it at the output root."""
 
 
-def scan_inline_codec_paths(contract_path: Path | str) -> list[tuple[str, str]]:
-    """Raw-YAML scan for inline codec declarations, importing nothing.
+def checkpoint_contract(pretrained: str | Path) -> Path | None:
+    """The contract sidecar in the checkpoint directory ``pretrained``, or ``None``.
 
-    Returns every ``("decoder"|"encoder", path)`` pair with a non-empty string
-    value, anywhere in the document. Meant to run before ``load_contract``,
-    which imports those paths, so it ignores the schema: over-matching is
-    fine, under-matching is not.
+    Only a local directory is looked in. A Hub repo id, a file, an empty
+    string or a directory without the file gives ``None``.
     """
-    found: list[tuple[str, str]] = []
-
-    def walk(obj) -> None:
-        if isinstance(obj, dict):
-            for key, value in obj.items():
-                if key in ("decoder", "encoder") and isinstance(value, str) and value.strip():
-                    found.append((key, value))
-                walk(value)
-        elif isinstance(obj, list):
-            for item in obj:
-                walk(item)
-
-    walk(yaml.safe_load(Path(contract_path).read_text()))
-    return found
+    if not pretrained:
+        return None
+    candidate = Path(pretrained) / CONTRACT_SIDECAR_FILENAME
+    return candidate if candidate.is_file() else None
 
 
 def contract_digest(text: str) -> str:

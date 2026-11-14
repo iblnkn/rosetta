@@ -52,25 +52,27 @@ runner, which stops and publishes each action channel's `safety` value (see
 ## Use the contract from training
 
 `rosetta_port` copies the contract into the dataset as
-`meta/rosetta_contract.yaml`. Leave `contract_path` out and the runner finds
-that file through the checkpoint's `train_config.json`, so it runs on exactly
-the contract the policy was trained with:
+`meta/rosetta_contract.yaml`, and `rosetta-lerobot-train` copies it into each
+checkpoint's `pretrained_model/`. A `lerobot-train` checkpoint doesn't carry
+it, so copy it there yourself:
+
+```bash
+cp datasets/my_dataset/meta/rosetta_contract.yaml \
+    outputs/train/my_policy/checkpoints/last/pretrained_model/
+```
+
+Then leave `contract_path` out, and the runner runs on exactly the contract
+the policy was trained with:
 
 ```bash
 ros2 launch rosetta_ros policy_runner_launch.py \
     pretrained_name_or_path:=outputs/train/my_policy/checkpoints/last/pretrained_model
 ```
 
-The node logs `Using the contract policy runner 'lerobot' found for the
-checkpoint:` with the path it found. If it finds none, configure fails with `contract_path parameter
-required`. [Contract fallback](../reference/nodes.md#contract-fallback) lists
-each link it follows.
-
-A relative `--dataset.root` from training is looked for under the directory
-you deploy from. Deploy from the directory training ran in, or pass
-`contract_path`. If no contract is found, one warning lists where the runner
-looked, such as `dataset.root 'lerobot/gz_reach' (relative) is not a
-directory under <cwd>`.
+The node logs `Using the contract found in the checkpoint:` with the path.
+With no such file, configure fails with `contract_path parameter required`.
+Only the checkpoint directory is looked in. A Hub repo ID never is, so a
+checkpoint pulled from the Hub always needs `contract_path`.
 
 A `contract_path` you pass is used as given and isn't compared with the
 checkpoint's dataset. LeRobot's policy server resizes each image to the size

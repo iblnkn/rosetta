@@ -25,9 +25,8 @@ pytest.importorskip("rosbag2_py")
 from bag_helpers import image, joint_state, write_bag
 from lerobot.scripts import lerobot_train
 
-from lerobot_dataset_rosetta import sidecar
-from lerobot_dataset_rosetta.sidecar import READER_DATASET_NAMESPACE, find_contract_for_pretrained
 from lerobot_dataset_rosetta.train import PATCHED, main, split_rosetta_args
+from rosetta.contract.sidecar import checkpoint_contract
 from rosetta.data import registry
 from rosetta.data.registry import FRAME_READER_GROUP
 
@@ -138,7 +137,7 @@ def test_trains_act_from_a_frame_reader_and_keeps_the_contract(tmp_path, monkeyp
     assert (pretrained / "rosetta_contract.yaml").read_text() == CONTRACT
     train_config = json.loads((pretrained / "train_config.json").read_text())
     assert train_config["dataset"]["streaming"] is False  # read by index, under LeRobot's sampler
-    assert find_contract_for_pretrained(str(pretrained), warn=pytest.fail) == pretrained / "rosetta_contract.yaml"
+    assert checkpoint_contract(str(pretrained)) == pretrained / "rosetta_contract.yaml"
 
 
 def test_holds_out_episodes_and_computes_an_eval_loss(tmp_path, monkeypatch, capfd):
@@ -162,24 +161,3 @@ def test_lerobot_train_is_restored_after_a_run(tmp_path, monkeypatch):
     originals = {name: getattr(lerobot_train, name) for name in PATCHED}
     _train(tmp_path, monkeypatch)
     assert {name: getattr(lerobot_train, name) for name in PATCHED} == originals
-
-
-def test_a_model_without_its_contract_is_never_looked_up_on_the_hub(tmp_path, monkeypatch):
-    """A pushed model has no rosetta_contract.yaml. Its placeholder dataset repo_id must not lead to the Hub."""
-    pretrained = _train(tmp_path, monkeypatch) / "checkpoints" / "last" / "pretrained_model"
-    (pretrained / "rosetta_contract.yaml").unlink()  # as the model LeRobot pushes
-    repo_id = json.loads((pretrained / "train_config.json").read_text())["dataset"]["repo_id"]
-    assert repo_id == f"{READER_DATASET_NAMESPACE}/ported"
-
-    looked_up = []
-    resolve = sidecar.resolve_repo_file
-
-    def recording_resolve(ref, *args, **kwargs):
-        looked_up.append(ref)
-        return resolve(ref, *args, **kwargs)
-
-    monkeypatch.setattr(sidecar, "resolve_repo_file", recording_resolve)
-    warnings = []
-    assert find_contract_for_pretrained(str(pretrained), warn=warnings.append) is None
-    assert repo_id not in looked_up
-    assert any("Pass contract_path" in w for w in warnings)

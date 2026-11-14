@@ -68,8 +68,8 @@ PUBLIC_API = {
     },
     "rosetta.contract.sidecar": {
         "CONTRACT_SIDECAR_FILENAME",
+        "checkpoint_contract",
         "contract_digest",
-        "scan_inline_codec_paths",
     },
     "rosetta.contract.specs": {
         "ActionStreamSpec",
