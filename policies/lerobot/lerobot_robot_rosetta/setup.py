@@ -19,8 +19,9 @@ Setup for lerobot_robot_rosetta - LeRobot Robot plugin for Rosetta.
 This package name follows LeRobot's auto-discovery convention:
 packages starting with 'lerobot_robot_*' are automatically discovered
 and registered by LeRobot's register_third_party_plugins(). It contains
-only the LeRobot-discovered Robot plugin; the rosetta-side LeRobot backend
-(dataset writer, policy runner, inference servers) lives in lerobot_rosetta.
+only the LeRobot-discovered Robot plugin. The rest of Rosetta's LeRobot
+support is the dataset writer in lerobot_dataset_rosetta and the policy model
+in lerobot_rosetta.
 """
 
 import os
@@ -32,7 +33,7 @@ package_name = "lerobot_robot_rosetta"
 setup(
     name=package_name,
     version="0.2.0",
-    packages=find_packages(),
+    packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         (os.path.join("share", package_name), ["package.xml"]),
@@ -40,7 +41,7 @@ setup(
     install_requires=[
         "setuptools",
         "numpy",
-        "lerobot<0.6.2",  # the version lerobot_rosetta supports (0.6.2 removes async_inference)
+        "lerobot>=0.7,<0.8",
         "rosetta",  # contract, frames, and the robot interface registry
     ],
     extras_require={"test": ["pytest"]},

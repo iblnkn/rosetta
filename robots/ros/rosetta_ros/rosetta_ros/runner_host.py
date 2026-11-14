@@ -21,14 +21,17 @@ from typing import Any
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 
-__all__ = ["RosParameterHost"]
+from rosetta_ros.inference_link import RosInferenceLink
+
+__all__ = ["RosRunnerHost"]
 
 
-class RosParameterHost:
+class RosRunnerHost:
     """Hosts a policy runner on ``node``: each setting is a parameter, so launch and params files set it."""
 
     def __init__(self, node: Node) -> None:
         self._node = node
+        self._links: list[RosInferenceLink] = []
 
     def declare(self, name: str, default: Any, description: str = "", read_only: bool = False) -> None:
         """Declare parameter ``name`` unless the node (or an earlier setup) already did."""
@@ -45,3 +48,26 @@ class RosParameterHost:
     def logger(self) -> Any:
         """The node's logger."""
         return self._node.get_logger()
+
+    def inference_link(self, name: str) -> RosInferenceLink:
+        """A link to the inference node ``name``, over its request and reply topics.
+
+        The host owns the link: :meth:`close` destroys it with the rest. It
+        declares ``inference_timeout_s`` for every link it hands out: the
+        wire out and back is the host's to watch.
+        """
+        self.declare(
+            "inference_timeout_s",
+            5.0,
+            "Seconds the inference node may take to reply, or to start listening, before the run ends with "
+            "termination_reason 'error'. Wall time, even with use_sim_time. Read at each request.",
+        )
+        link = RosInferenceLink(self._node, name, timeout=lambda: self.get("inference_timeout_s"))
+        self._links.append(link)
+        return link
+
+    def close(self) -> None:
+        """Destroy every link this host created."""
+        links, self._links = self._links, []
+        for link in links:
+            link.close()

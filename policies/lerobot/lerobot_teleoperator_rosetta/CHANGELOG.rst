@@ -2,6 +2,10 @@
 Changelog for package lerobot_teleoperator_rosetta
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Requires ``lerobot>=0.7,<0.8``.
+
 0.2.0 (2026-07-24)
 ------------------
 * **Breaking: requires the 0.2.0 contract schema.** The ``teleop`` section is

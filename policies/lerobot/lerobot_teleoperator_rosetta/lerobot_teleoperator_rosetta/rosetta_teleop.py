@@ -134,7 +134,7 @@ class RosettaTeleop(Teleoperator):
         """Open the device through the contract's robot interface.
 
         Raises DeviceAlreadyConnectedError when already connected, matching the
-        robot adapter and lerobot's own devices.
+        robot plugin and lerobot's own devices.
         """
         del calibrate  # Unused - the teleop device needs no calibration
         if self.is_connected:

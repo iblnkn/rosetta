@@ -43,6 +43,7 @@ setup(
             "episode_recorder_node = rosetta_ros.nodes.episode_recorder_node:main",
             "episode_keyboard_node = rosetta_ros.nodes.episode_keyboard_node:main",
             "policy_runner_node = rosetta_ros.nodes.policy_runner_node:main",
+            "inference_node = rosetta_ros.nodes.inference_node:main",
             "rosetta_port = rosetta_ros.offline.port:main",
         ],
         "rosetta.robot_interfaces": [

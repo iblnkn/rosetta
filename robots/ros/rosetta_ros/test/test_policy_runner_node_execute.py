@@ -43,11 +43,22 @@ from rosetta_ros.lifecycle import wait_until
 from rosetta_ros.nodes.policy_runner_node import PolicyRunnerNode
 
 
+class FakeBridge(SimpleNamespace):
+    """The bridge as _run uses it: reset per run, and whatever a test adds (receipts, safety)."""
+
+    def __init__(self, **members):
+        super().__init__(resets=0, **members)
+
+    def reset_state(self):
+        self.resets += 1
+
+
 @pytest.fixture
 def node(rclpy_ctx):
     n = PolicyRunnerNode()
     # The topics setup() would create, without loading a contract.
     n._status_pub, n._result_pub = FakePublisher(), FakePublisher()
+    n._bridge = FakeBridge()
     yield n
     n.destroy_node()
 
@@ -197,6 +208,18 @@ def test_every_run_publishes_the_result_it_returns(node, via_action, run_result)
     result = node._execute(_handle()) if via_action else node._run("pick up cube")
     (published,) = node._result_pub.published
     assert (published.termination_reason, published.message) == (result.termination_reason, result.message)
+
+
+def test_every_run_starts_from_fresh_bridge_state(node):
+    """Held observations and the hold cache of the last run never leak into the next one."""
+    seen = []
+    node._runner = FakeRunner(run=lambda _task: seen.append(node._bridge.resets) or RunnerResult(True, "done"))
+    claim(node)
+    node._execute(_handle())
+    claim(node)
+    node._execute(_handle())
+
+    assert seen == [1, 2]  # reset before each run, not after
 
 
 def test_status_is_published_without_a_goal(node):

@@ -6,6 +6,10 @@ Forthcoming
 -----------
 * ``RunPolicy`` feedback and ``RunPolicyStatus`` carry ``inference_s``, the
   seconds the last inference request took to answer.
+* **Added ``InferenceCapabilities``**, what an inference node's model is and
+  takes (framework, checkpoint, observation frames, chunk size, and the
+  contract it was trained on),
+  latched on the node's ``~/capabilities``.
 * Breaking: the HIL action is ``ManageHILEpisode`` (``ManageEpisode``
   before), with ``ManageHILEpisodeStatus`` and ``ManageHILEpisodeResult``,
   so it says which episode it manages, beside ``StartHILEpisode``.
@@ -27,6 +31,12 @@ Forthcoming
   comment, and ``package.xml`` says it holds services too.
 * ``ManageHILEpisode`` and ``StartHILEpisode``: ``max_duration_s`` 0.0 uses the
   node's ``default_max_duration_s``, not a contract default as the comment said.
+* **Added ``InferenceRequest`` and ``InferenceReply``** for a policy runner
+  and an inference node: one observation in the framework's feature names,
+  and the chunk of actions predicted for it. The request also carries the
+  plan the robot is still playing (``plan_reply_id``, ``plan_played``,
+  ``plan_rows``, ``plan_remaining``, ``plan_delay``), in robot units, for a
+  model that continues it. The package now depends on ``sensor_msgs``.
 * ``RecordEpisode``, ``RecordEpisodeResult``, ``ManageHILEpisode`` and
   ``ManageHILEpisodeResult`` document what else ``message`` carries: the
   observation and action topics that recorded nothing, and for an episode,

@@ -55,11 +55,24 @@ Operator
 : A named transform an `apply` list can use, such as `rad2deg`, `clamp` or
   `resize`. Each has a forward direction and possibly an inverse.
 
+Plugin
+: A class or module that an installed package registers under an entry-point
+  group, so Rosetta loads it by name without importing the package. The
+  groups are listed under [Entry-point groups](packages.md#entry-point-groups).
+  LeRobot has plugins of its own: `lerobot_robot_rosetta` and
+  `lerobot_teleoperator_rosetta` are LeRobot plugins, which LeRobot finds by
+  their package-name prefix.
+
+Policy model
+: A class that turns one observation into a chunk of actions, registered
+  under `rosetta.policy_models` and hosted by `inference_node`. `lerobot`
+  comes from `lerobot_rosetta`.
+
 Policy runner
-: A class that runs a framework's policy against live frames, registered
-  under `rosetta.policy_runners`. `lerobot` comes from `lerobot_rosetta`.
-  Also the node that hosts it, `policy_runner_node` (node name
-  `policy_runner`).
+: A class that runs a policy against live frames, registered under
+  `rosetta.policy_runners`. `chunk`, from `rosetta`, plays the chunks a
+  policy model answers with, for any framework. Also the node that hosts it,
+  `policy_runner_node` (node name `policy_runner`).
 
 Port
 : To turn bags into a training dataset through a contract, with
@@ -75,13 +88,21 @@ Safety
 : What an action channel publishes when actions stop or the node
   deactivates: `none`, `zeros` or `hold`.
 
+Seam
+: One of the three extension points of core: `rosetta.robots` (robot
+  interfaces), `rosetta.data` (dataset backends) and `rosetta.policies`
+  (policy runners and models). Each holds the protocols its plugins implement
+  and the functions that load them by name. The seams import core's lower
+  layers and never each other.
+
 Select
 : Which values a source takes from each message, in which order. It also
   sets the source's width.
 
 Sidecar
 : The copy of the contract stored with a dataset,
-  `meta/rosetta_contract.yaml` in a LeRobot dataset.
+  `meta/rosetta_contract.yaml` in a LeRobot dataset, or with a checkpoint,
+  `rosetta_contract.yaml` next to the weights.
 
 Source
 : One channel feeding a frame key, with its align, select, apply and kind. A

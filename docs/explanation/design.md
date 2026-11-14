@@ -67,17 +67,21 @@ building and serving, and the checkpoint keeps the model side the same.
 
 The contract also travels with the data. The recorder writes it into each
 bag's metadata, and the porter writes the contract it was given into the
-dataset (LeRobot's writer puts it at `meta/rosetta_contract.yaml`). Started
-without a contract path, `policy_runner_node` asks its policy runner where a
-checkpoint keeps its contract. LeRobot's runner follows the checkpoint back
-to its training dataset and reads the contract there.
+dataset (LeRobot's writer puts it at `meta/rosetta_contract.yaml`). A
+checkpoint can carry it too: `rosetta-lerobot-train` copies it next to the
+weights, and `policy_runner_node` started without a contract path runs on
+that copy. That is as far as Rosetta goes. Where a checkpoint's training
+data lives is the framework's business, so Rosetta never follows a
+checkpoint back to its dataset, and a checkpoint from the Hub takes an
+explicit contract path.
 
 ## Robots, data and policies
 
 Three kinds of package plug into the core package `rosetta`. A robot
 interface turns a robot's middleware into frames. A dataset backend turns
 frames into training data, or reads training data back as frames. A policy
-runner turns frames into actions on a live robot. Core imports none of them.
+model turns an observation into actions, for the runner that drives the live
+robot. Core imports none of them.
 
 ```text
 robot ── middleware ── Rosetta ─┬─ data ───── dataset  (LeRobot, Rerun)
@@ -88,12 +92,12 @@ Data and policies are separate because they are separate choices. A LeRobot
 policy can train from a LeRobot dataset that `rosetta_port` wrote, or from
 `.rrd` recordings that `rerun_rosetta` reads straight off a Rerun catalog
 server, with no dataset written at all. If one package had to provide both
-halves, Rerun would need a policy runner it has no use for, and porting to a
-LeRobot dataset would pull in the gRPC and inference dependencies of
-LeRobot's runner. So LeRobot ships two packages: `lerobot_dataset_rosetta`
-writes its dataset format and `lerobot_rosetta` runs its policies. LeRobot
-is a framework, not a policy: its one runner serves every policy type
-LeRobot's async inference supports, read from the checkpoint it loads.
+halves, Rerun would need a policy model it has no use for, and porting to a
+LeRobot dataset would pull in torch and LeRobot's inference code. So LeRobot
+ships two packages: `lerobot_dataset_rosetta` writes its dataset format and
+`lerobot_rosetta` runs its models. LeRobot is a framework, not a policy: its
+one model serves every policy type LeRobot's `PolicyRunner` accepts, read
+from the checkpoint it loads.
 
 The same three names organize the code and the repository:
 `rosetta.robots` and `robots/<middleware>/`, `rosetta.data` and
@@ -101,22 +105,24 @@ The same three names organize the code and the repository:
 `robots/<middleware>/` holds a middleware's robot interface and the
 packages that come with it, such as the ROS 2 nodes and message
 definitions. `policies/<framework>/` holds everything for running that
-framework live on a Rosetta robot: its policy runner, and the plugins its
-own tools load to drive the robot. So `policies/lerobot/` also holds
-LeRobot's `Robot` and `Teleoperator` plugins. Neither provides a robot
-interface. They expose a Rosetta robot to LeRobot's command-line tools, its
-async inference client and its teleoperation tools, and the LeRobot policy
-runner is built on the `Robot` plugin.
+framework live on a Rosetta robot: its policy model, a policy runner if it
+needs one of its own, and the plugins its own tools load to drive the robot. So `policies/lerobot/`
+also holds LeRobot's `Robot` and `Teleoperator` plugins. Neither provides a
+robot interface. They expose a Rosetta robot to LeRobot's command-line tools
+and its teleoperation tools.
 
 A robot interface such as `rosetta_ros` registers under
 `rosetta.robot_interfaces`, named after the `robot_interface` value contracts
 use. Loading a contract asks that interface which message types exist, which
 timelines each carries and whether a `qos` parses, so a contract for an
 interface that isn't installed fails to load. A dataset writer registers
-under `rosetta.dataset_writers` and a policy runner under
-`rosetta.policy_runners`. Under ROS 2, `rosetta_port` hands frames to a
-writer offline and `policy_runner_node` hands them to a runner live, each
-looking it up by name.
+under `rosetta.dataset_writers`, a policy runner under
+`rosetta.policy_runners` and a policy model under `rosetta.policy_models`.
+Under ROS 2, `rosetta_port` hands frames to a writer offline,
+`policy_runner_node` hands them to a runner live, and `inference_node` hands
+inference requests to a model, each looking it up by name. Core registers one
+runner itself, `chunk`, and it is the one most frameworks need: it plays the
+chunks any model answers with, so a framework ships a model and no runner.
 
 The packages stay apart. `rosetta_ros` never imports a framework, and no
 data or policy package imports ROS. When a framework hosts the run itself, as
@@ -139,8 +145,9 @@ one that points up a layer, crosses between the three, or closes a cycle.
 Entry points extend this. `rosetta.robot_interfaces` adds a middleware,
 `rosetta.codecs` adds message types, `rosetta.operators` adds value
 transforms, `rosetta.dataset_writers` adds a dataset format,
-`rosetta.frame_readers` adds a recording format to train from, and
-`rosetta.policy_runners` adds a policy framework. A contract names its robot
+`rosetta.frame_readers` adds a recording format to train from,
+`rosetta.policy_runners` adds a policy framework, and
+`rosetta.policy_models` adds a framework's models to `inference_node`. A contract names its robot
 interface, message types and operators but never a dataset format or a
 framework.
 
@@ -151,10 +158,60 @@ from a CUDA publisher arrives that way when the policy runner's
 device memory. The value stays on its device through decode and `resize`, and
 Rosetta reads it only through DLPack, so core never imports its array
 library. Where it goes next is the policy runner's call, the same as
-moving data to the model's device always was. LeRobot's observations are
-numpy, so its runner copies each contract-sized image to the host once per
-frame, and it has no way to declare a tensor. A runner for a framework that
-takes device arrays would hand either one over where it is.
+moving data to the model's device always was. The chunk runner sends each
+observation to its inference node, and the request carries images in host
+memory, so each contract-sized image is copied to the host once per request.
+The LeRobot model takes features in device memory too: LeRobot's
+`PolicyRunner` reads numpy only, so `lerobot_rosetta` overrides the one step
+of it that converts the observation to tensors.
+
+The split follows one rule. The host owns the wires: it watches
+observations in, replies back and actions out, and declares a parameter for
+each. Core owns the rules: what a frame is, when a run is warm, when to ask
+for the next chunk, what to publish when the policy goes quiet. A plugin
+owns its format or its framework and nothing else. When a rule turns up in
+a host or a plugin, it moves.
+
+## The runner and the inference node
+
+A policy runs as two nodes. `policy_runner_node` owns the robot
+side: the contract, the observation subscriptions, the frames, the
+`run_policy` action, the safety commands and the action topics.
+`inference_node` owns the model and nothing else. It loads a checkpoint, takes
+an observation, and answers with a chunk of actions. It has no contract, so
+the split follows the line the contract already draws: the contract keeps the
+robot side the same, and the checkpoint keeps the model side the same.
+
+Giving each node one job is what lets the model move. It can run on
+whichever machine has the GPU, as long as it's in the same ROS 2 graph, with
+no code change. Each node has its own lifecycle, parameters and logs, and a
+launch file starts both. A reward classifier is the same pair: core's
+`classifier` runner, which publishes one reward per tick on the contract's
+rewards, and an inference node holding the classifier.
+
+The two talk over a pair of topics, a request and a reply, rather than an
+action or a service. A request is data, one per chunk, and topics are where
+ROS 2's rosidl buffer backends carry device memory between processes. They
+are also what `ros2 topic echo` and a bag can see.
+
+Scheduling is the robot side's job, and the robot side imports no
+framework. The runner, core's `ChunkPolicyRunner`, decides when to ask for
+the next chunk, where a chunk joins the queue, and when a run has to stop
+because replies are too late. Those rules are Rosetta's
+own and fit in a few hundred lines of numpy: a chunk is planned from an
+observation some ticks old, so its first rows are dropped and the rest
+replaces the plan, and a queue that runs dry holds the robot until a chunk
+planned from a robot that has stopped arrives. Its settings are
+`chunk.refill_seconds` and `chunk.starvation_grace_s`, and real-time
+chunking is not in it yet. Only the inference node imports the framework:
+for LeRobot it uses LeRobot's `PolicyRunner` to turn an observation into a
+chunk. That is what lets a ROS 2 machine run the robot
+side with `rosetta` and `rosetta_ros` alone, and what makes a second
+framework cost one policy model rather than a second runner. What LeRobot's
+own remote inference adds on top, a protocol to admit one robot and check
+that it and the model agree on feature names and units, is what the contract
+and ROS 2 already do here: the contract fixes the features on both sides,
+and a launch file gives each runner its own inference node.
 
 ## Port first, or read while training
 
@@ -191,7 +248,7 @@ Not every framework needs a view. starVLA trains from LeRobot-format
 datasets through its own loaders, so a writer (early binding) fits it. A
 checkpoint trained through a reader has no dataset to point back to, so
 `rosetta-lerobot-train` stores the contract in the checkpoint itself, where
-the LeRobot policy runner looks first.
+the chunk runner looks first.
 
 ## One numeric key on the live path
 
@@ -201,12 +258,16 @@ observations and one `action` for all actions. A contract with two numeric
 observation keys, or two action keys, ports and trains fine, then fails when
 the robot connects.
 
-Rosetta checks this where LeRobot is involved, in the `Robot` plugin's
-`connect()` and in the policy runner's configure step. The same check refuses
-a numeric stream without `select`, because the live path names its features
-after the selected fields. The contract loader doesn't check it, since the
-contract isn't tied to LeRobot. If you hit the limit, merge the streams into
-one multi-source key.
+Rosetta checks this where LeRobot's live path is involved, in the `Robot`
+plugin's `connect()`. The same check refuses a numeric stream without
+`select`, because the live path names its features after the selected
+fields. The contract loader doesn't check it, since the contract isn't tied
+to LeRobot. If you hit the limit, merge the streams into one multi-source key.
+
+The policy runner doesn't share the limit. It sends each contract key to the
+inference node as its own feature, the way the porter wrote it, so a
+checkpoint trained on several numeric keys gets them all. It still needs one
+action key, because a chunk is one action vector per step.
 
 ## Unstamped messages
 

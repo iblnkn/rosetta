@@ -1,7 +1,7 @@
 # Interfaces
 
 The `rosetta_interfaces` package holds every Rosetta ROS 2 interface: three
-actions, three services and six messages. The nodes also use
+actions, three services and nine messages. The nodes also use
 `std_srvs/srv/Trigger`, `std_srvs/srv/SetBool` and `std_msgs/msg/Int8`. Which
 node serves what is on [Nodes](nodes.md). The `ManageHILEpisode` family belongs to
 the human-in-the-loop manager in
@@ -120,6 +120,11 @@ the reason in `message`, such as `Rejected: already busy`.
 
 ## Messages
 
+Six messages carry each action's feedback and result. Two carry inference
+between a policy runner and an inference node.
+
+### Status and result messages
+
 | Message | Fields | Published on |
 |---|---|---|
 | `RecordEpisodeStatus` | `RecordEpisode` feedback | recorder `~/status` |
@@ -134,3 +139,59 @@ mirrors, and declares the same constants: the `TERMINATION_*` values on each
 result, the `OUTCOME_*` values on `ManageHILEpisodeResult` and
 `ManageHILEpisodeStatus`, and the `CONTROL_*` values on `ManageHILEpisodeStatus`.
 `ros2 interface show` on the message lists them.
+
+### Inference messages
+
+A policy runner publishes `InferenceRequest` on `<inference node>/request`,
+and the inference node answers each with an `InferenceReply` on `~/reply`.
+See [inference_node](nodes.md#inference_node).
+
+`InferenceRequest`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `session_id` | string | The run the request belongs to. A new one resets the model's state. |
+| `request_id` | string | Echoed in the reply. |
+| `task` | string | The task the policy is conditioned on. |
+| `image_keys` | string[] | The contract key of each image, such as `observation.images.<camera>`. |
+| `images` | `sensor_msgs/Image`[] | One per image key, HWC, with the encoding its dtype and channel count give: `mono8`, `rgb8` or `rgba8` for uint8, `32FC1` for a float32 depth map in metres. |
+| `vector_keys` | string[] | The contract key of each vector, such as `observation.state`. |
+| `vector_sizes` | uint32[] | Length of each vector. |
+| `vector_values` | float32[] | Every vector, concatenated in `vector_keys` order. |
+| `plan_reply_id` | string | The `request_id` of the reply whose actions the robot is still playing. Empty when its queue is empty, and then the fields below are 0 and empty. |
+| `plan_played` | uint32 | Rows of that reply already played. |
+| `plan_rows` | uint32 | Rows still queued. |
+| `plan_remaining` | float32[] | Those rows, robot units, row-major, `plan_rows` by `action_dim`, as the robot will play them. |
+| `plan_delay` | uint32 | Rows of them that will have played by the time the reply to this request lands, from the slowest recent round trip. |
+
+`InferenceReply`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `request_id` | string | The `request_id` of the request this answers. |
+| `steps` | uint32 | Rows in `actions`. |
+| `action_dim` | uint32 | Columns in `actions`. |
+| `execution_steps` | uint32 | Leading rows of `actions` to play. |
+| `actions` | float32[] | Robot units, row-major, `steps` by `action_dim`. |
+| `error` | string | Why the request failed. Empty otherwise. |
+
+The chunk runner fills the plan on every request after its first. A model
+that predicts each chunk afresh, as the LeRobot model does, ignores it. A
+model that continues the plan (real-time chunking) starts from row
+`plan_delay` of `plan_remaining`, and keeps whatever it needs of its own
+earlier output itself, per session, found by `plan_reply_id` and
+`plan_played`. Nothing in the model's own space crosses the topics.
+
+The inference node also latches an `InferenceCapabilities` on
+`~/capabilities` at configure (reliable, transient-local, depth 1), so a
+runner that starts later still reads what the node loaded:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `framework` | string | The `rosetta.policy_models` name the model was loaded with. |
+| `checkpoint` | string | The checkpoint it loaded, a local path or a Hub repo ID. |
+| `description` | string | One line for a log: framework, checkpoint, inputs, outputs, chunk size. |
+| `observation_frames` | uint32 | Frames each request should carry, the current one included. Rosetta sends one. |
+| `prediction_steps` | uint32 | Rows of each chunk. 0 when unknown. |
+| `execution_steps` | uint32 | Rows of each chunk to play. 0 when unknown. |
+| `contract` | string | The contract stored with the checkpoint, as YAML. Empty when it has none. |

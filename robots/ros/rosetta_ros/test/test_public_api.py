@@ -52,7 +52,7 @@ PUBLIC_API = {
     },
     "rosetta_ros.topics": {"prefixed_topic", "qos_profile_from_dict"},
     "rosetta_ros.rosetta_lifecycle_node": {"BridgeLifecycleNode", "RosettaLifecycleNode"},
-    "rosetta_ros.runner_host": {"RosParameterHost"},
+    "rosetta_ros.runner_host": {"RosRunnerHost"},
     "rosetta_ros.topic_bridge": {"RosClock", "TopicBridge"},
 }
 

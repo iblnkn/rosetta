@@ -14,7 +14,7 @@
 # limitations under the License.
 
 """
-Setup for lerobot_rosetta - Rosetta's LeRobot policy runner and inference servers.
+Setup for lerobot_rosetta - Rosetta's LeRobot policy model, run by inference_node.
 
 Deliberately NOT named with a 'lerobot_robot_*'/'lerobot_teleoperator_*'
 prefix: those names are reserved for LeRobot's plugin auto-discovery. The
@@ -31,7 +31,7 @@ package_name = "lerobot_rosetta"
 setup(
     name=package_name,
     version="0.2.0",
-    packages=find_packages(),
+    packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         (os.path.join("share", package_name), ["package.xml"]),
@@ -39,22 +39,16 @@ setup(
     install_requires=[
         "setuptools",
         "numpy",
-        "lerobot<0.6.2",  # 0.6.2 removes async_inference, which the policy runner uses
-        "rosetta",  # Depends on rosetta.contract/frames/policies
-        "lerobot_dataset_rosetta",  # the contract sidecar a checkpoint's dataset carries
-        "lerobot_robot_rosetta",  # RosettaConfig; Robot plugin discovered by lerobot at runtime
-        "grpcio",  # policy_server.py / classifier_server.py
-        "torch",  # classifier_server.py
+        "lerobot>=0.7,<0.8",
+        "rosetta",  # the PolicyModel protocol and the inference request and reply types
+        "torch",  # the model
     ],
     entry_points={
-        # Resolved by name by the framework-agnostic policy_runner_node, so
-        # rosetta core never imports lerobot.
-        "rosetta.policy_runners": [
-            "lerobot = lerobot_rosetta.policy_runner:LeRobotPolicyRunner",
-        ],
-        "console_scripts": [
-            "rosetta_classifier_server = lerobot_rosetta.classifier_server:main",
-            "rosetta_policy_server = lerobot_rosetta.policy_server:main",
+        # Resolved by name by the framework-agnostic inference_node, so
+        # rosetta core never imports lerobot. The robot side runs core's
+        # chunk runner and needs nothing from this package.
+        "rosetta.policy_models": [
+            "lerobot = lerobot_rosetta.model:LeRobotPolicyModel",
         ],
     },
     extras_require={"test": ["pytest"]},
@@ -70,6 +64,6 @@ setup(
         "Topic :: Software Development",
         "Topic :: Scientific/Engineering",
     ],
-    description="Rosetta's LeRobot policy runner and inference servers.",
+    description="Rosetta's LeRobot policy model, run by inference_node.",
     license="Apache-2.0",
 )

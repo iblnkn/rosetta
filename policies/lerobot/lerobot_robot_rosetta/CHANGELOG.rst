@@ -6,6 +6,16 @@ Forthcoming
 -----------
 * A ``dtype: depth`` key is reported to LeRobot as a ``(h, w, 1)`` camera,
   which its recorder stores as a depth map.
+* **Breaking: ``connect()`` fails when the robot never warms up.** It waits
+  ``warmup_timeout_s`` (a new config field, default 5 s) on the robot's clock
+  for every observation stream to deliver, then closes the robot and raises
+  ``TimeoutError`` instead of carrying on with zero-filled frames. The
+  "injected bridge" mode (``_external_bridge``, ``_stop_event``), which
+  nothing but its own tests used, is removed; the plugin always opens the
+  robot through the contract's interface.
+* Sim pacing uses core's ``rosetta.frames.pacing.Ticks``. On a wall clock
+  the plugin creates no gates, as before: LeRobot's loop paces itself.
+* Requires ``lerobot>=0.7,<0.8``.
 * **Fixed: a failed lifecycle transition was silent.** ``configure()`` and
   ``connect()`` called ``trigger_configure()``/``trigger_activate()`` and
   discarded the result. ``trigger_*`` returns the transition's outcome rather

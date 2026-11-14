@@ -11,8 +11,8 @@ To start from a working file, copy one from `rosetta_ros`'s `contracts/`
 directory (`robots/ros/rosetta_ros/contracts/` in the repository, or
 `$(ros2 pkg prefix --share rosetta_ros)/contracts/` once installed).
 `so_101.yaml` is a complete arm contract. `stone.yaml` is the annotated tour of
-every feature, but it declares several numeric observation keys and two action
-keys, so the LeRobot runner refuses it.
+every feature, but it declares two action keys, so the policy runner refuses
+it.
 
 ## Name the keys
 
@@ -36,10 +36,11 @@ actions:
 has to be a positive integer. Your controller's update rate is a sensible
 pick.
 
-The LeRobot runner and the LeRobot `Robot` plugin accept one numeric observation
-key and one action key, and every numeric source needs a `select`. They check
-this when they start and refuse the contract otherwise. Image keys under
-`observation.images.` are allowed only in `observations`.
+The policy runner accepts one action key. The LeRobot `Robot` plugin accepts
+one numeric observation key and one action key, and every numeric source
+needs a `select`. Both check this when they start and refuse the contract
+otherwise. Image keys under `observation.images.` are allowed only in
+`observations`.
 
 ## Point each key at a channel
 

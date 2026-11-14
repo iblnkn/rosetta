@@ -1,5 +1,6 @@
-# Policy Runner Node Parameters (policy inference)
-# This file is the source of truth for node configuration.
+# Policy Runner Node Parameters (the robot side of a policy run)
+# This file is the source of truth for node configuration. The model runs in
+# inference_node, configured by inference.yaml.
 #
 # Usage:
 #   ros2 launch rosetta_ros policy_runner_launch.py
@@ -13,48 +14,37 @@
 
 policy_runner:
   ros__parameters:
-    # Path to trained model (local path or HuggingFace repo_id)
-    pretrained_name_or_path: "iblnk/act-turtlebot3_demo"
-
-    # LeRobot policy server address (host:port)
-    server_address: "127.0.0.1:8080"
-
-    # Policy architecture ("act", "diffusion", ...). Empty reads it from the
-    # checkpoint. Set it only when this machine can't read the checkpoint,
-    # such as a path that exists only on a remote policy server.
-    policy_type: ""
-
-    # Device for policy inference: "cuda", "xpu", "mps", "cpu", or specific like "cuda:0"
-    policy_device: "cuda"
+    # Path to trained model (local path or HuggingFace repo_id). Required:
+    # set it here, in params_file or as a launch argument. The runner reads it
+    # to find the contract the checkpoint was trained with when contract_path
+    # is empty; inference_node loads the model itself.
+    pretrained_name_or_path: ""
 
     # rosidl buffer backends subscriptions accept, comma-separated (ROS 2
     # Lyrical+). With "cuda", a CUDA-backed camera or DNN publisher's images
-    # and tensors are decoded (and images resized) in GPU memory, and the
-    # LeRobot adapter copies each contract-sized image to the host once per
-    # frame. Needs rmw_fastrtps_cpp or rmw_zenoh_cpp 0.10.5+, and cuda_buffer
-    # from ros2/rosidl_buffer_backends; configure logs which streams took it.
-    # Empty = host memory only.
+    # and tensors are decoded (and images resized) in GPU memory. The request
+    # to inference_node still copies each contract-sized image to the host
+    # once per request. Needs rmw_fastrtps_cpp or rmw_zenoh_cpp 0.10.5+, and
+    # cuda_buffer from ros2/rosidl_buffer_backends; configure logs which
+    # streams took it. Empty = host memory only.
     buffer_backends: ""
 
     # Note: fps is defined in the contract (single source of truth)
 
-    # Number of actions to request per inference chunk
-    # Controls how often must_go=True triggers (when queue empties).
-    # Server filters most non-must_go observations via similarity check (atol=1).
-    # At 30Hz: actions_per_chunk=50 → ~1.67s between inferences
-    #          actions_per_chunk=10 → ~0.33s between inferences
-    actions_per_chunk: 30
+    # The inference node to ask for actions. A relative name resolves in this
+    # node's namespace, next to the inference node the launch file starts.
+    inference_node: "inference"
 
-    # Threshold for when to request new action chunk (0.0 - 1.0)
-    # Controls when client SENDS observations to server.
-    # Server may still FILTER them via _obs_sanity_checks (similarity + timestep).
-    # Only must_go=True observations bypass filtering entirely.
-    chunk_size_threshold: 0.95
-
-    # How to aggregate overlapping action chunks
-    # Options: "weighted_average" (0.3*old + 0.7*new), "latest_only" (new only),
-    #          "average" (0.5*old + 0.5*new), "conservative" (0.7*old + 0.3*new)
-    aggregate_fn_name: "weighted_average"
+    # The action queue: when to ask for the next chunk, and how long the robot
+    # may hold when it runs out. A new chunk drops the rows that already played
+    # since its observation and replaces the rest of the queue.
+    chunk:
+      # Ask for the next chunk when this many seconds of actions are left. The
+      # runner never asks later than one measured round trip before running out.
+      refill_seconds: 0.5
+      # The robot holds, out of actions, for longer than this: the run ends
+      # with termination_reason "error".
+      starvation_grace_s: 1.0
 
     # Task used when a goal or service call leaves task empty.
     # For a language-conditioned policy, match what its episodes were
@@ -65,15 +55,9 @@ policy_runner:
     # 0 (or negative) = run until stopped, no time limit
     default_max_duration_s: 0.0
 
+    # inference_node takes longer than this to reply, or none is listening: the
+    # run ends with "error". Wall time, even with use_sim_time.
+    inference_timeout_s: 5.0
+
     # Rate at which to publish execution feedback (Hz)
     feedback_rate_hz: 2.0
-
-    # Launch local policy server automatically (set false if using remote server)
-    launch_local_server: true
-
-    # Max seconds to wait for the policy server to come up. The server is
-    # started at node configure time and preloads the model before binding its
-    # port, so configure blocks until the model is loaded. Raise this if the
-    # first launch must download weights from the HF Hub (or pre-download with
-    # `hf download <repo_id>`).
-    server_startup_timeout_sec: 120.0

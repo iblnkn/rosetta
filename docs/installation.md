@@ -39,7 +39,7 @@ predate the `rosetta_ros` package these docs use, so commands such as
 ## From source with pixi
 
 The repository carries a [pixi](https://pixi.sh) environment: ROS 2 Lyrical
-through [RoboStack](https://robostack.github.io/), and LeRobot 0.6.1 with
+through [RoboStack](https://robostack.github.io/), and LeRobot 0.7.0 with
 torch from PyPI. `pixi.lock` pins it for Linux x86_64, Linux aarch64 and
 macOS arm64. CI tests Linux x86_64.
 
@@ -91,8 +91,10 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    `--packages-up-to rosetta_ros`.
 
 2. For LeRobot, install it into the same Python that ROS uses. `rosetta_port`
-   with the LeRobot writer, `policy_runner_node` with the LeRobot runner, and
-   the LeRobot plugins all need it. LeRobot 0.6.1 needs two of its pins
+   with the LeRobot writer, `inference_node` with the LeRobot model, and the
+   LeRobot plugins all need it. `policy_runner_node` does not: the robot side
+   of a policy runs without LeRobot, so a robot that only runs policies can
+   skip this step and run the inference node elsewhere. LeRobot 0.7.0 needs two of its pins
    overridden on Python 3.14: its `numpy<2.3` has no 3.14 builds, and draccus
    needs a 3.14 fix that isn't released yet. pip can't override a
    dependency's pin, so install with uv, as CI does:
@@ -103,13 +105,13 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
        'draccus @ git+https://github.com/francocipollone/draccus.git@8976f1d5bd3c7f78521f43c9c302396076064af2' \
        > /tmp/lerobot-overrides.txt
    uv pip install --system --break-system-packages --override /tmp/lerobot-overrides.txt \
-       "lerobot[dataset,async]<0.6.2"
+       "lerobot[dataset]>=0.7,<0.8"
    ```
 
-   LeRobot 0.6.2 removes `lerobot.async_inference`, which the LeRobot policy
-   runner is built on, so the LeRobot packages require `lerobot<0.6.2`. CI
-   tests the newest release under that cap. Add the `training` extra if you'll
-   run `lerobot-train`.
+   The LeRobot packages require LeRobot 0.7, and CI tests its newest
+   release. Add the `training` extra if you'll run `lerobot-train`, and the
+   extra a policy type needs, such as `smolvla`, on the machine that runs its
+   inference node.
 
    Ubuntu 26.04 marks its system Python as externally managed, so plain pip
    there stops with `error: externally-managed-environment`.

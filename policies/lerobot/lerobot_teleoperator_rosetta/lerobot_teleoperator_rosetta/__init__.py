@@ -17,7 +17,8 @@
 LeRobot Teleoperator plugin for Rosetta.
 
 This package provides the RosettaTeleop teleoperator implementation that bridges
-ROS2 topics to LeRobot's Teleoperator interface. It is auto-discovered by LeRobot
+a Rosetta robot's teleop channels, through the contract's robot interface, to
+LeRobot's Teleoperator interface. It is auto-discovered by LeRobot
 via the `register_third_party_plugins()` mechanism when the package name starts
 with `lerobot_teleoperator_`.
 
@@ -31,6 +32,9 @@ Usage:
     from lerobot_teleoperator_rosetta import RosettaTeleop, RosettaTeleopConfig
 """
 
+# One of two rosetta packages whose __init__ imports: LeRobot's
+# register_third_party_plugins() imports this package by name, and importing
+# config_rosetta_teleop is what registers the `rosetta_teleop` teleoperator type.
 from .config_rosetta_teleop import RosettaTeleopConfig
 from .rosetta_teleop import RosettaTeleop
 

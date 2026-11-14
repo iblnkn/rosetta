@@ -26,6 +26,13 @@ First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
   beside ``termination_reason``, how the episode ended (see
   ``rosetta_interfaces``). Fixed: a lifecycle deactivate was reported as a
   human stop; every stop now names its own reason.
+* ``params/reward_classifier.yaml`` selects ``runner: classifier`` in place
+  of ``is_classifier: true``.
+* ``hil_launch.py`` starts an inference node next to each policy runner, in
+  the runner's namespace, loading the checkpoint the runner names. ``device``
+  sets both inference nodes' device. Breaking: the launch arguments
+  ``policy_type``, ``policy_device``, ``server_address`` and
+  ``reward_classifier_server_address`` are gone.
 * ``hil_episode_manager_node`` passes the recorder's ``message`` on as
   ``recorder: <message>`` in the episode's result, so a recording that missed
   an observation or action topic says so in ``ManageHILEpisode`` too.

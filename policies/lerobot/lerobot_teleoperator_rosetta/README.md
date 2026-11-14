@@ -77,7 +77,7 @@ reports it missing. Install it with pip first. The package is not released to
 the ROS buildfarm.
 
 ```bash
-pip install 'lerobot[dataset]<0.6.2'
+pip install 'lerobot[dataset]>=0.7,<0.8'
 colcon build --packages-up-to lerobot_teleoperator_rosetta
 ```
 

@@ -15,12 +15,19 @@
 """
 The ROS2 robot interface for Rosetta.
 
-Binds Rosetta's core (:mod:`rosetta.contract`, :mod:`rosetta.frames`,
-:mod:`rosetta.policies`) to a ROS2 graph: message decoders/encoders
-(registered into the codec registry), QoS / timestamp helpers, the live
-:class:`~.topic_bridge.TopicBridge` (a :class:`~rosetta.frames.protocols.FrameIO`),
-the ROS2 nodes and the node toolkit apps build on. Offline tooling (rosbag2
-replay and the bag->dataset porter) lives in :mod:`.offline`.
+Binds Rosetta's core to a ROS2 graph, in two halves that share a node
+toolkit (:mod:`.rosetta_lifecycle_node`, :mod:`.lifecycle`, :mod:`.goals`):
+
+- Recording writes bags of raw messages: the contract picks the topics, and
+  nothing is decoded. :mod:`.nodes.episode_recorder_node`,
+  :mod:`.nodes.episode_keyboard_node`, :mod:`.bag_topics`,
+  :mod:`.bag_metadata`.
+- Frames apply the contract to ROS2 messages, live and from bags, through
+  :mod:`rosetta.frames`: the message codecs (:mod:`.decoders`,
+  :mod:`.encoders`), the live :class:`~.topic_bridge.TopicBridge` (a
+  :class:`~rosetta.frames.protocols.FrameIO`), the policy runner and
+  inference nodes, and :mod:`.offline` (rosbag2 replay and the
+  bag->dataset porter).
 
 Contract loading reaches this package through :class:`.interface.Ros2Interface`,
 registered as the ``ros2`` robot interface. That module, :mod:`.decoders`,

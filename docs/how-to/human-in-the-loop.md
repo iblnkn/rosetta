@@ -13,7 +13,9 @@ You need:
 - A trained policy for your contract (see [Deploy a policy](deploy-a-policy.md)).
 - A teleop device the robot's commands can be translated from, such as a
   leader arm, and buttons for the episode events, such as a gamepad on `/joy`.
-- Optionally, a trained reward classifier.
+- Optionally, a reward classifier trained with `lerobot-train`. Its checkpoint
+  carries `classifier_preprocessor.json`, the image normalization the
+  classifier was trained with, and one without it fails to configure.
 
 ## Add a teleop section to the contract
 
@@ -72,7 +74,9 @@ The launch file starts these nodes and configures and activates each:
 | Node | Role |
 |---|---|
 | `/robot_policy/policy_runner` | The policy, publishing every action topic under `/hil/policy` (`policy_remap_prefix`). |
+| `/robot_policy/inference` | The policy's model, which the policy runner asks for actions. |
 | `/reward_classifier/policy_runner` | The reward classifier, only with `enable_reward_classifier:=true`. Publishes every reward topic under `/hil/reward` (`reward_remap_prefix`). |
+| `/reward_classifier/inference` | The classifier's model, only with `enable_reward_classifier:=true`. |
 | `/episode_recorder` | The episode recorder. It records the contract topics, so the bag holds the commands the robot got, whoever sent them. |
 | `/hil_episode_manager` | Forwards the policy's or the person's commands onto the action topics, and runs the episodes. |
 
@@ -88,13 +92,13 @@ The manager logs each route at configure. With `so_101_hil.yaml`:
 The runners and the recorder take their settings from params files in the
 package's `params/`, layered over `rosetta_ros`'s defaults. They hold only
 what HIL changes, such as a 30 Hz feedback rate. To tune a node, for example
-`actions_per_chunk` for the policy, pass your own file with
+`chunk.refill_seconds` for the policy, pass your own file with
 `robot_policy_params_file:=`, `reward_classifier_params_file:=` or
 `episode_recorder_params_file:=`. It needs only the keys you change, under a
-`policy_runner` or `episode_recorder` section. Deployment values
-(`pretrained_name_or_path`, `policy_type`, `policy_device`, `server_address`,
-`bag_base_dir`, `storage_id`) are launch arguments, where empty keeps the
-params-file value. `policy_device` applies to both runners.
+`policy_runner` or `episode_recorder` section. Each inference node loads the
+checkpoint its runner names. Deployment values (`pretrained_name_or_path`,
+`device`, `bag_base_dir`, `storage_id`) are launch arguments, where empty
+keeps the params-file value. `device` applies to both inference nodes.
 
 To add the reward classifier, also pass:
 
@@ -104,9 +108,7 @@ To add the reward classifier, also pass:
 ```
 
 `<classifier>` is the trained reward classifier. The classifier uses
-`contract_path` unless you set `reward_classifier_contract_path`. Its params
-file sets `server_address` to
-`127.0.0.1:8081`, next to the policy's `127.0.0.1:8080`.
+`contract_path` unless you set `reward_classifier_contract_path`.
 
 ## Run an episode
 

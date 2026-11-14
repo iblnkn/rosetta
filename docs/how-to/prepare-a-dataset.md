@@ -25,8 +25,8 @@ not exist yet, or the port fails with `FileExistsError`.
 
 The porter runs the same alignment code as the live runner, so a dataset
 frame is what the policy would see at runtime. It skips the ticks before every
-observation stream has a sample, and the LeRobot runner waits up to 5 s for
-the same condition before its first frame. The last log line counts the episodes:
+observation stream has a sample, and the policy runner sends no request until
+the same condition holds. The last log line counts the episodes:
 
 ```text
 Completed: 4/4 episodes (0 failed) in 0.6s

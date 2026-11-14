@@ -41,6 +41,17 @@ actions:
 """
 
 
+CLASSIFIER_CONTRACT = (
+    MINIMAL_CONTRACT
+    + """
+rewards:
+  next.reward:
+    channel: {topic: /reward, type: std_msgs/msg/Float64, dtype: float64}
+    align: {strategy: hold, timeline: receive}
+"""
+)
+
+
 def test_configure_without_contract_path_runs_on_the_checkpoints_contract(monkeypatch, tmp_path):
     (tmp_path / "rosetta_contract.yaml").write_text(MINIMAL_CONTRACT)
     monkeypatch.setattr(node_mod, "load_policy_runner", lambda name: FakeRunner())
@@ -78,3 +89,24 @@ def test_configure_with_no_contract_and_no_checkpoint_fails_before_loading_a_run
         node.destroy_node()
 
     assert loaded == []
+
+
+class FakeClassifier(FakeRunner):
+    output = "rewards"
+
+
+def test_a_runner_whose_output_is_rewards_publishes_to_the_reward_topics(monkeypatch, tmp_path):
+    """The runner's output picks the bridge's section: rewards, not actions."""
+    contract_path = tmp_path / "contract.yaml"
+    contract_path.write_text(CLASSIFIER_CONTRACT)
+    monkeypatch.setattr(node_mod, "load_policy_runner", lambda name: FakeClassifier())
+
+    node = PolicyRunnerNode(parameter_overrides=[Parameter("contract_path", value=str(contract_path))])
+    try:
+        assert node.on_configure(None) == TransitionCallbackReturn.SUCCESS
+        published = {pub.topic_name for pub in node.publishers}
+        assert "/reward" in published
+        assert "/cmd" not in published
+    finally:
+        node.on_cleanup(None)
+        node.destroy_node()

@@ -28,13 +28,13 @@ rosetta-lerobot-train --rosetta.reader=rerun --rosetta.contract=robot.yaml \
     --policy.type=act --policy.push_to_hub=false --output_dir=outputs/act
 ```
 
-LeRobot 0.6.1 has no hook for another dataset, so `rosetta-lerobot-train`
+LeRobot 0.7 has no hook for another dataset, so `rosetta-lerobot-train`
 replaces `make_train_eval_datasets` and `save_checkpoint` in
 `lerobot.scripts.lerobot_train`. It copies the contract into each checkpoint,
 where `policy_runner_node` finds it at deployment.
 
-This package is the data half of Rosetta's LeRobot support. The policy runner
-and inference servers are in
+This package is the data half of Rosetta's LeRobot support. The policy model,
+which `inference_node` runs, is in
 [`lerobot_rosetta`](../../../policies/lerobot/lerobot_rosetta). The package name
 matches none of LeRobot's plugin discovery prefixes, so LeRobot never imports
 it.
@@ -53,7 +53,7 @@ reports it missing. Install it with pip first. The package is not released to
 the ROS buildfarm.
 
 ```bash
-pip install 'lerobot[training]<0.6.2'
+pip install 'lerobot[training]>=0.7,<0.8'
 colcon build --packages-up-to lerobot_dataset_rosetta
 ```
 

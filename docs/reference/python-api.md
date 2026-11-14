@@ -3,6 +3,8 @@
 The modules and names other packages may import from `rosetta` (core) and
 `rosetta_ros` (the ROS 2 robot interface). Each public module lists its names
 in `__all__`. Every other module is internal and can change without notice.
+A package's `__init__` imports nothing, so each name has one import path: the
+module listed here.
 `test/test_public_api.py` in each of the two packages pins the exact names.
 
 ## Core modules
@@ -15,7 +17,6 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.contract.specs` | `StreamSpec`, `ObservationStreamSpec`, `ActionStreamSpec`, `iter_specs`, `iter_policy_specs`, `iter_observation_specs`, `iter_action_specs`, `iter_reward_as_action_specs`, `iter_teleop_input_specs`, `iter_teleop_feedback_specs` | Runtime stream specs resolved from a `Contract`. `iter_specs` yields every recorded stream. `iter_policy_specs` yields observations, then actions. |
 | `rosetta.errors` | `ContractValidationError` | Raised for any invalid contract. |
 | `rosetta.plugins` | `load_entry_point_plugins`, `resolve_entry_point`, `instantiate_entry_point`, `protocol_problems` | Entry-point loading shared by every registry. `instantiate_entry_point` resolves one class by name, constructs it with no arguments and checks it against a protocol, naming each missing or non-callable member. |
-| `rosetta.contract.sidecar` | `CONTRACT_SIDECAR_FILENAME`, `checkpoint_contract`, `contract_digest` | The contract file stored with a dataset or a checkpoint, `rosetta_contract.yaml`. `checkpoint_contract(pretrained)` returns the one in a local checkpoint directory, or `None`. `contract_digest(text)` is the same for two contract files with the same values. |
 | `rosetta.operators` | `Operator`, `OperatorContext`, `Invertibility`, `register_operator`, `OPERATOR_ENTRY_POINT_GROUP` | Operator plugins for `apply`. |
 | `rosetta.codecs` | `register_decoder`, `register_encoder`, `load_codec_plugins`, `DecoderFn`, `EncoderFn`, `SUPPORTED_NUMERIC_DTYPES`, `CODEC_ENTRY_POINT_GROUP` | The codec registry, keyed by message type, and codec plugins. |
 | `rosetta.frames.codecs` | `decode_value`, `encode_value`, `host_only_reason`, `NonFiniteActionError` | The message to array boundary. `encode_value` raises `NonFiniteActionError` for a NaN or Inf action value. |
@@ -53,15 +54,17 @@ The registries load plugins from the entry-point groups listed in
 | `warmed_up` | property | `True` once every observation stream has delivered at least one value. |
 | `publish_frame(action_frame)` | method | Publishes one action frame, `{contract_key: np.ndarray}`, and returns it. |
 | `send_safety_action()` | method | Publishes the contract's safety action. |
-| `reset_state()` | method | Clears per-episode state such as buffers and warmup. |
 | `clock` | property | The `RobotClock` the robot runs on. |
 
 `Connection`, from `rosetta.frames.protocols`, is a `FrameIO` that a
-framework opened with `RobotInterface.connect` and closes itself:
+framework opened with `RobotInterface.connect`, resets between episodes and
+closes itself. A policy runner sees none of these; `policy_runner_node` does
+the same through its bridge:
 
 | Member | Kind | Behavior |
 |---|---|---|
 | `events()` | method | Returns the latest value of each event in the event map the connection was opened with, keyed by contract event name. Empty without an event map or before the first event message. |
+| `reset_state()` | method | Clears per-episode state: observation buffers (so warmup starts over), the held command, and the action watchdog. Latched streams keep their value. |
 | `close()` | method | Stops sampling and publishing and releases the middleware. Closing twice does nothing. |
 
 `RobotClock`, from `rosetta.frames.protocols`:
@@ -138,6 +141,14 @@ hosting it:
 | `declare(name, default, description="", read_only=False)` | Declares a setting, or does nothing when `name` already exists. |
 | `get(name)` | The setting's current value. |
 | `logger` | Property. A logger with `debug`, `info`, `warning` and `error`. |
+| `inference_link(name)` | Returns an `InferenceLink` to the model the host knows as `name`. `policy_runner_node` takes `name` as an inference node's name. |
+
+`InferenceLink`, from `rosetta.policies.inference`:
+
+| Member | Behavior |
+|---|---|
+| `infer(request)` | Sends an `InferenceRequest` and blocks until its `InferenceReply` arrives. Raises `TimeoutError` when none arrives within the link's timeout, which the host sets (`inference_timeout_s` on `policy_runner_node`). A reply whose `error` is set is returned, not raised. Thread-safe. |
+| `capabilities()` | Returns the `ModelCapabilities` of the model behind the link. Raises `TimeoutError` when none is known within the link's timeout. |
 
 `RunnerHost` is a `ModelHost` with one more member, for a runner:
 
@@ -203,7 +214,7 @@ The node toolkit that `rosetta_ros_hil` builds on, and the live connection behin
 | `rosetta_ros.topic_bridge` | `TopicBridge`, `RosClock` | The ROS 2 `FrameIO`: subscriptions, lifecycle publishers and the action watchdog, created on a host lifecycle node by `setup(node)`. `RosClock` is its `clock`, simulated when the node has `use_sim_time`. | yes |
 | `rosetta_ros.live` | `RosConnection`, `read_events` | The `Connection` that `Ros2Interface.connect` opens: a `BridgeLifecycleNode` on an `EmbeddedNode`, configured and activated, plus a subscription to the event map's channel. `use_sim_time` runs the node on `/clock`. `read_events` resolves an event map's selectors on one message, and a selector that fails keeps the event's last value. | yes |
 | `rosetta_ros.embedded_node` | `EmbeddedNode` | Runs a node on a private rclpy context with its own executor thread, for processes Rosetta does not own. | yes |
-| `rosetta_ros.runner_host` | `RosParameterHost` | A `RunnerHost` whose settings are parameters of a node. | yes |
+| `rosetta_ros.runner_host` | `RosRunnerHost` | A `RunnerHost` on a node: settings are its parameters, and inference links go over topics. | yes |
 | `rosetta_ros.topics` | `qos_profile_from_dict`, `prefixed_topic` | `qos_profile_from_dict` parses a contract `qos` mapping. `prefixed_topic(prefix, topic)` moves a topic under a prefix: `("/hil/policy", "/cmd_vel")` gives `/hil/policy/cmd_vel`. | yes |
 | `rosetta_ros.launch_utils` | `typed_config`, `yaml_params`, `autostart_handlers`, `contract_output_remaps` | Helpers for launch files. `yaml_params(path, node_name)` reads one node's parameters from a params file, merging the `/**`, `/**/<node>`, `<node>` and `/<namespace>/<node>` sections in that order. It raises `ValueError` when the file has sections and none applies to the node. `contract_output_remaps(contract_path, prefix)` remaps every action and reward topic under `prefix`, and raises `ValueError` for a prefix with an empty `contract_path`. | yes |
 | `rosetta_ros.field_access` | `dot_get`, `dot_set`, `resolve_indexed` | Read and write message fields by dotted path. | no |
@@ -218,7 +229,6 @@ These are the names each module exports. No test pins them.
 | `lerobot_dataset_rosetta.view` | `LeRobotView`, `LeRobotStreamView`, `policy_windows`, `split_episodes` |
 | `lerobot_dataset_rosetta.sidecar` | `LEROBOT_CONTRACT_SIDECAR_PATH`, `READER_DATASET_NAMESPACE` |
 | `lerobot_dataset_rosetta.train` | `main`, `split_rosetta_args` |
-| `lerobot_rosetta.policy_runner` | `LeRobotPolicyRunner` |
 | `lerobot_robot_rosetta` | `Rosetta`, `RosettaConfig` |
 | `lerobot_teleoperator_rosetta` | `RosettaTeleop`, `RosettaTeleopConfig` |
 | `rerun_rosetta.dataset` | `contract_dataset`, `ContractFrames` |

@@ -19,7 +19,7 @@ A live robot, to Rosetta, is a duck-typed feed of frame dicts
 (``{contract_key: array | str}``, see :mod:`rosetta.frames` for what a
 frame is): observations sampled out on the clock set by the contract's
 ``fps``, actions published back in. These protocols name that surface so a
-:class:`~rosetta.policies.PolicyRunner` can be written and tested against
+:class:`~rosetta.policies.protocols.PolicyRunner` can be written and tested against
 frames alone, with no dependency on any pub/sub ecosystem.
 
 ``rosetta_ros.topic_bridge.TopicBridge`` is the ROS2 implementation.
@@ -66,7 +66,7 @@ class RobotClock(Protocol):
 class FrameIO(Protocol):
     """Bidirectional frame I/O with a live robot.
 
-    What a :class:`~rosetta.policies.PolicyRunner` receives per goal: sample
+    What a :class:`~rosetta.policies.protocols.PolicyRunner` receives per goal: sample
     observations out, publish actions in, reset between episodes.
 
     This is the policy-facing surface only. A concrete implementation may
@@ -122,17 +122,14 @@ class FrameIO(Protocol):
         """Publish the contract's safety action (e.g. zero velocity)."""
         ...
 
-    def reset_state(self) -> None:
-        """Clear per-episode state (buffers, warmup) between runs."""
-        ...
-
 
 @runtime_checkable
 class Connection(FrameIO, Protocol):
     """A live robot a framework opened itself, through its robot interface.
 
     See :meth:`~rosetta.robots.protocols.RobotInterface.connect`. The caller
-    owns it and closes it.
+    owns it: it resets it between episodes and closes it. A policy runner
+    never sees these; its host does the same through the robot side.
     """
 
     def events(self) -> dict[str, bool]:
@@ -141,6 +138,10 @@ class Connection(FrameIO, Protocol):
         Keyed by the contract's event names; empty without an event map or
         before the first event message.
         """
+        ...
+
+    def reset_state(self) -> None:
+        """Clear per-episode state (buffers, warmup, the held command) between runs."""
         ...
 
     def close(self) -> None:

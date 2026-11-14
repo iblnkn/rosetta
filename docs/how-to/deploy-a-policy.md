@@ -1,7 +1,13 @@
 # Deploy a policy
 
-Run a trained checkpoint on the robot with the policy runner. Its parameters
-are under [policy_runner_node](../reference/nodes.md#policy_runner_node).
+Run a trained checkpoint on the robot. The policy runner owns the robot side:
+it reads the contract's observation topics, publishes its action topics, and
+serves the `run_policy` action. It needs no policy framework installed. An
+inference node holds the model and turns each observation into a chunk of
+actions, and it needs the framework the checkpoint was trained with. Their
+parameters are under
+[policy_runner_node](../reference/nodes.md#policy_runner_node) and
+[inference_node](../reference/nodes.md#inference_node).
 
 You need a checkpoint (see [Train a policy](train.md)), the contract its
 dataset was ported with, and the robot or simulator publishing the contract's
@@ -23,12 +29,12 @@ ros2 launch rosetta_ros policy_runner_launch.py \
   it too.
 - Add `use_sim_time:=true` for a simulator.
 
-The launch file configures and activates the node. Configure starts a local
-policy server and waits for it to load the model, for up to
-`server_startup_timeout_sec` (120 s by default). Raise it in a params file if
-the first launch has to download weights from the Hub. `policy_device` is
-`cuda` by default. The server falls back to `cpu`, with a warning in its log,
-when its machine has no CUDA.
+The launch file starts `policy_runner_node` and `inference_node`, then
+configures and activates both. Configuring the inference node loads the
+model, downloading it from the Hub first if it isn't cached. It logs
+`Loaded <checkpoint> on <device>` with the features the model takes once it's
+ready. The model runs on `cuda` by default and falls back to `cpu`, with a
+warning, on a machine without CUDA. Pass `device:=cpu` to choose it.
 
 ## Start and stop a run
 
@@ -75,91 +81,122 @@ With no such file, configure fails with `contract_path parameter required`.
 Only the checkpoint directory is looked in. A Hub repo ID never is, so a
 checkpoint pulled from the Hub always needs `contract_path`.
 
-A `contract_path` you pass is used as given and isn't compared with the
-checkpoint's dataset. LeRobot's policy server resizes each image to the size
-the policy was trained on, so a contract that resizes to another size runs at
-that resolution, upscaled or downscaled to the trained size.
+A `contract_path` you pass must give the policy the same frames as the
+checkpoint's contract, when the checkpoint has one: the same fps,
+and for each stream the same key, dtype, shape and `apply`. Otherwise each
+run ends before anything moves, with `The model was trained on a contract
+that gives it other frames than this one`. The inference node sends the
+checkpoint's contract to the runner, so the check holds when the two run on
+different machines. For a Hub checkpoint it is the `rosetta_contract.yaml` in
+the downloaded snapshot, which `--policy.push_to_hub` doesn't upload. A
+checkpoint with no contract leaves nothing to compare with, so there each
+image still has to reach the model at
+the size it was trained on, or each run ends with `Inference failed:
+ValueError: Observation shape/dtype differs from the serving contract:
+<key>.`
+
+The action channel can change too. The policy only sees the action vector
+the contract builds, so a policy trained on one message type can command
+another, as long as each value keeps its meaning: the same joints in the
+same order, the same units, and the same kind of quantity. To deploy a policy
+trained on `std_msgs/msg/Float64MultiArray` commands to a forward controller
+on a `joint_trajectory_controller` instead, change the action channel's
+`topic` and `type`, and give `select` the joint names, in the same order:
+
+```yaml
+actions:
+  action:
+    channel:
+      topic: /joint_trajectory_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      safety: hold
+    align: {strategy: hold, timeline: header}
+    select: [position.shoulder_pan_joint, position.shoulder_lift_joint, position.elbow_flex_joint]
+    apply: [rad2deg]
+```
+
+A depth observation (`dtype: depth`) records, ports and trains, but LeRobot
+0.7 serves RGB inputs only: `inference_node` refuses a checkpoint with a
+one-channel input at configure, naming it.
 
 ## Run inference on another machine
 
-The policy server can run on a GPU machine while the runner stays on the
-robot. The server imports only LeRobot, so the GPU machine doesn't need ROS 2.
-It needs LeRobot with its `async` extra, plus any extra the policy type
-needs, and the `policies/lerobot/lerobot_rosetta` directory of a Rosetta clone
-on `PYTHONPATH`. On the GPU machine:
+The inference node can run on a GPU machine in the same ROS 2 graph while the
+runner stays on the robot. The GPU machine needs `rosetta_ros` and
+`lerobot_rosetta` built, plus any LeRobot extra the policy type needs, and
+the same `ROS_DOMAIN_ID` as the robot. The robot needs `rosetta_ros` and
+nothing from LeRobot. On the GPU machine:
 
 ```bash
-PYTHONPATH=rosetta/policies/lerobot/lerobot_rosetta python3 -m lerobot_rosetta.policy_server \
-    --host=<gpu_ip> --port=8080 \
-    --pretrained-name-or-path=<checkpoint> \
-    --policy-device=cuda
+ros2 launch rosetta_ros inference_launch.py \
+    pretrained_name_or_path:=<checkpoint>
 ```
 
-`--pretrained-name-or-path` and `--policy-device` preload the
-model before the server accepts connections. They go together. Without them
-the server loads the model when the runner first connects.
-
-Use this server rather than LeRobot's own `lerobot.async_inference.policy_server`.
-LeRobot's server skips an observation whose joint state is within an L2
-distance of 1.0 of the last one it ran, so a slow-moving arm can go a tick or
-more without an action each time the runner needs a new chunk.
-`lerobot_rosetta.policy_server` runs every observation.
-
-On the robot, point the runner at the server and name the same checkpoint:
+`<checkpoint>` is a path on the GPU machine or a Hub repo ID. On the robot,
+start the runner without its own inference node:
 
 ```bash
 ros2 launch rosetta_ros policy_runner_launch.py \
     contract_path:=robot.yaml \
-    pretrained_name_or_path:=<checkpoint> \
-    launch_local_server:=false \
-    server_address:=<gpu_ip>:8080
+    launch_inference_node:=false
 ```
 
-At the start of each run the runner sends its own
-`pretrained_name_or_path` and `policy_device` to the server, and the server
-loads that model if it differs from the one it holds. So `<checkpoint>` has to
-be a path that exists on the GPU machine, or a Hub repo ID. The runner reads
-the policy type from the checkpoint too. When `<checkpoint>` is a path only the
-GPU machine has, add `policy_type:=<type>` with the `--policy.type` you trained
-with, such as `act`. The server
-resolves `policy_device` on its own machine, so a robot without CUDA can still
-ask for `cuda`.
-
-The server listens on an unencrypted gRPC port and unpickles what clients send,
-so anyone who can reach the port can run code on the GPU machine. Only run it
-on a network you trust. `--host` picks the address it listens on: give it the
-GPU machine's IP address on the network it shares with the robot. A host
-name can resolve to a loopback address on its own machine, and `0.0.0.0`
-listens on every network the machine is on.
+The runner sends each request on `/inference/request` and reads the reply on
+`/inference/reply`, which the inference node serves under its default name.
+Each request carries the observation's images as uncompressed
+`sensor_msgs/Image` messages, so every request crosses the network at full
+contract resolution. A run that starts while no inference node listens ends
+with `No inference node is listening on /inference/request`.
 
 ## Tune the chunking
 
-The runner asks the server for a chunk of actions at a time and queues them.
-To change how, put the parameters in a params file under a `policy_runner`
+The runner asks the inference node for a chunk of actions at a time and
+queues them. A new chunk drops the actions that already played since its
+observation and replaces the rest of the queue. When to ask, and how long
+the robot may hold when the queue runs dry, are runner parameters under
+`chunk.`. To change them, put them in a params file under a `policy_runner`
 section. It only needs the keys it changes:
 
 ```yaml
 policy_runner:
   ros__parameters:
-    actions_per_chunk: 20
-    aggregate_fn_name: latest_only
+    chunk:
+      refill_seconds: 1.0
+      starvation_grace_s: 2.0
 ```
 
 Pass it with `params_file:=tuning.yaml`. A file with no section that applies
 to `policy_runner` fails the launch.
 
-| Parameter | Launch default | Meaning |
+| Parameter | Default | Meaning |
 |---|---|---|
-| `actions_per_chunk` | `30` | Actions requested per inference. More means fewer calls and a less reactive robot. |
-| `chunk_size_threshold` | `0.95` | The next observation goes out once the queue holds this fraction of a chunk or less. Range 0 to 1. |
-| `aggregate_fn_name` | `weighted_average` | How a new chunk combines with queued actions for the same steps: `weighted_average` (0.3 old, 0.7 new), `average`, `conservative` (0.7 old, 0.3 new), or `latest_only`. |
+| `chunk.refill_seconds` | `0.5` | Seconds of actions left when the next chunk is requested. Raise it when the model is slow to reply. |
+| `chunk.starvation_grace_s` | `1.0` | Seconds the robot may hold, out of actions, before the run ends. |
 
-Use `latest_only` if the action vector has a `binary` or `quaternion` slice.
-The other options blend old and new values, which turns an open or closed
-gripper command into something in between and a unit quaternion into one that
-isn't. The defaults in the table come from the package params file that the
-launch file loads. Running the node without it uses the adapter's own defaults
-(see [LeRobot adapter parameters](../reference/nodes.md#lerobot-adapter-parameters)).
+The timeouts that end a run are under
+[Chunk runner parameters](../reference/nodes.md#chunk-runner-parameters).
+
+## Smooth chunk boundaries with RTC
+
+Two chunks predicted from different observations rarely agree where one
+replaces the other, and the robot can jerk at the switch. LeRobot's real-time
+chunking (RTC) predicts the next chunk to continue the actions still queued.
+To turn it on, set `execution.rtc_mode` for the inference node:
+
+```yaml
+inference:
+  ros__parameters:
+    execution:
+      rtc_mode: guided
+```
+
+`guided` works with any LeRobot policy that supports RTC, such as π0, π0.5
+and SmolVLA, and adds work to every prediction, so each chunk takes longer.
+`trained` needs a checkpoint trained for RTC. ACT and diffusion policies
+support neither and fail configure. The robot side needs no change: every
+request already carries what the robot is still going to play. The
+parameters are under
+[LeRobot model parameters](../reference/nodes.md#lerobot-model-parameters).
 
 ## Run with LeRobot's own tools
 
@@ -172,7 +209,9 @@ lerobot-replay --robot.type=rosetta --robot.config_path=robot.yaml ...
 ```
 
 The plugin creates a ROS 2 node, so ROS 2 has to be installed and sourced. On
-connect it applies the same contract limits as the runner (one numeric
-observation key, one action key, a `select` on every numeric source), then
-waits up to 5 s for every observation stream to deliver. After 5 s it carries
-on with a warning, and the first frames may be zero-filled.
+connect it refuses a contract with more than one numeric observation key,
+more than one action key, or a numeric source without `select`, because
+LeRobot's live path merges every numeric value into one `observation.state`
+and one `action`. It then waits for every observation stream to deliver,
+`--robot.warmup_timeout_s` seconds at most (default 5), and `connect()`
+fails if one never does, so a policy never sees zero-filled frames.
