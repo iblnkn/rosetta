@@ -162,6 +162,48 @@ observation.state:
 Feature names get a prefix from each topic so they stay unique. This key
 becomes `arm.position.j1`, `arm.position.j2` and `gripper.gripper`.
 
+To name the parts yourself, give every source of the key a `group`. The
+group is the prefix instead of the topic, and it is what a framework that
+cuts the vector into parts calls that part. One topic can feed two groups:
+list it twice, once per group, with the `select` of each.
+
+```yaml
+observation.state:
+  - group: arm
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.j1, position.j2]
+  - group: gripper
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.gripper]
+```
+
+Give the action's sources the same groups, and a policy that predicts
+actions relative to the state knows which action is which state. See
+[Naming the parts of a robot](../explanation/naming-parts.md).
+
+Name each part for what it is, because the frameworks read the words:
+
+- Put `gripper` in a gripper's group name. Most LeRobot policies that
+  predict actions relative to the state keep every value whose name contains
+  `gripper` absolute (`relative_exclude_joints` defaults to `["gripper"]`,
+  except in GR00T and G0.5). The group is the prefix of every name in it, so
+  a Robotiq `finger_joint` in a `gripper` group counts.
+- Start a group's name with `left_` or `right_` for a side. G0.5, on an
+  embodiment without a slot table of its own, reads both words from the
+  names: it puts a `gripper` value in that arm's gripper slot, and a group
+  without `left_` on the right arm.
+- Name a camera key for what it sees, such as `observation.images.wrist`.
+  Most policies take the cameras in the order you declare them. A few sort
+  them by key or keep their own list.
+
+LeRobot and starVLA train on `observation.state` and `action` alone.
+`rosetta-lerobot-train` and `rosetta-starvla-modality` refuse a contract with
+another `action.*` key, and `rosetta-lerobot-train` names any other numeric
+observation key, which no LeRobot policy reads. To train on such a stream,
+give its source to `observation.state` or `action` as a group.
+
 ## Set the action's safety
 
 `safety` on an action channel is what the runner publishes when it stops

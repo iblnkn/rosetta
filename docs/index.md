@@ -62,7 +62,7 @@ tutorials/first-policy
 
 How-to guides cover one task each: recording, writing a contract, preparing
 a dataset, training from a ported dataset or straight from recordings,
-training on several backends, deploying, routing commands through a mux,
+training on several simulators and robots, deploying, routing commands through a mux,
 human-in-the-loop episodes, and extending
 Rosetta with a message type, a dataset writer, a policy runner or a robot
 interface.
@@ -111,4 +111,5 @@ file.
 :maxdepth: 1
 
 explanation/design
+explanation/naming-parts
 ```

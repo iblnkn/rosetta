@@ -71,6 +71,7 @@ import numpy as np
 
 from ..arrays import is_device_array, to_host
 from ..codecs import SUPPORTED_NUMERIC_DTYPES, width_mismatch_message
+from ..contract.model import FieldKind
 from ..contract.specs import (
     ActionStreamSpec,
     ObservationStreamSpec,
@@ -82,6 +83,7 @@ from ..contract.specs import (
 
 __all__ = [
     "FrameLayout",
+    "Group",
     "KeyLayout",
     "SpecSlice",
 ]
@@ -157,6 +159,23 @@ class SpecSlice:
 
 
 @dataclass(frozen=True)
+class Group:
+    """One named slice of a key's vector: a source, as a framework that cuts the vector into parts sees it.
+
+    ``name`` is the source's declared ``group``, else its derived namespace,
+    else the key's last segment, numbered when that would repeat.
+    ``[start, end)`` is its slice, ``kind`` its representation and ``names``
+    its dimension names.
+    """
+
+    name: str
+    start: int
+    end: int
+    kind: FieldKind
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class KeyLayout:
     """Layout of one contract key: category, dtype, and ordered spec slices."""
 
@@ -185,6 +204,23 @@ class KeyLayout:
         if len(self.slices) == 1:
             return self.slices[0].spec.shape
         return (self.dim,)
+
+    @property
+    def grouped(self) -> bool:
+        """Whether the key's sources declare groups (all of them do, or none)."""
+        return any(sl.spec.source.group for sl in self.slices)
+
+    def groups(self) -> tuple[Group, ...]:
+        """The key's sources as named slices, in order, with distinct names (see :class:`Group`)."""
+        taken: dict[str, int] = {}
+        groups = []
+        for sl in self.slices:
+            base = sl.spec.namespace or self.key.rsplit(".", 1)[-1]
+            n = taken.get(base, 0) + 1
+            taken[base] = n
+            name = base if n == 1 else f"{base}_{n}"
+            groups.append(Group(name, sl.start, sl.end, sl.spec.source.kind, tuple(sl.spec.namespaced_names)))
+        return tuple(groups)
 
     @property
     def is_action(self) -> bool:

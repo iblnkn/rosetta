@@ -36,6 +36,7 @@ This module imports no robot middleware.
 from __future__ import annotations
 
 import math
+import re
 import warnings
 from collections.abc import Hashable
 from enum import StrEnum
@@ -44,7 +45,7 @@ from typing import Any, Iterable, TypeVar
 
 import yaml
 
-from ..codecs import SPECIAL_DTYPES, SUPPORTED_NUMERIC_DTYPES, is_valid_dtype, load_codec
+from ..codecs import SPECIAL_DTYPES, SUPPORTED_NUMERIC_DTYPES, canonical_select, is_valid_dtype, load_codec
 from ..errors import ContractValidationError
 from ..operators import lookup_operator
 from . import builtin_operators  # noqa: F401 - registers built-in operators
@@ -327,6 +328,29 @@ def _parse_select_paths(raw: Any, ctx: str) -> tuple[str, ...] | None:
     return tuple(raw)
 
 
+def _canonical_select(select: tuple[str, ...] | None, channel: Channel, ctx: str) -> tuple[str, ...] | None:
+    """``select`` in its codec's one spelling, so a value has one name however it was written.
+
+    A channel with a custom decoder or encoder keeps its names as written:
+    the custom codec reads them.
+    """
+    if select is None or channel.decoder or channel.encoder:
+        return select
+    names = []
+    for i, item in enumerate(select):
+        try:
+            name = canonical_select(channel.type, item)
+        except ValueError as e:
+            raise ContractValidationError(f"select[{i}] in {ctx}: {e}") from e
+        if name in names:
+            raise ContractValidationError(
+                f"select[{i}] in {ctx} ('{item}') is '{name}', which select already names; each field may be "
+                "selected once"
+            )
+        names.append(name)
+    return tuple(names)
+
+
 def _parse_shape(raw: Any, select: tuple[str, ...] | None, ctx: str) -> tuple[int, ...] | None:
     """Parse ``shape``: the value shape of a stream that has no ``select`` names."""
     if raw is None:
@@ -410,7 +434,35 @@ def _parse_apply(raw: Any, ctx: str, *, require_serveable: bool = False) -> list
     return operators
 
 
-_SOURCE_KEYS = frozenset({"channel", "align", "select", "shape", "range", "apply", "kind"})
+_SOURCE_KEYS = frozenset({"channel", "align", "select", "shape", "range", "apply", "kind", "group"})
+
+_GROUP = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _validate_group(group: Any, ctx: str) -> str | None:
+    """An optional group name: an identifier, so it works as a prefix and as a framework's key."""
+    if group is None:
+        return None
+    if not isinstance(group, str) or not _GROUP.match(group):
+        raise ContractValidationError(
+            f"'group' in {ctx} must be an identifier (letters, digits and underscores, not starting with a "
+            f"digit), got {group!r}"
+        )
+    return group
+
+
+def _validate_groups(sources: tuple[Source, ...], ctx: str) -> None:
+    """A key's sources are all grouped or none, under distinct names, so no declared name meets a derived one."""
+    groups = [src.group for src in sources]
+    declared = [g for g in groups if g is not None]
+    if declared and len(declared) != len(groups):
+        raise ContractValidationError(
+            f"{ctx} groups {len(declared)} of its {len(groups)} sources: give every source of the key a group, or none"
+        )
+    for group in declared:
+        if declared.count(group) > 1:
+            raise ContractValidationError(f"{ctx} declares group '{group}' twice; groups are unique within a key")
+
 
 _ALIGN_KEYS = frozenset({"strategy", "timeline", "tolerance_ms"})
 
@@ -482,11 +534,12 @@ def _parse_source(data: Any, ctx: str, section: str) -> Source:
     channel = _parse_channel(data["channel"], f"{ctx}.channel", section)
     align = _parse_align(data["align"], f"{ctx}.align")
 
-    select = _parse_select_paths(data.get("select"), ctx)
+    select = _canonical_select(_parse_select_paths(data.get("select"), ctx), channel, ctx)
     shape = _parse_shape(data.get("shape"), select, ctx)
     range_ = _parse_range(data.get("range"), ctx)
     apply = _parse_apply(data.get("apply"), ctx, require_serveable=section in _SERVEABLE)
     kind = _validate_kind(data.get("kind"), select, ctx)
+    group = _validate_group(data.get("group"), ctx)
 
     return Source(
         channel=channel,
@@ -496,6 +549,7 @@ def _parse_source(data: Any, ctx: str, section: str) -> Source:
         range=range_,
         apply=tuple(apply),
         kind=kind,
+        group=group,
     )
 
 
@@ -508,6 +562,7 @@ def _parse_entry(key: str, value: Any, section: str) -> FrameEntry:
         sources = tuple(_parse_source(item, f"{ctx}[{i}]", section) for i, item in enumerate(value))
     else:
         sources = (_parse_source(value, ctx, section),)
+    _validate_groups(sources, ctx)
     return FrameEntry(key=key, sources=sources)
 
 

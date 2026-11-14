@@ -4,10 +4,21 @@ Changelog for package rosetta_ros
 
 Forthcoming
 -----------
+First release. The ROS 2 robot interface, its nodes, launch files, params,
+example contracts, ``rosetta_port`` and the node toolkit, split out of
+``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
+history is in the ``rosetta`` changelog.
+
 * ``policy_runner_node`` sends each action stream's safety command when a
   run ends, however it ends, instead of leaving it to the watchdog. Its
   feedback and ``~/status`` report ``inference_s``.
 * ``live.read_events`` reports why a selector failed in ``errors``, by event.
+* Breaking: the JointState, JointTrajectory, MultiDOFCommand and Joy codecs
+  give each ``select`` entry one spelling, ``<field>.<name>`` with the field
+  singular: ``j1`` and ``positions.j1`` are ``position.j1``, and a bare Joy
+  index ``0`` is ``axes.0``. A JointState state and a JointTrajectory action
+  name a joint's position alike. Feature names of contracts that spelled
+  them otherwise change.
 * Breaking: ``rosetta.robots.ros2.X`` is ``rosetta_ros.X``, with these modules
   renamed or split:
 
@@ -23,10 +34,18 @@ Forthcoming
   - ``ingest``: core's ``rosetta.frames.ingest``, with this interface's
     ``get_message_timestamp_ns``.
   - ``offline.port.write_dataset``: core's ``rosetta.data.porting.write_dataset``.
+  - ``rosetta.examples.stone_codecs``: ``rosetta_ros.examples.stone_codecs``.
 
 * Breaking: a declared public Python API. The names in each public module's
   ``__all__`` are pinned by ``test/test_public_api.py``; every other module
   and name is internal.
+* Registers the ``ros2`` robot interface (``interface.Ros2Interface``), and
+  ``live.RosConnection`` is what its ``connect`` opens for a framework that
+  hosts a run.
+* ``goals.send_goal`` and ``goals.cancel_goal`` send and cancel goals on other
+  action servers from inside a node's own work. A goal the server accepts
+  after ``send_goal`` timed out is canceled when its response arrives, and
+  its feedback no longer reaches the caller's ``feedback_callback``.
 * Breaking: ``RosettaLifecycleNode``'s hooks and helpers drop their
   underscores (``setup``, ``teardown``, ``goal_work``, ``signal_stop``,
   ``on_goal``, ``on_cancel``, ...). Every stop names its cause:
@@ -39,6 +58,35 @@ Forthcoming
   started, so a client that starts work through a service (such as Foxglove)
   can follow it. ``~/result`` is transient-local. Added ``policy_runner``
   services ``~/start_policy`` and ``~/cancel_policy``.
+* ``inference_node`` latches its model's capabilities on ``~/capabilities``
+  (``InferenceCapabilities``) at configure, with the contract the model
+  reports it was trained on. The node reads no contract itself.
+  ``RosInferenceLink.capabilities()`` reads them. Each run compares that
+  contract with the runner's (``check_model``), wherever the inference node
+  runs: a run on other frames (fps, or a stream's key, dtype, shape or
+  ``apply``) ends before anything moves, and values named otherwise are
+  logged. Channels may differ, so a policy still runs on another robot or
+  controller.
+* Fixed: ``inference_node`` dropped the text a model predicted when the
+  model's reply carried another request id.
+* Fixed: ``joint_trajectory_controller`` dropped ``JointTrajectory``
+  commands. The point was due at its stamp, so by the time it arrived the
+  trajectory had ended, and the controller rejects a stamped trajectory that
+  ends in the past (in the SO-ARM101 sim, about 40% of commands). The first
+  point is now due one tick (``1/fps``) after the stamp.
+* A ``JointTrajectory`` action carries the rest of the chunk: one point per
+  action, one tick apart, sent every tick on the schedule the chunk started
+  with, so ``joint_trajectory_controller`` plays the chunk on its own clock
+  instead of one point per tick from the runner, and a controller that starts
+  late or gets the arm back from a teleop has it within a tick. The decoder
+  reads every point, so a recording of such a run ports to the action
+  playing at each tick. ``safety: hold`` holds the action that was playing;
+  ``safety: none`` leaves the last trajectory playing.
+* Fixed: the cancel services cancel. ``~/cancel_recording`` set a flag that
+  ended the goal ``ABORTED``; the cancel services now forward to the action
+  server's own ``_action/cancel_goal``, so both paths end ``CANCELED``.
+* Fixed: a failed bag write reported a successful recording. The goal now
+  ends ``ABORTED`` with ``termination_reason: error`` naming the topic.
 * ``max_duration_s`` on a goal overrides the node's ``default_max_duration_s``
   for that run, and ``policy_runner`` gained ``default_max_duration_s``.
 * ``RosettaLifecycleNode.arm_deadline(seconds)`` ends the work in progress
@@ -55,21 +103,6 @@ Forthcoming
 * Recordings carry their provenance: the ``RecordEpisode`` goal's UUID is
   ``rosetta.goal_id`` in the bag's ``metadata.yaml``, beside the task and
   the contract text.
-* Fixed: ``inference_node`` dropped the text a model predicted when the
-  model's reply carried another request id.
-* Fixed: ``joint_trajectory_controller`` dropped ``JointTrajectory``
-  commands. The point was due at its stamp, so by the time it arrived the
-  trajectory had ended, and the controller rejects a stamped trajectory that
-  ends in the past (in the SO-ARM101 sim, about 40% of commands). The first
-  point is now due one tick (``1/fps``) after the stamp.
-* A ``JointTrajectory`` action carries the rest of the chunk: one point per
-  action, one tick apart, sent every tick on the schedule the chunk started
-  with, so ``joint_trajectory_controller`` plays the chunk on its own clock
-  instead of one point per tick from the runner, and a controller that starts
-  late or gets the arm back from a teleop has it within a tick. The decoder
-  reads every point, so a recording of such a run ports to the action
-  playing at each tick. ``safety: hold`` holds the action that was playing;
-  ``safety: none`` leaves the last trajectory playing.
 * ``policy_runner_node`` takes questions for its model on ``~/query``
   (``PolicyQuery``) and answers on ``~/answer`` (``PolicyAnswer``), both
   reliable and volatile: topics, since the answer arrives on the node's one
@@ -113,13 +146,6 @@ Forthcoming
   ``warmup_keys``, ``task_topics`` and ``warn_empty_keys``; ``rosetta_port``
   builds it from the contract. Frames, markers, the warmup gate and the task
   fallback are unchanged; core now defines them.
-* Breaking: the episode's language goal is ``task`` everywhere, as in
-  LeRobot: the ``task`` goal and service field, ``default_task`` on every
-  node, the ``t`` key's task editor in ``episode_keyboard_node``, and the bag
-  key ``rosetta.task``, beside ``rosetta.contract_yaml`` and
-  ``rosetta.goal_id``. ``rosetta_port`` reads only ``rosetta.task`` (core's
-  ``recording_task``); a bag recorded under ``lerobot.operator_prompt`` ports
-  with an empty task.
 * Breaking: ``policy_runner_node``'s ``is_classifier`` parameter is gone.
   ``runner: classifier`` selects core's classifier runner, and the node
   publishes the section the runner's ``output`` names.
@@ -131,6 +157,13 @@ Forthcoming
   by the link on wall time. ``blend_steps``, ``blend_weight``,
   ``blend_components`` and ``startup_timeout_s`` are gone.
   ``params/policy_runner.yaml`` follows.
+* Breaking: the episode's language goal is ``task`` everywhere, as in
+  LeRobot: the ``task`` goal and service field, ``default_task`` on every
+  node, the ``t`` key's task editor in ``episode_keyboard_node``, and the bag
+  key ``rosetta.task``, beside ``rosetta.contract_yaml`` and
+  ``rosetta.goal_id``. ``rosetta_port`` reads only ``rosetta.task`` (core's
+  ``recording_task``); a bag recorded under ``lerobot.operator_prompt`` ports
+  with an empty task.
 * ``policy_runner_node`` resets the bridge at the start of every run, so a
   run begins from fresh observations (``observation_timeout_s`` bounds the
   wait, as porting skips pre-warmup ticks), an empty hold cache and a disarmed
@@ -226,18 +259,6 @@ Forthcoming
 * ``RosettaLifecycleNode.create_work_action_server`` serves an action whose
   goals run on their own thread, wired to ``on_goal`` and ``on_cancel``. The
   recorder and the policy runner use it, and no longer set callback groups.
-* ``goals.send_goal`` and ``goals.cancel_goal`` send and cancel goals on other
-  action servers from inside a node's own work. A goal the server accepts
-  after ``send_goal`` timed out is canceled when its response arrives.
-* ``inference_node`` latches its model's capabilities on ``~/capabilities``
-  (``InferenceCapabilities``) at configure, with the contract the model
-  reports it was trained on. The node reads no contract itself.
-* Split out of ``rosetta``: the ROS 2 robot interface, its nodes, launch
-  files, params, example contracts, ``rosetta_port`` and the node toolkit.
-  Earlier history is in the ``rosetta`` changelog.
-* Registers the ``ros2`` robot interface (``interface.Ros2Interface``), and
-  ``live.RosConnection`` is what its ``connect`` opens for a framework that
-  hosts a run.
 * ``RosRunnerHost`` hosts a policy runner's settings as node parameters.
 * ``policy_runner_launch.py output_prefix:=`` publishes every contract action
   and reward topic under a prefix, with remaps from

@@ -22,8 +22,9 @@ strings are labels only.
 import numpy as np
 import pytest
 
-from rosetta.contract.schema import Align, Channel, Source
-from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
+from rosetta.contract.model import FieldKind
+from rosetta.contract.schema import Align, Channel, Source, parse_contract
+from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec, iter_policy_specs
 from rosetta.errors import ContractValidationError
 from rosetta.frames.layout import FrameLayout, _feature
 
@@ -447,3 +448,112 @@ def test_a_depth_image_assembles_as_one_float32_channel_and_zero_fills():
     np.testing.assert_array_equal(layout.assemble([depth])["observation.images.depth"], depth)
     zeros = layout.assemble([None])["observation.images.depth"]
     assert zeros.dtype == np.float32 and zeros.shape == (8, 8, 1) and not zeros.any()
+
+
+# ---------- groups: a key's sources as named slices ----------
+
+
+def _layout(text):
+    return FrameLayout(list(iter_policy_specs(parse_contract(text))))
+
+
+HEAD = """
+robot_type: test
+robot_interface: fake
+fps: 30
+"""
+GROUPED = (
+    HEAD
+    + """
+observations:
+  observation.state:
+    - group: arm
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [position.j1, position.j2]
+      apply: [rad2deg]
+    - group: gripper
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [position.g]
+      apply: [rad2deg]
+actions:
+  action:
+    - group: arm
+      channel: {topic: /cmd, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j1.pos, j2.pos]
+      apply: [rad2deg]
+    - group: gripper
+      channel: {topic: /cmd, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [g.pos]
+      apply: [rad2deg]
+"""
+)
+
+
+def test_groups_are_the_keys_sources_named_and_placed(fake_interface):
+    layout = _layout(GROUPED)
+    assert [(g.name, g.start, g.end, g.kind, g.names) for g in layout["observation.state"].groups()] == [
+        ("arm", 0, 2, FieldKind.CONTINUOUS, ("arm.position.j1", "arm.position.j2")),
+        ("gripper", 2, 3, FieldKind.CONTINUOUS, ("gripper.position.g",)),
+    ]
+
+
+def test_an_ungrouped_source_is_named_after_its_topic_else_its_key(fake_interface):
+    two_topics = (
+        HEAD
+        + """
+observations:
+  observation.state:
+    - channel: {topic: /arm/joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j1]
+    - channel: {topic: /gripper/state, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [g]
+actions:
+  action.base:
+    channel: {topic: /cmd_vel, type: fake/Vector}
+    align: {strategy: hold, timeline: arrival}
+    select: [vx]
+"""
+    )
+    layout = _layout(two_topics)
+    assert [g.name for g in layout["observation.state"].groups()] == ["arm", "gripper"]  # derived namespaces
+    assert [g.name for g in layout["action.base"].groups()] == ["base"]  # the key's last segment
+    one_topic_twice = GROUPED.replace("    - group: arm\n      channel", "    - channel").replace(
+        "    - group: gripper\n      channel", "    - channel"
+    )
+    layout = _layout(one_topic_twice)
+    assert [g.name for g in layout["observation.state"].groups()] == ["state", "state_2"]  # numbered, never equal
+
+
+def _grouped(state, action):
+    """observation.state and action layouts from ``(group, select, apply)`` sources, in order."""
+
+    def sources(topic, groups):
+        return "".join(
+            f"""
+    - group: {group}
+      channel: {{topic: {topic}, type: fake/Vector}}
+      align: {{strategy: hold, timeline: arrival}}
+      select: {select}
+      apply: {apply}"""
+            for group, select, apply in groups
+        )
+
+    layout = _layout(
+        HEAD
+        + "observations:\n  observation.state:"
+        + sources("/joint_states", state)
+        + "\nactions:\n  action:"
+        + sources("/cmd", action)
+        + "\n"
+    )
+    return layout["observation.state"], layout["action"]
+
+
+ARM = ("arm", "[j1, j2]", "[rad2deg]")
+GRIPPER = ("gripper", "[g]", "[]")

@@ -142,6 +142,7 @@ class Source:
     range: tuple[float, float] | None = None  # a depth image's (min, max) in metres
     apply: tuple[tuple[str, Any], ...] = ()  # ordered operators: ((name, args), ...)
     kind: FieldKind = FieldKind.CONTINUOUS  # representation for VLA frameworks
+    group: str | None = None  # what this source's slice of the key is called (its namespace, and a framework's group)
 
 
 @dataclass(frozen=True, slots=True)

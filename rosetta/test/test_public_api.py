@@ -87,6 +87,7 @@ PUBLIC_API = {
     "rosetta.arrays": {"is_device_array", "take", "to_host"},
     "rosetta.codecs": {
         "CODEC_ENTRY_POINT_GROUP",
+        "CanonicalFn",
         "DecoderFn",
         "EncoderFn",
         "Timed",
@@ -103,7 +104,7 @@ PUBLIC_API = {
         "host_only_reason",
     },
     "rosetta.frames.ingest": {"StreamIngest", "TimestampExtractor"},
-    "rosetta.frames.layout": {"FrameLayout", "KeyLayout", "SpecSlice"},
+    "rosetta.frames.layout": {"FrameLayout", "Group", "KeyLayout", "SpecSlice"},
     "rosetta.frames.pacing": {"Ticks"},
     "rosetta.contract.naming": {"IMAGE_KEY_PREFIX"},
     "rosetta.frames.protocols": {"Connection", "FrameIO", "RobotClock"},

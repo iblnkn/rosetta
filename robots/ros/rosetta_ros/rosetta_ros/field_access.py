@@ -20,7 +20,7 @@ convention (see rosetta.contract.schema). This module is its ROS
 interpretation: plain attribute walking. Parallel-array messages like
 JointState are the exception and get dedicated codecs. A non-ROS binding
 (protobuf, dict-backed dataset) would resolve the same selector against its
-own message structure, so this lives in the ros2 adapter, not in core.
+own message structure, so this lives in the ros2 robot interface, not in core.
 
 Pure Python by design, numpy only, no rclpy or rosidl imports. The codec
 modules (decoders/encoders) depend on this, so their ROS-less importability
@@ -129,6 +129,27 @@ def parse_field_selector(selector: str, fields: dict[str, str], *, default: str,
             f"Valid fields: {', '.join(sorted(set(fields)))}"
         )
     return attr, name
+
+
+def field_canonical(fields: dict[str, str], *, default: str, msg_type: str):
+    """A codec's ``canonical`` for a parallel-array family: ``<field>.<name>`` in the field's shortest spelling.
+
+    So ``j1``, ``position.j1`` and ``positions.j1`` are all ``position.j1``,
+    and a JointState and a JointTrajectory name a joint's position alike.
+    """
+    spelling = {attr: min((f for f, a in fields.items() if a == attr), key=len) for attr in fields.values()}
+
+    def canonical(selector: str) -> str:
+        attr, name = parse_field_selector(selector, fields, default=default, msg_type=msg_type)
+        return f"{spelling[attr]}.{name}"
+
+    return canonical
+
+
+def joy_canonical(selector: str) -> str:
+    """The Joy codecs' ``canonical``: ``<field>.<index>``, so ``0`` is ``axes.0``."""
+    field, idx = parse_joy_selector(selector)
+    return f"{field}.{idx}"
 
 
 def gather_named_fields(

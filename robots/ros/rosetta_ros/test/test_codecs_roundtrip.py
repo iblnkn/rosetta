@@ -30,6 +30,7 @@ from codec_helpers import load_specs, require_message
 
 from rosetta.codecs import DECODERS, ENCODERS
 from rosetta.contract.robot_interface import discover_codecs
+from rosetta.errors import ContractValidationError
 from rosetta.frames.codecs import decode_value, encode_value
 from rosetta.frames.resample import StreamBuffer, tick_ns
 
@@ -258,10 +259,9 @@ def test_int32_multiarray_encoder_rounds(tmp_path):
     assert list(msg.data) == [1, -1]
 
 
-def test_multidof_unknown_field_selector_raises(tmp_path):
+def test_multidof_unknown_field_selector_fails_load(tmp_path):
     require_message("control_msgs/msg/MultiDOFCommand")
-    # "velocity.j1" must raise, not publish a DOF literally named
+    # "velocity.j1" must fail, not publish a DOF literally named
     # "velocity.j1".
-    spec = _action_spec(tmp_path, "control_msgs/msg/MultiDOFCommand", ["velocity.j1"])
-    with pytest.raises(ValueError, match="Unknown MultiDOFCommand field 'velocity'"):
-        encode_value([0.5], spec)
+    with pytest.raises(ContractValidationError, match="Unknown MultiDOFCommand field 'velocity'"):
+        _action_spec(tmp_path, "control_msgs/msg/MultiDOFCommand", ["velocity.j1"])
