@@ -18,6 +18,7 @@ Forthcoming
   - ``node_host.NodeHost``: ``embedded_node.EmbeddedNode``.
   - ``ingest``: core's ``rosetta.frames.ingest``, with this interface's
     ``get_message_timestamp_ns``.
+  - ``offline.port.write_dataset``: core's ``rosetta.data.porting.write_dataset``.
 
 * Breaking: a declared public Python API. The names in each public module's
   ``__all__`` are pinned by ``test/test_public_api.py``; every other module
@@ -63,6 +64,12 @@ Forthcoming
   decodes to the same metres, and one shorter than it declares raises
   naming its size. ``32FC``, which is not a ``sensor_msgs`` encoding, is no
   longer taken for a depth map.
+* Breaking: ``rosetta_port`` takes writer options as ``--writer-option
+  NAME=VALUE`` (repeatable, the value read as YAML) and passes them to the
+  writer's ``open``; ``--push-to-hub``, ``--hub-public``, ``--hub-tags``,
+  ``--vcodec``, ``--streaming-encoding`` and the writer-specific flags are
+  gone. ``--format`` defaults to the one installed writer and is required
+  when several are. ``write_dataset`` is ``rosetta.data.porting.write_dataset``.
 * Breaking: ``iter_bag_frames(bag_dir, plan)`` takes an
   ``rosetta.frames.recording.EpisodePlan`` in place of ``specs``,
   ``warmup_keys``, ``task_topics`` and ``warn_empty_keys``; ``rosetta_port``

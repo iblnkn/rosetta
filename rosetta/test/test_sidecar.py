@@ -18,7 +18,12 @@ precisely because load_contract's parse already imports those paths."""
 
 import sys
 
-from rosetta.contract.sidecar import scan_inline_codec_paths
+import pytest
+
+from rosetta.contract.sidecar import (
+    contract_digest,
+    scan_inline_codec_paths,
+)
 
 
 def test_scan_finds_nested_inline_codecs_and_ignores_blanks(tmp_path):
@@ -57,3 +62,29 @@ def test_scan_imports_nothing(tmp_path):
 
     assert paths == [("decoder", f"{module_name}:fn")]
     assert module_name not in sys.modules
+
+
+BASE = """\
+x-qos: &qos {depth: 10}
+fps: 30
+actions:
+  action: {channel: {topic: /cmd, qos: *qos}}
+"""
+
+
+@pytest.mark.parametrize(
+    "same",
+    [
+        pytest.param("# a comment\n" + BASE, id="comment"),
+        pytest.param(BASE.replace("fps: 30", "fps:    30"), id="whitespace"),
+        pytest.param(BASE.replace("fps: 30\n", "") + "fps: 30\n", id="key-order"),
+        pytest.param(BASE.replace("x-qos: &qos {depth: 10}", "x-qos: &qos {depth: 10}\nx-note: unused"), id="x-keys"),
+    ],
+)
+def test_the_digest_ignores_what_contract_loading_ignores(same):
+    assert contract_digest(same) == contract_digest(BASE)
+
+
+def test_the_digest_changes_with_any_value():
+    assert contract_digest(BASE.replace("depth: 10", "depth: 5")) != contract_digest(BASE)
+    assert contract_digest(BASE.replace("/cmd", "/command")) != contract_digest(BASE)

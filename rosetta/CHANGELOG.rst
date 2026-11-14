@@ -51,6 +51,9 @@ Forthcoming
   - ``rosetta.frames.layout.build_feature``: removed
   - ``LEROBOT_CONTRACT_SIDECAR_PATH`` and ``find_contract_for_pretrained`` from
     ``rosetta.contract.sidecar``: ``lerobot_dataset_rosetta.sidecar``
+  - ``write_dataset``, from the bag porter: ``rosetta.data.porting``. It
+    drives a ``DatasetWriter`` over episodes of frames from any source, with
+    per-episode failure isolation.
 
   ``PolicyRunner`` gains ``find_contract(pretrained, *, warn)``, which
   ``policy_runner_node`` calls when it has no ``contract_path``; a runner

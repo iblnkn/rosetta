@@ -66,7 +66,7 @@ class LeRobotDatasetWriter:
         self._ds: LeRobotDataset | None = None
         self._push_to_hub = False
         self._hub_private = True  # publishing must be an explicit choice
-        self._tags: list[str] = ["rosetta", "rosbag"]
+        self._tags: list[str] = ["rosetta"]
         self._depth_floor: dict[str, np.float32] = {}  # per depth key, what a pixel with no return is stored as
 
     def open(
@@ -79,7 +79,7 @@ class LeRobotDatasetWriter:
         streaming_encoding: bool = False,
         push_to_hub: bool = False,
         hub_private: bool = True,
-        hub_tags: list[str] | None = None,
+        hub_tags: list[str] | str | None = None,
         contract_path: Path | None = None,
         embed_contract: bool = True,
         **_opts: Any,
@@ -109,7 +109,8 @@ class LeRobotDatasetWriter:
         self._push_to_hub = push_to_hub
         self._hub_private = hub_private
         if hub_tags is not None:
-            self._tags = list(hub_tags)
+            self._tags = [t.strip() for t in hub_tags.split(",")] if isinstance(hub_tags, str) else list(hub_tags)
+            self._tags = [t for t in self._tags if t]
         self._ds = LeRobotDataset.create(
             repo_id=repo_id,
             root=dataset_root,

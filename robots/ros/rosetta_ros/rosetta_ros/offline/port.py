@@ -34,20 +34,17 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import Any
 
 import yaml
 
 from rosetta.contract.schema import load_contract
+from rosetta.contract.sidecar import contract_digest
+from rosetta.data.porting import write_dataset
 from rosetta.data.registry import available_dataset_writers, load_dataset_writer
 from rosetta.frames.recording import EpisodePlan
 from rosetta_ros.offline.bag_frames import find_bag_dirs, iter_bag_frames, read_bag_contract_text
-
-if TYPE_CHECKING:
-    from rosetta.contract.schema import Contract
-    from rosetta.data.protocols import DatasetWriter
 
 
 def warn_if_contract_mismatch(contract_path: Path, bag_contract: str) -> None:
@@ -56,99 +53,19 @@ def warn_if_contract_mismatch(contract_path: Path, bag_contract: str) -> None:
     --contract is always the source of truth for decoding; a mismatch only
     warns, and this check itself must never be why a port fails. A bag with no
     embedded contract, or an unreadable/unparseable --contract, silently skips
-    the comparison. Compares parsed YAML, so whitespace- or comment-only edits
-    do not warn.
+    the comparison. Compares :func:`~rosetta.contract.sidecar.contract_digest`,
+    so whitespace- or comment-only edits do not warn.
     """
     if not bag_contract:
         return
     try:
-        local = yaml.safe_load(Path(contract_path).read_text())
-        recorded = yaml.safe_load(bag_contract)
+        same = contract_digest(Path(contract_path).read_text()) == contract_digest(bag_contract)
     except (OSError, yaml.YAMLError):
         return
-    if recorded != local:
+    if not same:
         logging.warning(
             "Bag was recorded with a different contract than --contract; using --contract for decoding and embedding."
         )
-
-
-def write_dataset(
-    writer: DatasetWriter,
-    episodes: Iterable[tuple[str, Iterable[dict[str, Any]]]],
-    *,
-    contract: Contract,
-    repo_id: str,
-    root: Path | None = None,
-    contract_path: Path | None = None,
-    embed_contract: bool = True,
-    writer_opts: dict[str, Any] | None = None,
-) -> list[str]:
-    """Drive a DatasetWriter over ``(episode_name, frames)`` pairs.
-
-    Split from the bag and entry-point wiring in :func:`port` so this loop
-    tests against a plain fake writer. Opens once, pumps each episode with
-    per-episode failure isolation (a failed episode is discarded so its
-    buffered frames never leak into the next one), then finalizes. If every
-    episode fails, raises ``RuntimeError`` and never finalizes.
-
-    Returns:
-        The names of the episodes that failed, in order. Empty when all ported.
-
-    """
-    writer.open(
-        contract=contract,
-        repo_id=repo_id,
-        root=root,
-        contract_path=contract_path,
-        embed_contract=embed_contract,
-        **(writer_opts or {}),
-    )
-
-    start_time = time.time()
-    episodes = list(episodes)  # (name, frames) pairs are cheap; frame iterables stay lazy
-    num_episodes = len(episodes)
-    successful = 0
-    failed: list[tuple[str, str]] = []
-
-    for episode_index, (name, frames) in enumerate(episodes):
-        logging.info("%d / %d episodes processed", episode_index, num_episodes)
-        try:
-            frame_count = 0
-            for frame in frames:
-                writer.add_frame(frame)
-                frame_count += 1
-            writer.save_episode()
-            successful += 1
-            logging.info("  -> %d frames from %s", frame_count, name)
-        except Exception as e:
-            failed.append((name, str(e)))
-            logging.error("  -> FAILED %s: %s", name, e)
-            # Drop any frames already buffered for this episode so they
-            # don't leak into the next successful one, and close the
-            # abandoned frame iterator so its open bag reader is released
-            # now instead of at end-of-run (episodes stays referenced).
-            writer.discard_episode()
-            close = getattr(frames, "close", None)  # Iterable contract: close is optional
-            if close is not None:
-                close()
-            continue
-
-    elapsed = time.time() - start_time
-    logging.info(
-        "Completed: %d/%d episodes (%d failed) in %.1fs",
-        successful,
-        num_episodes,
-        len(failed),
-        elapsed,
-    )
-    for name, error in failed:
-        logging.warning("  - %s: %s", name, error)
-
-    if successful == 0:
-        raise RuntimeError(f"All {num_episodes} bags failed to convert")
-
-    writer.finalize()
-    return [name for name, _ in failed]
 
 
 def port(
@@ -156,7 +73,7 @@ def port(
     repo_id: str,
     contract_path: Path,
     *,
-    dataset_format: str = "lerobot",
+    dataset_format: str | None = None,
     root: Path | None = None,
     num_shards: int | None = None,
     shard_index: int | None = None,
@@ -166,8 +83,10 @@ def port(
     """Port rosbag2 recordings to a dataset.
 
     The wiring shell: loads the contract, discovers bags, resolves the
-    ``--format`` writer from the entry-point registry, and delegates the
-    actual writing to :func:`write_dataset`.
+    ``--format`` writer from the entry-point registry (``None``: the one
+    installed writer), and delegates the actual writing to
+    :func:`rosetta.data.porting.write_dataset`. ``writer_opts`` go to the writer's
+    ``open`` as keyword arguments; what they mean is the writer's business.
 
     Returns:
         The names of the bags that failed to port. The dataset holds the rest.
@@ -187,7 +106,7 @@ def port(
 
     episodes = ((bag_dir.name, iter_bag_frames(bag_dir, plan)) for bag_dir in bag_dirs)
     return write_dataset(
-        load_dataset_writer(dataset_format),
+        load_dataset_writer(_writer_name(dataset_format)),
         episodes,
         contract=contract,
         repo_id=repo_id,
@@ -196,6 +115,26 @@ def port(
         embed_contract=embed_contract,
         writer_opts=writer_opts,
     )
+
+
+def _writer_name(dataset_format: str | None) -> str:
+    """``dataset_format``, or the one installed writer when it is None."""
+    if dataset_format is not None:
+        return dataset_format
+    writers = available_dataset_writers()
+    if len(writers) == 1:
+        return writers[0]
+    if not writers:
+        raise ValueError("No dataset writer is installed (none registered under rosetta.dataset_writers)")
+    raise ValueError(f"Several dataset writers are installed, name one: {', '.join(writers)}")
+
+
+def _writer_option(text: str) -> tuple[str, Any]:
+    """``NAME=VALUE`` as the writer's keyword argument, the value read as YAML (true, 3, a string)."""
+    name, sep, value = text.partition("=")
+    if not sep or not name.strip():
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {text!r}")
+    return name.strip(), yaml.safe_load(value)
 
 
 def main():
@@ -207,9 +146,11 @@ def main():
     parser.add_argument(
         "--format",
         dest="dataset_format",
-        default="lerobot",
+        default=None,
         choices=writers or None,
-        help="Dataset writer to write with (default: lerobot). Installed: " + (", ".join(writers) or "(none)"),
+        help="Dataset writer to write with, by its rosetta.dataset_writers name. Installed: "
+        + (", ".join(writers) or "(none)")
+        + ". Optional when one is installed.",
     )
     parser.add_argument("--raw-dir", type=Path, required=True, help="Directory of bag subdirs")
     parser.add_argument("--repo-id", type=str, default=None, help="Dataset repo ID (default: raw-dir name)")
@@ -225,32 +166,16 @@ def main():
         help="Don't copy the contract into the dataset as its rosetta_contract.yaml sidecar",
     )
 
-    # Common and format-specific writer options. Writers ignore options they
-    # don't use.
-    parser.add_argument("--push-to-hub", action="store_true", help="[lerobot] Upload to HF Hub")
     parser.add_argument(
-        "--hub-public",
-        dest="hub_private",
-        action="store_false",
-        default=True,
-        help="[lerobot] Push publicly instead of privately (default: private)",
+        "--writer-option",
+        dest="writer_options",
+        action="append",
+        type=_writer_option,
+        default=[],
+        metavar="NAME=VALUE",
+        help="An option for the writer's open(), such as push_to_hub=true; repeatable. The value reads as "
+        "YAML, so true, 3 and a plain string all work. The writer's documentation lists its options.",
     )
-    parser.add_argument(
-        "--hub-tags",
-        type=str,
-        default=None,
-        help='[lerobot] Comma-separated HF Hub tags (default: "rosetta,rosbag")',
-    )
-    parser.add_argument("--vcodec", type=str, default="libsvtav1", help="[lerobot] Video codec")
-    parser.add_argument(
-        "--streaming-encoding",
-        action="store_true",
-        help="[lerobot] Encode frames directly instead of via intermediate PNGs (faster, identical output)",
-    )
-    parser.add_argument("--past-steps", type=int, default=None, help="[writer-specific] past lowdim steps")
-    parser.add_argument("--future-steps", type=int, default=None, help="[writer-specific] future lowdim steps")
-    parser.add_argument("--image-indices", type=str, default=None, help='[writer-specific] comma list, e.g. "-1,0"')
-    parser.add_argument("--samples-per-shard", type=int, default=None, help="[writer-specific] samples per tar shard")
 
     args = parser.parse_args()
     if not args.contract.is_file():
@@ -262,23 +187,11 @@ def main():
     ):
         parser.error("--num-shards and --shard-index go together, with --shard-index from 0 to num_shards - 1")
     repo_id = args.repo_id or args.raw_dir.name
-
-    writer_opts: dict[str, Any] = {
-        "push_to_hub": args.push_to_hub,
-        "hub_private": args.hub_private,
-        "vcodec": args.vcodec,
-        "streaming_encoding": args.streaming_encoding,
-    }
-    if args.hub_tags is not None:
-        writer_opts["hub_tags"] = [t.strip() for t in args.hub_tags.split(",") if t.strip()]
-    if args.past_steps is not None:
-        writer_opts["past_lowdim_steps"] = args.past_steps
-    if args.future_steps is not None:
-        writer_opts["future_lowdim_steps"] = args.future_steps
-    if args.image_indices is not None:
-        writer_opts["image_indices"] = [int(x) for x in args.image_indices.split(",")]
-    if args.samples_per_shard is not None:
-        writer_opts["samples_per_shard"] = args.samples_per_shard
+    try:
+        dataset_format = _writer_name(args.dataset_format)
+    except ValueError as e:
+        parser.error(str(e))
+    writer_opts: dict[str, Any] = dict(args.writer_options)
 
     # No try/except here: a failure (or Ctrl-C) must exit non-zero with its
     # traceback. A partial port exits non-zero too, so a script porting shards
@@ -287,7 +200,7 @@ def main():
         raw_dir=args.raw_dir,
         repo_id=repo_id,
         contract_path=args.contract,
-        dataset_format=args.dataset_format,
+        dataset_format=dataset_format,
         root=args.root,
         num_shards=args.num_shards,
         shard_index=args.shard_index,

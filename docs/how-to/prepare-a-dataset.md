@@ -133,8 +133,8 @@ it.
 
 ## Push to the Hugging Face Hub
 
-Log in with `hf auth login`, then add `--push-to-hub` with a repo ID under
-your Hub user or organization:
+Log in with `hf auth login`, then add `--writer-option push_to_hub=true`
+with a repo ID under your Hub user or organization:
 
 ```bash
 ros2 run rosetta_ros rosetta_port \
@@ -142,11 +142,12 @@ ros2 run rosetta_ros rosetta_port \
     --contract robot.yaml \
     --repo-id <hf_user>/<name> \
     --root datasets/lerobot \
-    --push-to-hub
+    --writer-option push_to_hub=true
 ```
 
 The upload runs after every episode is written. It's private unless you add
-`--hub-public`. `--hub-tags` replaces the default tags `rosetta,rosbag`.
+`--writer-option hub_private=false`. `--writer-option hub_tags=a,b` replaces
+the default tag `rosetta`.
 
 ## If an episode fails
 

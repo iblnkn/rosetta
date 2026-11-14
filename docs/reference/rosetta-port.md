@@ -19,24 +19,11 @@ same entry point.
 | `--contract` | required | Contract YAML. It decodes every bag and is the copy embedded in the dataset. |
 | `--repo-id` | the `--raw-dir` directory name | Dataset repo ID, such as `my_org/my_dataset`. |
 | `--root` | the writer's default | Parent directory. The LeRobot writer puts the dataset at `<root>/<repo-id>`, or at `$HF_LEROBOT_HOME/<repo-id>` without `--root`. |
-| `--format` | `lerobot` | Dataset writer, by its name in the `rosetta.dataset_writers` entry-point group. `--help` lists the installed ones. |
+| `--format` | the one installed writer | Dataset writer, by its name in the `rosetta.dataset_writers` entry-point group. `--help` lists the installed ones. Required when more than one is installed. |
 | `--num-shards` | none | Total shards for a parallel run. |
 | `--shard-index` | none | This run's shard, from 0 to `--num-shards` minus 1. Required with `--num-shards`, ignored without it. |
 | `--no-embed-contract` | embed | Skip copying `--contract` into the dataset. |
-
-LeRobot writer options:
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--push-to-hub` | off | Upload to the Hugging Face Hub after the last episode. |
-| `--hub-public` | private | Make the uploaded dataset public. |
-| `--hub-tags` | `rosetta,rosbag` | Comma-separated Hub tags. |
-| `--vcodec` | `libsvtav1` | Video codec for image keys. |
-| `--streaming-encoding` | off | Encode video frames as they arrive instead of through intermediate PNG files. |
-
-Writer-specific options, passed to the writer only when given:
-`--past-steps`, `--future-steps`, `--image-indices` (a comma list such as
-`-1,0`) and `--samples-per-shard`. The LeRobot writer ignores all four.
+| `--writer-option NAME=VALUE` | none | An option for the writer's `open`, repeatable. The value reads as YAML: `push_to_hub=true`, `samples_per_shard=3`, `vcodec=libx264`. Each writer documents its options; the LeRobot writer's are in its [README](https://github.com/iblnkn/rosetta/tree/main/data/lerobot/lerobot_dataset_rosetta). |
 
 ## Behavior
 
@@ -46,7 +33,8 @@ Writer-specific options, passed to the writer only when given:
 - No bag directory under `--raw-dir` is an error:
   `RuntimeError: No bag directories found in <raw-dir>`.
 - A `--contract` that is not a file, a `--raw-dir` that is not a directory, a
-  `--format` that is not installed, and a `--shard-index` missing or outside
+  `--format` that is not installed or missing with several installed, a
+  `--writer-option` without `=`, and a `--shard-index` missing or outside
   `0` to `--num-shards - 1` are usage errors: argparse's message and exit 2.
 - The bag's `storage_identifier` picks the rosbag2 storage plugin, `mcap`
   when the metadata names none.

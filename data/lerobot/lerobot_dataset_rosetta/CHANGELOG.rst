@@ -12,12 +12,17 @@ Forthcoming
   LeRobot's depth video has no code for it. ``LeRobotView`` marks a depth key
   with ``info.is_depth_map``, as LeRobot reads a depth map, so
   ``use_imagenet_stats`` no longer replaces its stats with RGB ones.
+* The writer's options (``vcodec``, ``streaming_encoding``, ``push_to_hub``,
+  ``hub_private``, ``hub_tags``) arrive through ``rosetta_port``'s
+  ``--writer-option``; ``hub_tags`` also takes a comma-separated string. The
+  default Hub tag is ``rosetta`` alone: the writer doesn't know where the
+  frames came from.
 * ``find_contract_for_pretrained`` never fetches the dataset's ``root`` from
   the Hub. A relative root such as ``lerobot/gz_reach`` was sent to the Hub as
   a repo id and warned about the connection. When no link finds the contract,
   one warning lists each attempt, and a link that does find it leaves no
   warning from earlier misses.
-* ``LeRobotView`` serves any ``rosetta.data.FrameReader`` as a LeRobot
+* ``LeRobotView`` serves any ``rosetta.data.readers.FrameReader`` as a LeRobot
   training dataset: each policy's windows, ``<key>_is_pad``, task and index
   columns, and metadata with the reader's stats. It is read by index, as a
   ported ``LeRobotDataset`` is, so LeRobot's own sampler picks the order.

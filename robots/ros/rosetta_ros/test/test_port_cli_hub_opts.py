@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""rosetta-port's CLI flags reach the dataset writer's open().
+"""rosetta-port's --writer-option values reach the dataset writer's open().
 
 main() is driven end to end over a real one-message bag; only the writer is a
-stub, so a flag dropped anywhere between argv, port(), write_dataset() and
-writer.open() fails here. A hub push is private unless --hub-public is given.
+stub, so an option dropped anywhere between argv, port(), write_dataset() and
+writer.open() fails here. Values read as YAML, so a flag, a number and a plain
+string all arrive typed.
 """
 
 import sys
@@ -41,18 +42,24 @@ observations:
 @pytest.mark.parametrize(
     ("flags", "expected"),
     [
-        ([], {"hub_private": True, "hub_tags": None, "embed_contract": True}),
-        (["--hub-public"], {"hub_private": False}),
-        (["--hub-tags", "a, b ,c"], {"hub_tags": ["a", "b", "c"]}),
+        ([], {"hub_private": None, "embed_contract": True}),
+        (["--writer-option", "hub_private=false"], {"hub_private": False}),
+        (
+            ["--writer-option", "hub_tags=a,b", "--writer-option", "vcodec=libx264"],
+            {"hub_tags": "a,b", "vcodec": "libx264"},
+        ),
+        (["--writer-option", "samples_per_shard=3"], {"samples_per_shard": 3}),
         (["--no-embed-contract"], {"embed_contract": False}),
     ],
-    ids=["defaults", "hub-public", "hub-tags", "no-embed-contract"],
+    ids=["defaults", "flag", "two-options", "number", "no-embed-contract"],
 )
 def test_cli_flags_reach_writer_open(tmp_path, monkeypatch, flags, expected):
     contract_path = tmp_path / "contract.yaml"
     contract_path.write_text(CONTRACT)
     write_bag(tmp_path / "raw" / "ep0", [("/joint_states", 1_000_000_000, joint_state(["j1"], [0.5]))])
     writer = StubWriter()
+    # The stub is the one installed writer (a package's tests see no others).
+    monkeypatch.setattr(port_mod, "available_dataset_writers", lambda: ["lerobot"])
     monkeypatch.setattr(port_mod, "load_dataset_writer", lambda _format: writer)
     monkeypatch.setattr(
         sys, "argv", ["rosetta-port", "--raw-dir", str(tmp_path / "raw"), "--contract", str(contract_path), *flags]
