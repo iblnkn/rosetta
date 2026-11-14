@@ -21,6 +21,7 @@ checkpoint is refused by name.
 """
 
 import dataclasses
+import json
 import logging
 import shutil
 
@@ -210,6 +211,79 @@ def test_execution_n_action_steps_shortens_the_chunk_the_model_answers_with(chec
         model.teardown()
     assert reply.execution_steps == 2
     assert reply.actions.shape == (2, 2)  # LeRobot's PolicyRunner replies with the executed slice only
+
+
+RELATIVE_CONTRACT = """
+robot_type: test
+robot_interface: ros2
+fps: 30
+observations:
+  observation.state:
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1, position.j2]
+    apply: [rad2deg]
+actions:
+  action:
+    channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1, position.j2]
+"""
+
+
+REORDERED_CONTRACT = """
+robot_type: test
+robot_interface: ros2
+fps: 30
+observations:
+  observation.state:
+    - group: arm
+      channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j1]
+    - group: gripper
+      channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j2]
+actions:
+  action:
+    - group: gripper
+      channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j2]
+    - group: arm
+      channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j1]
+"""
+
+
+@pytest.mark.parametrize(
+    ("contract_text", "match"),
+    [
+        # A state in degrees under actions in radians would move the arm wrongly.
+        pytest.param(
+            RELATIVE_CONTRACT,
+            r"don't correspond: action\[0\] \(position.j1\) is as its message has it",
+            id="units",
+        ),
+        # LeRobot adds state[i] to action[i], so the arm would move by the gripper's state.
+        pytest.param(REORDERED_CONTRACT, r"group arm is at action\[1:2\] but observation.state\[0:1\]", id="order"),
+    ],
+)
+def test_a_relative_action_checkpoint_whose_contract_doesnt_correspond_fails_setup(
+    checkpoint, tmp_path, contract_text, match
+):
+    # The policy adds its offsets to the state.
+    relative = tmp_path / "relative"
+    shutil.copytree(checkpoint, relative)
+    config = json.loads((relative / "config.json").read_text())
+    (relative / "config.json").write_text(json.dumps({**config, "use_relative_actions": True}))
+    (relative / "rosetta_contract.yaml").write_text(contract_text)
+    model = LeRobotPolicyModel()
+    with pytest.raises(ValueError, match=match):
+        model.setup(Host(pretrained_name_or_path=str(relative), **{"model.device": "cpu"}))
+    model.teardown()
 
 
 def test_rtc_on_a_checkpoint_that_cannot_do_it_fails_setup_with_lerobots_reason(checkpoint):

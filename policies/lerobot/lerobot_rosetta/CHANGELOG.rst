@@ -4,6 +4,12 @@ Changelog for package lerobot_rosetta
 
 Forthcoming
 -----------
+* A relative-action checkpoint whose stored contract groups its state and
+  action in another order fails configure: LeRobot adds ``state[i]`` to
+  ``action[i]``, so each action group must sit where its state group does.
+* A relative-action checkpoint whose stored contract's state and action
+  values differ in units fails configure. Without a stored contract it loads
+  with a warning that nothing could be checked.
 * ``LeRobotPolicyModel.capabilities()`` reports LeRobot's own for the loaded
   checkpoint: one observation frame, the chunk size, the kinds of question
   it answers with ``model.language`` on, and the contract stored with the checkpoint, read where a Hub id

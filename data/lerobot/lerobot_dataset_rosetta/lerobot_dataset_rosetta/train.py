@@ -47,6 +47,7 @@ faster, but streaming has no eval split.
 from __future__ import annotations
 
 import inspect
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -94,6 +95,139 @@ def _reader_options(cls: type, options: dict[str, str], cfg: Any) -> dict[str, A
     if "num_workers" in accepted and "num_workers" not in options:
         options = {**options, "num_workers": cfg.num_workers}
     return options
+
+
+READ_OBSERVATIONS = ("observation.state", "observation.environment_state")
+"""The numeric observation keys LeRobot's policies read; images aside, every other one is ignored."""
+
+
+def _check_keys(contract: Path) -> None:
+    """Refuse the action keys LeRobot drops, and name the observation keys its policies ignore.
+
+    LeRobot hands a policy ``action`` alone (``batch_to_transition`` keeps
+    nothing else), so a policy trained on a contract with ``action.base``
+    never learns to drive the base, and the chunk runner refuses the contract
+    at deployment anyway.
+    """
+    from rosetta.contract.schema import load_contract
+    from rosetta.contract.specs import iter_policy_specs
+    from rosetta.frames.layout import FrameLayout
+
+    layout = FrameLayout(list(iter_policy_specs(load_contract(contract))))
+    dropped = [key for key in layout.keys if key.startswith("action.")]
+    if dropped:
+        raise SystemExit(
+            f"{contract} has {', '.join(dropped)}, which LeRobot drops: a policy trains on one action vector, "
+            "action. Give its sources to action as groups to train on them."
+        )
+    for key in layout.keys:
+        if key.startswith("observation.") and layout[key].category == "numeric" and key not in READ_OBSERVATIONS:
+            logging.warning(
+                f"No LeRobot policy reads {key}. Give its sources to observation.state as groups to train on them."
+            )
+
+
+def _check_base(contract: Path, policy_cfg: Any, rename_map: dict[str, str] | None = None) -> None:
+    """Hold the contract against the checkpoint ``policy_cfg`` fine-tunes, if any.
+
+    A fine-tuned policy keeps the base's inputs (LeRobot fills
+    ``input_features`` from the dataset only when they are empty), and LeRobot
+    compares them with nothing. An input the base takes and the contract
+    doesn't give is refused: the policy would see a blank image or a missing
+    vector. A key the base doesn't take, and a vector or action of another
+    width, are logged. So are values named otherwise than in the contract
+    stored with the base; a base without one gets a line saying it can't be
+    checked (LeRobot stores no feature names in a checkpoint).
+    """
+    pretrained = getattr(policy_cfg, "pretrained_path", None)
+    if not pretrained:
+        return
+    from lerobot.configs.types import FeatureType
+
+    from rosetta.contract.schema import load_contract, parse_contract
+    from rosetta.contract.sidecar import checkpoint_contract, frame_name_changes
+    from rosetta.contract.specs import iter_policy_specs
+    from rosetta.errors import ContractValidationError
+    from rosetta.frames.layout import FrameLayout
+
+    running = load_contract(contract)
+    renamed = rename_map or {}
+    given = {renamed.get(k, k): f for k, f in FrameLayout(list(iter_policy_specs(running))).features().items()}
+    taken = dict(policy_cfg.input_features or {})
+    missing = sorted(set(taken) - set(given))
+    if missing:
+        raise SystemExit(
+            f"{pretrained} takes {', '.join(missing)}, which {contract} doesn't give: the policy would see it blank "
+            "or not at all. Give it in the contract, or map a key to it with --rename_map."
+        )
+    read = [k for k, f in given.items() if f["dtype"] in ("video", "depth") or k in READ_OBSERVATIONS]
+    for key in sorted(read):
+        if key not in taken:
+            logging.warning(f"{pretrained} doesn't take {key}, so the policy won't use it")
+    widths = [(key, taken[key].shape) for key in taken if taken[key].type is not FeatureType.VISUAL]
+    if "action" in given:
+        widths.append(("action", getattr(getattr(policy_cfg, "action_feature", None), "shape", None)))
+    for key, shape in widths:
+        if shape is not None and tuple(shape) != tuple(given[key]["shape"]):
+            logging.warning(
+                f"{pretrained} has {key} of shape {tuple(shape)} and {contract} gives {given[key]['shape']}"
+            )
+
+    trained = checkpoint_contract(pretrained)
+    if trained is not None:
+        try:
+            base = parse_contract(trained.read_text(encoding="utf-8"), source=str(trained), import_codecs=False)
+            changes = frame_name_changes(base, running)
+        except ContractValidationError as e:
+            changes = [f"{trained} can't be read here, so the values {pretrained} was trained on can't be checked: {e}"]
+    else:
+        changes = [
+            f"{pretrained} carries no {CONTRACT_SIDECAR_FILENAME}, so whether it was trained on the same quantities "
+            "can't be checked"
+        ]
+    for change in changes:
+        logging.warning(change)
+
+
+def _check_relative_actions(contract: Path, policy_cfg: Any) -> None:
+    """Refuse a relative-action policy whose contract's state and action don't correspond.
+
+    Such a policy trains on ``action[i] - state[i]``, so each action value must
+    be its state value's quantity in its units. Positions LeRobot keeps
+    absolute (``relative_exclude_joints``) aren't paired. Name mismatches are
+    logged: core can't tell whether two names are one joint.
+    """
+    if not getattr(policy_cfg, "use_relative_actions", False):
+        return
+    from lerobot.processor.relative_action_processor import RelativeActionsProcessorStep
+
+    from rosetta.contract.schema import load_contract
+    from rosetta.contract.specs import iter_policy_specs
+    from rosetta.frames.layout import FrameLayout, key_correspondence
+
+    layout = FrameLayout(list(iter_policy_specs(load_contract(contract))))
+    action = layout["action"]
+    # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+    # compute_relative_action_stats uses too): False keeps a position absolute.
+    mask = RelativeActionsProcessorStep(
+        enabled=True,
+        exclude_joints=list(getattr(policy_cfg, "relative_exclude_joints", None) or []),
+        action_names=list(action.names),
+    )._build_mask(action.dim)
+    # LeRobot subtracts state[i] from action[i], so paired groups must sit at one offset.
+    problems, warnings = key_correspondence(
+        layout["observation.state"],
+        action,
+        exclude_dims=[i for i, relative in enumerate(mask) if not relative],
+        by_position=True,
+    )
+    for warning in warnings:
+        logging.warning(f"Relative actions: {warning}")
+    if problems:
+        raise SystemExit(
+            f"This policy predicts actions relative to the state, but {contract}'s state and action don't "
+            "correspond:\n  " + "\n  ".join(problems)
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -145,6 +279,9 @@ def main(argv: list[str] | None = None) -> None:
                 "--rosetta.shuffle=block streams every episode; drop --dataset.episodes, or drop "
                 "--rosetta.shuffle=block to read by index."
             )
+        _check_keys(contract)  # before any data is read
+        _check_base(contract, cfg.trainable_config, cfg.rename_map)
+        _check_relative_actions(contract, cfg.trainable_config)
         reader_cls = frame_reader_class(reader_name)
         reader = load_frame_reader(reader_name, contract=contract, **_reader_options(reader_cls, options, cfg))
         transforms = ImageTransforms(cfg.dataset.image_transforms) if cfg.dataset.image_transforms.enable else None

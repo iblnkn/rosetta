@@ -29,6 +29,9 @@ same values, whatever the formatting. :func:`frame_digest` says whether a
 policy sees the same frames from them: the same fps, keys, dtypes, shapes
 and ``apply`` pipelines, whatever the channels feeding them. A checkpoint
 runs on any contract with its frame digest, on another robot or controller.
+:func:`frame_name_changes` says where the values themselves are named
+otherwise, which is how a model trained on positions shows on a contract
+that gives efforts.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ __all__ = [
     "checkpoint_contract",
     "contract_digest",
     "frame_digest",
+    "frame_name_changes",
 ]
 
 CONTRACT_SIDECAR_FILENAME = "rosetta_contract.yaml"
@@ -93,6 +97,39 @@ def frame_digest(contract: Contract) -> str:
         [spec.key, spec.dtype, list(spec.shape), list(spec.source.apply)] for spec in iter_policy_specs(contract)
     ]
     return _digest({"fps": contract.fps, "streams": streams})
+
+
+def frame_name_changes(trained: Contract, running: Contract, *, limit: int = 3) -> list[str]:
+    """Where ``running`` names a policy's values otherwise than ``trained``, one line per key.
+
+    Values are named by their ``select`` entries in their codec's one
+    spelling, so ``position.j1`` facing ``effort.j1`` shows here although the
+    frame digest, which leaves names out, is the same. A key only one
+    contract has is left to :func:`frame_digest`. Each line lists up to
+    ``limit`` differing pairs. Joint names legitimately differ between
+    robots, so callers warn rather than refuse.
+    """
+    changes = []
+    named = {key: names for key, names in _select_names(running).items()}
+    for key, before in _select_names(trained).items():
+        after = named.get(key)
+        if after is None or after == before:
+            continue
+        pairs = [(b, a) for b, a in zip(before, after, strict=False) if b != a]
+        shown = ", ".join(f"{b} -> {a}" for b, a in pairs[:limit])
+        more = f" and {len(pairs) - limit} more" if len(pairs) > limit else ""
+        if len(before) != len(after):
+            shown = f"{len(before)} names -> {len(after)}" + (f": {shown}" if shown else "")
+        changes.append(f"{key} was trained on other values than this contract gives: {shown}{more}")
+    return changes
+
+
+def _select_names(contract: Contract) -> dict[str, tuple[str, ...]]:
+    """Each policy key's ``select`` entries, its sources' in order."""
+    names: dict[str, tuple[str, ...]] = {}
+    for spec in iter_policy_specs(contract):
+        names[spec.key] = names.get(spec.key, ()) + tuple(spec.names)
+    return names
 
 
 def _digest(data) -> str:

@@ -92,14 +92,14 @@ def _register_ported_reader(monkeypatch):
     monkeypatch.setattr(registry, "_ilm", types.SimpleNamespace(entry_points=entry_points))
 
 
-def _train(tmp_path, monkeypatch, *extra):
+def _train(tmp_path, monkeypatch, *extra, contract_text=CONTRACT):
     """Run rosetta-lerobot-train for two ACT steps on two recordings; returns the output directory."""
     _register_ported_reader(monkeypatch)
     raw = tmp_path / "raw"
     for episode in range(2):
         _write_bag(raw / f"ep{episode}", 8)
     contract = tmp_path / "robot.yaml"
-    contract.write_text(CONTRACT)
+    contract.write_text(contract_text)
     out = tmp_path / "outputs"
 
     main(
@@ -162,6 +162,160 @@ def test_streaming_an_indexed_reader_is_refused(tmp_path, monkeypatch):
     """lerobot-train would read an indexed view in episode order: no sampler, and shuffle off when streaming."""
     with pytest.raises(SystemExit, match="only for --rosetta.shuffle=block"):
         _train(tmp_path, monkeypatch, "--dataset.streaming=true")
+
+
+GROUPS_REORDERED = CONTRACT.replace(
+    """  observation.state:
+    channel: {topic: /js, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1, position.j2]""",
+    """  observation.state:
+    - group: arm
+      channel: {topic: /js, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j1]
+    - group: gripper
+      channel: {topic: /js, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j2]""",
+).replace(
+    """  action:
+    channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1, position.j2]""",
+    """  action:
+    - group: gripper
+      channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j2]
+    - group: arm
+      channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+      align: {strategy: hold, timeline: receive}
+      select: [position.j1]""",
+)
+
+
+@pytest.mark.parametrize(
+    ("contract_text", "match"),
+    [
+        # A state in degrees and an action in radians would train on nonsense.
+        pytest.param(
+            CONTRACT.replace(
+                "select: [position.j1, position.j2]\n",
+                "select: [position.j1, position.j2]\n    apply: [rad2deg]\n",
+                1,
+            ),
+            r"action\[0\] \(position.j1\) is as its message has it but observation.state",
+            id="units",
+        ),
+        # LeRobot subtracts state[i] from action[i], so the arm would be offset by the gripper.
+        pytest.param(GROUPS_REORDERED, r"group arm is at action\[1:2\] but observation.state\[0:1\]", id="order"),
+    ],
+)
+def test_a_relative_action_policy_on_a_contract_whose_state_and_action_dont_correspond_is_refused(
+    tmp_path, monkeypatch, contract_text, match
+):
+    # pi0 trains on action - state. Refused at the dataset, before any weights load or data is read.
+    _register_ported_reader(monkeypatch)
+    raw = tmp_path / "raw"
+    for episode in range(2):
+        _write_bag(raw / f"ep{episode}", 8)
+    contract = tmp_path / "robot.yaml"
+    contract.write_text(contract_text)
+    with pytest.raises(SystemExit, match=match):
+        main(
+            [
+                "--rosetta.reader=ported",
+                f"--rosetta.contract={contract}",
+                f"--rosetta.raw_dir={raw}",
+                "--policy.type=pi0",
+                "--policy.use_relative_actions=true",
+                "--policy.device=cpu",
+                "--policy.push_to_hub=false",
+                "--steps=1",
+                "--trackio.enable=false",
+                f"--output_dir={tmp_path / 'outputs'}",
+            ]
+        )
+
+
+def test_a_contract_with_an_action_key_lerobot_drops_is_refused(tmp_path, monkeypatch):
+    # LeRobot trains on action alone: a policy would never learn to drive the base.
+    with_base = (
+        CONTRACT
+        + """  action.base:
+    channel: {topic: /cmd_base, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1]
+"""
+    )
+    with pytest.raises(SystemExit, match="has action.base, which LeRobot drops"):
+        _train(tmp_path, monkeypatch, contract_text=with_base)
+
+
+def test_an_observation_no_policy_reads_is_named(tmp_path, monkeypatch, capfd):
+    extra = CONTRACT.replace(
+        "actions:",
+        """  observation.extra:
+    channel: {topic: /js, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.j1]
+actions:""",
+    )
+    _train(tmp_path, monkeypatch, contract_text=extra)
+    assert "No LeRobot policy reads observation.extra" in capfd.readouterr().err
+
+
+def _fine_tune(tmp_path, base, contract_text):
+    """Fine-tune ``base`` for one step on the recordings _train made, under ``contract_text``."""
+    contract = tmp_path / "fine_tune.yaml"
+    contract.write_text(contract_text)
+    main(
+        [
+            "--rosetta.reader=ported",
+            f"--rosetta.contract={contract}",
+            f"--rosetta.raw_dir={tmp_path / 'raw'}",
+            f"--policy.path={base}",
+            "--policy.device=cpu",
+            "--policy.push_to_hub=false",
+            "--steps=1",
+            "--batch_size=2",
+            "--num_workers=0",
+            "--trackio.enable=false",
+            f"--output_dir={tmp_path / 'fine_tuned'}",
+        ]
+    )
+
+
+@pytest.fixture
+def base(tmp_path, monkeypatch):
+    """A checkpoint trained on CONTRACT, to fine-tune."""
+    return _train(tmp_path, monkeypatch) / "checkpoints" / "last" / "pretrained_model"
+
+
+def test_fine_tuning_on_a_contract_without_an_input_the_base_takes_is_refused(tmp_path, base):
+    # LeRobot keeps the base's inputs and would feed the policy a blank camera.
+    no_camera = CONTRACT.replace(
+        CONTRACT[CONTRACT.index("  observation.images.cam:") : CONTRACT.index("  observation.state:")], ""
+    )
+    with pytest.raises(SystemExit, match="takes observation.images.cam, which .* doesn't give"):
+        _fine_tune(tmp_path, base, no_camera)
+
+
+def test_fine_tuning_on_values_named_otherwise_warns(tmp_path, base, capfd):
+    # The frames match, the values don't: the state's joints are swapped.
+    swapped = CONTRACT.replace("select: [position.j1, position.j2]", "select: [position.j2, position.j1]", 1)
+    _fine_tune(tmp_path, base, swapped)
+    assert (
+        "observation.state was trained on other values than this contract gives: "
+        "position.j1 -> position.j2, position.j2 -> position.j1" in capfd.readouterr().err
+    )
+
+
+def test_fine_tuning_a_base_without_a_contract_says_its_values_cant_be_checked(tmp_path, base, capfd):
+    (base / "rosetta_contract.yaml").unlink()
+    _fine_tune(tmp_path, base, CONTRACT)
+    assert "whether it was trained on the same quantities can't be checked" in capfd.readouterr().err
 
 
 def test_lerobot_train_is_restored_after_a_run(tmp_path, monkeypatch):

@@ -4,11 +4,25 @@ Changelog for package lerobot_dataset_rosetta
 
 Forthcoming
 -----------
-* A relative-action policy (``use_relative_actions``) trains on
-  relative-action stats from LeRobot's ``compute_relative_action_stats``,
-  as ``lerobot-edit-dataset`` gives a port. The view rebuilds each episode's
-  frames from the samples' windows, so a reader that trims windows still
-  counts the last frames of each episode.
+* ``rosetta-lerobot-train`` refuses a contract with an action key other than
+  ``action``, which LeRobot drops before a policy sees it, and names any
+  numeric observation key other than ``observation.state`` and
+  ``observation.environment_state``, which no LeRobot policy reads.
+* ``rosetta-lerobot-train`` holds the contract against the checkpoint a run
+  fine-tunes (``--policy.path``) before reading any data: an input the
+  checkpoint takes and the contract doesn't give is refused, and a key it
+  doesn't take, a width that differs and values named otherwise than in the
+  checkpoint's stored contract are logged.
+* ``rosetta-lerobot-train`` refuses a relative-action policy on a contract
+  that groups its state and action in another order: LeRobot subtracts
+  ``state[i]`` from ``action[i]``, so each action group must sit where its
+  state group does.
+* A relative-action policy (``use_relative_actions``) trains without porting:
+  the view computes its relative action stats with LeRobot's
+  ``compute_relative_action_stats``, and ``rosetta-lerobot-train`` first
+  refuses a contract whose state and action values differ in units. The view
+  rebuilds each episode's frames from the samples' windows, so a reader that
+  trims windows still counts the last frames of each episode.
 * ``rosetta-lerobot-train`` copies the contract beside the EMA weights too
   (``pretrained_model_ema/``), so either set deploys with
   ``policy_runner_node``, and copies it on the main process only.

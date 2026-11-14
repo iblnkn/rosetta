@@ -122,6 +122,16 @@ actions:
     apply: [rad2deg]
 ```
 
+Keep `apply` as it was. The run checks that it, the fps and each stream's
+dtype and shape still match the checkpoint's contract, and leaves the channel
+and its type free. Select names that differ from the checkpoint's are logged
+at the start of each run, one line per key, such as `observation.state was
+trained on other values than this contract gives: position.j1 -> effort.j1`.
+The run still goes ahead, since another robot's joints are named otherwise,
+but a position where the policy learned an effort shows there. A chunk policy gets the most from a trajectory channel, which plays each chunk
+on the controller's clock (see
+[Drive a joint_trajectory_controller](#drive-a-joint_trajectory_controller)).
+
 A depth observation (`dtype: depth`) records, ports and trains, but LeRobot
 0.7 serves RGB inputs only: `inference_node` refuses a checkpoint with a
 one-channel input at configure, naming it.

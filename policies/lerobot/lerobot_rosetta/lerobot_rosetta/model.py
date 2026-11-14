@@ -55,6 +55,7 @@ from lerobot.configs.types import FeatureType
 from lerobot.inference import ExecutionMode, FeatureSpec, ObservationSnapshot, PolicyRunner, QueryKind
 from lerobot.policies import RTCConfig
 from lerobot.processor import PolicyProcessorPipeline
+from lerobot.processor.relative_action_processor import RelativeActionsProcessorStep
 from lerobot.remote_inference.configs import ExecutionConfig, LanguageConfig, ModelConfig, ServerConfig
 from lerobot.remote_inference.deployment import load_deployment
 from lerobot.rewards.factory import get_reward_model_class
@@ -62,7 +63,10 @@ from lerobot.transport.zenoh import ZenohConfig
 
 from lerobot_rosetta.device import resolve_policy_device
 from rosetta.arrays import to_host
-from rosetta.contract.sidecar import checkpoint_contract
+from rosetta.contract.schema import parse_contract
+from rosetta.contract.sidecar import CONTRACT_SIDECAR_FILENAME, checkpoint_contract
+from rosetta.contract.specs import iter_policy_specs
+from rosetta.frames.layout import FrameLayout, key_correspondence
 from rosetta.policies.inference import InferenceReply, InferenceRequest, ModelCapabilities
 
 __all__ = ["LeRobotPolicyModel", "checkpoint_features", "load_policy"]
@@ -360,6 +364,49 @@ def _checkpoint_type(path: Path) -> str:
     return json.loads((path / "config.json").read_text()).get("type", "")
 
 
+def _check_relative_actions(path: Path, logger: Any) -> None:
+    """Refuse a relative-action checkpoint whose stored contract's state and action don't correspond.
+
+    The policy adds its predicted offsets to the state, so each action value
+    must be its state value's quantity in its units. Positions it keeps
+    absolute (``relative_exclude_joints``) aren't paired. Without a contract
+    in the checkpoint there is nothing to check, which is said once.
+    """
+    config = json.loads((path / "config.json").read_text())
+    if not config.get("use_relative_actions"):
+        return
+    trained = checkpoint_contract(path)
+    if trained is None:
+        logger.warning(
+            f"{path} predicts actions relative to the state and carries no {CONTRACT_SIDECAR_FILENAME}, so "
+            "whether the runner's state and action correspond can't be checked"
+        )
+        return
+    # Compared, never run: a downloaded checkpoint's codec modules aren't imported.
+    stored = parse_contract(trained.read_text(encoding="utf-8"), source=str(trained), import_codecs=False)
+    layout = FrameLayout(list(iter_policy_specs(stored)))
+    action = layout["action"]
+    # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+    # compute_relative_action_stats uses too): False keeps a position absolute.
+    mask = RelativeActionsProcessorStep(
+        enabled=True, exclude_joints=list(config.get("relative_exclude_joints") or []), action_names=list(action.names)
+    )._build_mask(action.dim)
+    # LeRobot subtracts state[i] from action[i], so paired groups must sit at one offset.
+    problems, warnings = key_correspondence(
+        layout["observation.state"],
+        action,
+        exclude_dims=[i for i, relative in enumerate(mask) if not relative],
+        by_position=True,
+    )
+    for warning in warnings:
+        logger.warning(f"Relative actions: {warning}")
+    if problems:
+        raise ValueError(
+            f"{path} predicts actions relative to the state, but its contract's state and action don't "
+            "correspond: " + "; ".join(problems)
+        )
+
+
 class LeRobotPolicyModel:
     """Loads a LeRobot checkpoint at setup and answers requests with its action chunks, or its reward."""
 
@@ -426,6 +473,7 @@ class LeRobotPolicyModel:
         if _checkpoint_type(path) == REWARD_CLASSIFIER:
             self._predictor = _RewardClassifier(path, device=device)
         else:
+            _check_relative_actions(path, host.logger)
             self._predictor = _ChunkPolicy(
                 path,
                 device=device,

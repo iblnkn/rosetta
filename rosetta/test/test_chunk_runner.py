@@ -298,6 +298,17 @@ def test_a_model_trained_on_the_same_frames_runs(rig):
     assert not any("trained on other values" in line for line in host.logged)
 
 
+def test_a_model_trained_on_other_values_runs_with_a_warning(rig):
+    # Trained on positions, running on efforts: the frames match, the values don't.
+    runner, link, host, frames = rig
+    link.caps = ModelCapabilities(contract=CONTRACT.replace("select: [j1, j2]", "select: [effort.j1, effort.j2]", 1))
+    assert _run_until(runner, frames, lambda: frames.published).success
+    assert (
+        "observation.state was trained on other values than this contract gives: "
+        "effort.j1 -> j1, effort.j2 -> j2" in host.logged
+    )
+
+
 def test_the_trained_contract_is_compared_without_importing_its_codecs(rig):
     # The contract arrives from the model's side. Loading it as a contract to
     # run would import every inline codec module it names.

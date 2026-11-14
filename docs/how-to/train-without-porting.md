@@ -100,6 +100,25 @@ Streaming has no eval split and no episode filter, so
 `--dataset.episodes`, and `--resume` doesn't continue the data order where
 the run stopped.
 
+## Fine-tune a checkpoint
+
+Pass `--policy.path=<checkpoint>` in place of `--policy.type`. LeRobot keeps
+the checkpoint's inputs and doesn't compare them with your data, so
+`rosetta-lerobot-train` holds the contract against the checkpoint before it
+reads any data:
+
+- An input the checkpoint takes and the contract doesn't give is refused,
+  since the policy would see it blank or not at all. Give it in the contract,
+  or map a key to it with `--rename_map`.
+- An observation the checkpoint doesn't take, and a vector or action of
+  another width, are logged.
+- When the checkpoint carries the contract it was trained with
+  (`rosetta_contract.yaml`, which `rosetta-lerobot-train` stores in each
+  checkpoint), values named otherwise are logged, one line per key, such as
+  `observation.state was trained on other values than this contract gives:
+  position.j1 -> effort.j1`. A checkpoint without one is said to be
+  uncheckable.
+
 ## How samples differ from a ported dataset
 
 Samples hold what a ported dataset gives LeRobot: the same frames, the
@@ -121,11 +140,13 @@ frame numbering. Any LeRobot policy trains on them. A few things differ:
   ported dataset's are LeRobot's frame-weighted average of each episode's
   quantiles. A policy that normalizes with quantiles, such as π0.5,
   normalizes differently than it would on the port.
-- A relative-action policy (`--policy.use_relative_actions=true`) gets its
-  action stats from LeRobot's `compute_relative_action_stats` over every
-  frame, the last ticks the trimmed windows skip included, as
-  `lerobot-edit-dataset` computes them for a port. Nothing needs to be
-  computed beforehand.
+- A policy with `--policy.use_relative_actions=true` gets its action stats
+  relative to the state when training starts, from LeRobot's own
+  `compute_relative_action_stats` over every frame, the last ticks the
+  trimmed windows skip included. A ported dataset gets
+  them from `lerobot-edit-dataset` instead. Training first checks that the
+  contract's state and action correspond (see
+  [`apply`](../reference/contract.md#apply)).
 
 The `rerun_rosetta`
 [README](https://github.com/iblnkn/rosetta/tree/main/data/rerun/rerun_rosetta)
