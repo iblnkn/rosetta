@@ -37,7 +37,7 @@ per contract:
 
 ```python
 from rerun.catalog import CatalogClient
-from rerun_rosetta import write_stats_layer
+from rerun_rosetta.stats import write_stats_layer
 
 dataset = CatalogClient("rerun+http://127.0.0.1:51234").create_dataset("my_task", exist_ok=True)
 dataset.register_prefix("file:///abs/path/datasets/bags").wait()

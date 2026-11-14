@@ -53,6 +53,8 @@ from rosetta.frames.recording import EpisodePlan
 from .dataset import ContractFrames, NoSamplesError
 from .layout import load_layout, observation_starts
 
+__all__ = ["load_stats", "stats_layer_name", "write_stats_layer"]
+
 if TYPE_CHECKING:
     from rerun.catalog import DatasetEntry
 

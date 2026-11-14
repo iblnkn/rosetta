@@ -31,10 +31,10 @@ each episode, and with an observation history the first ``-min(offset)``, are
 not sampled, and ``<key>_is_pad`` is always False (``info().pads`` is
 False). A ported LeRobot dataset samples them, padded.
 
-Each episode's task is the one the recorder stored in the bag's
-custom_data, which the ``.rrd`` keeps in its ``rosbag2`` property. A
-contract with a ``tasks`` section is refused: per-frame task topics aren't
-read from the catalog yet. Stats come from the contract's stats layer (see
+Each episode's task is what the robot interface's recording layout reads
+from the recording (for ``ros2``, the task the recorder stored in the bag's
+metadata). A contract with a ``tasks`` section is refused: per-frame task
+topics aren't read from the catalog yet. Stats come from the contract's stats layer (see
 :func:`~.stats.write_stats_layer`).
 """
 
@@ -46,7 +46,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pyarrow as pa
-import yaml
 from rerun.catalog import CatalogClient
 
 from rosetta.contract.schema import load_contract
@@ -55,7 +54,7 @@ from rosetta.frames.layout import FrameLayout
 from rosetta.frames.recording import EpisodePlan, first_tick_at_or_after
 
 from .dataset import ContractFrames
-from .layout import observation_starts
+from .layout import load_layout, observation_starts
 from .query import POSITION_FIELD, sampling_step_ns
 from .stats import load_stats
 
@@ -63,9 +62,6 @@ if TYPE_CHECKING:
     from rerun.experimental.dataloader import ShuffleStrategy
 
 __all__ = ["RerunReader"]
-
-TASK_KEY = "rosetta.task"
-_METADATA_COLUMN = "property:rosbag2:TextDocument:text"
 
 
 class RerunReader:
@@ -151,7 +147,10 @@ class RerunReader:
         positions = self._frames.positions()
         sampled = {segment for segment, _ in positions}
         self._episodes = _read_episodes(
-            entry, self._frames.index_name, self._contract.fps, {s: v for s, v in starts.items() if s in sampled}
+            entry,
+            load_layout(self._contract.robot_interface),
+            self._contract.fps,
+            {s: v for s, v in starts.items() if s in sampled},
         )
         self._rows = sorted(
             range(len(positions)), key=lambda r: (self._episodes[positions[r][0]].index, positions[r][1])
@@ -253,7 +252,7 @@ def _contiguous(windows: Mapping[str, Sequence[int]]) -> dict[str, tuple[int, in
     return out
 
 
-def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None]) -> dict[str, _Episode]:
+def _read_episodes(entry, layout, fps: int, observed: dict[str, int | None]) -> dict[str, _Episode]:
     """Each segment's episode number, first frame's index value and task, by segment id.
 
     ``observed`` holds the segments to number, with the index value at which
@@ -264,24 +263,15 @@ def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None])
     """
     table = entry.segment_table().to_arrow_table()
     ids = table.column("rerun_segment_id").to_pylist()
-    starts = table.column(f"{index}:start").cast(pa.int64()).to_pylist()
-    texts = table.column(_METADATA_COLUMN).to_pylist() if _METADATA_COLUMN in table.column_names else [None] * len(ids)
+    starts = table.column(f"{layout.index}:start").cast(pa.int64()).to_pylist()
+    column = layout.task_column
+    cells = table.column(column).to_pylist() if column and column in table.column_names else [None] * len(ids)
     step = sampling_step_ns(fps)
     episodes: dict[str, _Episode] = {}
-    for segment, start, text in sorted(zip(ids, starts, texts, strict=True)):
+    for segment, start, cell in sorted(zip(ids, starts, cells, strict=True)):
         if segment not in observed or start is None:
             continue  # no data on the index timeline: no samples either
         warm = observed[segment]
         first = start if warm is None else first_tick_at_or_after(start, warm, step)
-        episodes[segment] = _Episode(len(episodes), first, _task(text))
+        episodes[segment] = _Episode(len(episodes), first, layout.task(cell) if cell is not None else "")
     return episodes
-
-
-def _task(text: Any) -> str:
-    """The recorded task in an rrd's ``rosbag2`` metadata property, or ""."""
-    if isinstance(text, list):
-        text = text[0] if text else None
-    if not text:
-        return ""
-    custom = (yaml.safe_load(text) or {}).get("custom_data") or {}
-    return str(custom.get(TASK_KEY, "")) if isinstance(custom, dict) else ""

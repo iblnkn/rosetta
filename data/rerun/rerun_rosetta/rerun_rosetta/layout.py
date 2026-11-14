@@ -14,14 +14,14 @@
 
 """Recording layouts: how a robot interface's recordings look in Rerun.
 
-This package knows Rerun's dataloader and nothing about any robot middleware.
-What it needs from the middleware, where a channel's messages sit in a
-recording and how one becomes the input that interface's decoders take, comes
-from a layout the interface package registers under ``rerun_rosetta.layouts``,
-named after the contract's ``robot_interface``::
+Where a channel's messages sit in a recording, and how one becomes the input
+the interface's decoders take, comes from a layout registered under
+``rerun_rosetta.layouts``, named after the contract's ``robot_interface``.
+This package registers the ``ros2`` one (:mod:`.ros2_layout`). A layout for
+another interface registers the same way::
 
     entry_points={
-        "rerun_rosetta.layouts": ["ros2 = rosetta_ros.offline.rrd_layout:Rosbag2RrdLayout"],
+        "rerun_rosetta.layouts": ["myinterface = my_package.layout:MyLayout"],
     }
 """
 
@@ -55,6 +55,13 @@ class RecordingLayout(Protocol):
 
     index: str
     """The Rerun timeline holding those receive times."""
+
+    task_column: str | None
+    """The segment-table column holding each recording's task metadata, or None when recordings carry none."""
+
+    def task(self, cell: Any) -> str:
+        """The recording's task, from its ``task_column`` cell. Empty when it has none."""
+        ...
 
     def column(self, channel: Channel, columns: Collection[str]) -> str | None:
         """The column holding ``channel``'s messages, of the recording's ``columns``.

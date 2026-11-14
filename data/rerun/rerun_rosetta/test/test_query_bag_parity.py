@@ -188,7 +188,7 @@ def _assert_frame_equal(have, want, where):
 
 
 def test_frames_match_porter(bag_dir, dataset_name, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     frames = list(contract_dataset(catalog_url, dataset_name, contract, shuffle_strategy=NoShuffle()))
     expected = _porter_frames(bag_dir, contract)
@@ -203,7 +203,7 @@ def test_action_chunks_match_porter(bag_dir, dataset_name, contract, catalog_url
     The dataloader trims each episode so a chunk never runs past its end: the
     last ``chunk - 1`` ticks start no sample.
     """
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     chunk = 3
     windows = {"action": (0, chunk - 1)}
@@ -220,7 +220,7 @@ def test_action_chunks_match_porter(bag_dir, dataset_name, contract, catalog_url
 
 
 def test_shuffle_is_a_permutation(dataset_name, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     frames = contract_dataset(catalog_url, dataset_name, contract, seed=3)
     ordered = list(contract_dataset(catalog_url, dataset_name, contract, shuffle_strategy=NoShuffle()))
@@ -231,7 +231,7 @@ def test_shuffle_is_a_permutation(dataset_name, contract, catalog_url):
 
 
 def test_features_match_layout(contract, dataset_name, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
     from rosetta.contract.specs import iter_policy_specs
     from rosetta.frames.layout import FrameLayout
 
@@ -240,7 +240,7 @@ def test_features_match_layout(contract, dataset_name, catalog_url):
 
 
 def test_raw_only_recording_raises_with_the_fix(contract, catalog_url, tmp_path_factory):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     bag = tmp_path_factory.mktemp("bags_raw") / "episode_0"
     _write_rrd_bag(bag, "raw")
@@ -257,7 +257,7 @@ def test_spawned_workers_yield_the_same_samples(dataset_name, contract, catalog_
     """``num_workers > 0`` needs the dataset to pickle into spawned workers."""
     import torch.utils.data
 
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     key = lambda f: (f["observation.state"].tobytes(), f["action"].tobytes(), f["observation.images.cam"].tobytes())  # noqa: E731
     expected = sorted(map(key, contract_dataset(catalog_url, dataset_name, contract, shuffle_strategy=NoShuffle())))
@@ -270,7 +270,7 @@ def test_spawned_workers_yield_the_same_samples(dataset_name, contract, catalog_
 
 
 def test_saved_manifest_replays_the_same_samples(dataset_name, contract, catalog_url, tmp_path):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     path = tmp_path / "manifest.parquet"
     built = list(contract_dataset(catalog_url, dataset_name, contract, shuffle_strategy=NoShuffle(), manifest=path))
@@ -282,7 +282,7 @@ def test_saved_manifest_replays_the_same_samples(dataset_name, contract, catalog
 
 
 def test_saved_manifest_for_other_windows_raises(dataset_name, contract, catalog_url, tmp_path):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     path = tmp_path / "manifest.parquet"
     contract_dataset(catalog_url, dataset_name, contract, manifest=path)
@@ -294,7 +294,7 @@ def test_saved_manifest_for_other_windows_raises(dataset_name, contract, catalog
 
 def test_stats_layer_matches_porter_frames(bag_dir, dataset_name, contract, contract_path, catalog_url, tmp_path):
     """Stats loaded from the layer equal numpy's over every porter frame, and a second write is a no-op."""
-    from rerun_rosetta import load_stats, write_stats_layer
+    from rerun_rosetta.stats import load_stats, write_stats_layer
     from rosetta.data.stats import QUANTILES, quantile_name
 
     entry = CatalogClient(catalog_url).get_dataset(dataset_name)
@@ -358,7 +358,7 @@ def _adjacent_fraction(ticks: list[tuple[int, int]]) -> float:
 
 
 def test_natural_order_is_adjacent(ticking_dataset, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     ticks = [_tick(f) for f in contract_dataset(catalog_url, ticking_dataset, contract, shuffle_strategy=NoShuffle())]
     assert len(set(ticks)) == len(ticks) > 2 * (TICKS - 10)
@@ -366,7 +366,7 @@ def test_natural_order_is_adjacent(ticking_dataset, contract, catalog_url):
 
 
 def test_default_order_is_decorrelated(ticking_dataset, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     ordered = [_tick(f) for f in contract_dataset(catalog_url, ticking_dataset, contract, shuffle_strategy=NoShuffle())]
     ticks = [_tick(f) for f in contract_dataset(catalog_url, ticking_dataset, contract)]
@@ -375,14 +375,14 @@ def test_default_order_is_decorrelated(ticking_dataset, contract, catalog_url):
 
 
 def test_block_shuffle_without_buffer_raises(dataset_name, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     with pytest.raises(ValueError, match="buffer_size"):
         contract_dataset(catalog_url, dataset_name, contract, shuffle_strategy=BlockShuffle())
 
 
 def test_block_shuffle_buffer_decorrelates(ticking_dataset, contract, catalog_url):
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     ordered = [_tick(f) for f in contract_dataset(catalog_url, ticking_dataset, contract, shuffle_strategy=NoShuffle())]
     strategy = BlockShuffle(buffer_size=1024)
@@ -399,7 +399,7 @@ def _epoch_ticks(frames, loader, epoch: int) -> list[tuple[int, int]]:
 def test_persistent_workers_reshuffle_each_epoch(ticking_dataset, contract, catalog_url):
     import torch.utils.data
 
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     def loader(frames, persistent):
         return torch.utils.data.DataLoader(
@@ -425,15 +425,15 @@ def test_persistent_workers_reshuffle_each_epoch(ticking_dataset, contract, cata
 
 
 @pytest.fixture(scope="module")
-def dataset_with_tasks(tmp_path_factory, catalog_url):
-    """Two episodes recorded with tasks, as the recorder hands them to rosbag2 at open."""
-    root = tmp_path_factory.mktemp("bags_with_tasks")
+def tasked_dataset(tmp_path_factory, catalog_url):
+    """Two episodes recorded with a task each, which the porter and the reader both read."""
+    root = tmp_path_factory.mktemp("bags_tasked")
     for episode in range(2):
         _write_rrd_bag(root / f"episode_{episode}", "reflected", custom_data={"rosetta.task": f"stack {episode}"})
-    return root, _register(catalog_url, "with_tasks", root)
+    return root, _register(catalog_url, "tasked", root)
 
 
-def test_rerun_reader_matches_porter_frames_inside_episodes(dataset_with_tasks, contract, contract_path, catalog_url):
+def test_rerun_reader_matches_porter_frames_inside_episodes(tasked_dataset, contract, contract_path, catalog_url):
     """Each sample is the porter's frame at its frame_index, with the porter's next actions as its chunk.
 
     Rerun trims each episode so a chunk never runs past its end, so an
@@ -441,7 +441,7 @@ def test_rerun_reader_matches_porter_frames_inside_episodes(dataset_with_tasks, 
     """
     from rerun_rosetta.reader import RerunReader
 
-    root, name = dataset_with_tasks
+    root, name = tasked_dataset
     chunk = 3
     reader = RerunReader(catalog_url=catalog_url, dataset=name, contract=contract_path)
     reader.prepare({"action": range(chunk)})
@@ -473,11 +473,11 @@ def _read_all(reader):
     return reader.read(range(reader.info().num_frames))
 
 
-def test_rerun_reader_streams_the_samples_it_reads(dataset_with_tasks, contract_path, catalog_url):
+def test_rerun_reader_streams_the_samples_it_reads(tasked_dataset, contract_path, catalog_url):
     """read() (Rerun's map-style dataset) and stream() (its iterable one) serve the same samples, numbered alike."""
     from rerun_rosetta.reader import RerunReader
 
-    _, name = dataset_with_tasks
+    _, name = tasked_dataset
     reader = RerunReader(catalog_url=catalog_url, dataset=name, contract=contract_path, shuffle="none")
     reader.prepare({"action": range(3)})
     read = _read_all(reader)
@@ -551,8 +551,8 @@ def test_segments_missing_an_observation_stream_are_skipped(
 
     Rerun's own manifest scan fails on such a segment, so they check first.
     """
-    from rerun_rosetta import write_stats_layer
     from rerun_rosetta.reader import RerunReader
+    from rerun_rosetta.stats import write_stats_layer
 
     _, name = partial_dataset
     dataset = CatalogClient(catalog_url).get_dataset(name)

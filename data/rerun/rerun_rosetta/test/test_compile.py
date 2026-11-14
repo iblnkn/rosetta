@@ -27,8 +27,8 @@ import pytest
 
 pytest.importorskip("rerun")
 
-from rerun_rosetta import RecordingLayout, compile_contract, load_layout
-from rerun_rosetta.query import POSITION_FIELD
+from rerun_rosetta.layout import RecordingLayout, load_layout
+from rerun_rosetta.query import POSITION_FIELD, compile_contract
 from rosetta.contract.schema import load_contract
 
 BASE = textwrap.dedent(
@@ -58,9 +58,14 @@ HOLD = "{strategy: hold, timeline: receive}"
 class FakeLayout:
     """Columns named ``rec<topic>``; ``unreadable<topic>`` marks a form it can't read."""
 
+    task_column = None
+
     def __init__(self, receive_timeline="receive", index="arrival_ns"):
         self.receive_timeline = receive_timeline
         self.index = index
+
+    def task(self, cell):
+        return ""
 
     def column(self, channel, columns):
         if f"unreadable{channel.topic}" in columns:
@@ -164,6 +169,10 @@ class _NoIndexLayout:
     """A layout that forgot its ``index`` timeline."""
 
     receive_timeline = "receive"
+    task_column = None
+
+    def task(self, cell):
+        return ""
 
     def column(self, channel, columns):
         return None
