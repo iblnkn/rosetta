@@ -78,9 +78,6 @@ decoders normalize their colour encodings to it (alpha dropped, mono
 replicated). ``depth`` is a depth map, ``(height, width, 1)`` float32 in
 metres, from a sensor's 16-bit millimetre or 32-bit metre encoding."""
 
-DECODED_IMAGE_CHANNELS = 3
-"""Channels of a ``video`` image."""
-
 
 def image_channels(dtype: str) -> int:
     """Channels of an image key of ``dtype``."""
@@ -127,6 +124,16 @@ class StreamSpec:
         if self.names:
             return (len(self.names),)
         return self.source.shape or (1,)
+
+    @property
+    def is_depth(self) -> bool:
+        """Whether this is a depth image (an image key with ``dtype: depth``)."""
+        return self.is_image and self.dtype == "depth"
+
+    @property
+    def depth_range(self) -> tuple[float, float] | None:
+        """A depth image's declared ``range`` in metres, ``(min, max)``. None for any other stream."""
+        return self.source.range if self.is_depth else None
 
     @property
     def dim(self) -> int:

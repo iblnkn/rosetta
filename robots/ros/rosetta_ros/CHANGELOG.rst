@@ -59,6 +59,11 @@ Forthcoming
   its header, with no return as NaN. A depth encoding on an RGB key, a
   colour encoding on a depth key, ``mono16``, and the ``rvl`` codec are
   errors that name the fix. ``DepthEncodingNotSupported`` is gone.
+* A ``16UC1`` depth pixel of zero is no return (REP 118) and decodes to NaN,
+  raw or as a PNG, as a ``32FC1`` image says it. A big-endian depth image
+  decodes to the same metres, and one shorter than it declares raises
+  naming its size. ``32FC``, which is not a ``sensor_msgs`` encoding, is no
+  longer taken for a depth map.
 * The launch files' autostart activates a node only after it configures, so
   ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when

@@ -203,6 +203,26 @@ def test_a_depth_key_is_a_one_channel_video_feature_encoded_within_its_range(tmp
     writer.discard_episode()
 
 
+def test_a_depth_pixel_with_no_return_is_written_as_the_range_minimum(tmp_path: Path):
+    # LeRobot's depth quantizer has no code for NaN, and casting NaN to its
+    # 12-bit codes is undefined.
+    path = tmp_path / "depth.yaml"
+    path.write_text(DEPTH_CONTRACT_YAML)
+    writer = _open_writer(path)
+    written = []
+    writer._ds.add_frame = written.append
+    frame = _frame(0)
+    frame["observation.images.depth"] = np.full((16, 16, 1), 1.5, dtype=np.float32)
+    frame["observation.images.depth"][0, 0, 0] = np.nan
+
+    writer.add_frame(frame)
+
+    (depth,) = (f["observation.images.depth"] for f in written)
+    assert depth[0, 0, 0] == np.float32(0.2)
+    assert depth[1, 1, 0] == np.float32(1.5)
+    assert np.isnan(frame["observation.images.depth"][0, 0, 0])  # the caller's frame is left as it was
+
+
 def test_depth_keys_with_different_ranges_are_refused(tmp_path: Path):
     text = DEPTH_CONTRACT_YAML.replace(
         "  observation.state:",

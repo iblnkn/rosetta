@@ -66,8 +66,8 @@ DEPTH_LEVELS = 65536
 
 def image_levels(key: "KeyLayout") -> np.ndarray:
     """The value each histogram bin of image ``key`` stands for: 0..255, or bin centres across a depth range."""
-    if key.dtype == "depth":
-        lo, hi = key.slices[0].spec.source.range
+    if key.depth_range is not None:
+        lo, hi = key.depth_range
         return lo + (np.arange(DEPTH_LEVELS) + 0.5) * (hi - lo) / DEPTH_LEVELS
     return np.arange(LEVELS, dtype=np.float64)
 
@@ -80,8 +80,8 @@ def image_histogram(image: Any, key: "KeyLayout") -> np.ndarray:
     """
     image = np.asarray(image)
     channels = image.shape[-1]
-    if key.dtype == "depth":
-        lo, hi = key.slices[0].spec.source.range
+    if key.depth_range is not None:
+        lo, hi = key.depth_range
 
         def depth_bins(values: np.ndarray) -> np.ndarray:
             values = values[~np.isnan(values)]
@@ -115,6 +115,11 @@ def histogram_stats(histograms: np.ndarray, frames: int, levels: np.ndarray | No
     """
     levels = np.arange(LEVELS, dtype=np.float64) if levels is None else np.asarray(levels, dtype=np.float64)
     pixels = histograms.sum(axis=1)
+    if not pixels.all():
+        raise ValueError(
+            "no pixels to take stats from: every pixel of every frame had no return (NaN). "
+            "Check the depth stream, or leave the key out of the contract."
+        )
     mean = histograms @ levels / pixels
     stats = {
         "count": np.array([frames]),
@@ -191,7 +196,12 @@ def merge_stats(
     for key in layout.keys:
         category = layout[key].category
         if category == "image":
-            stats[key] = histogram_stats(sum(payload[key] for _, payload in parts), count, image_levels(layout[key]))
+            try:
+                stats[key] = histogram_stats(
+                    sum(payload[key] for _, payload in parts), count, image_levels(layout[key])
+                )
+            except ValueError as e:
+                raise ValueError(f"{key}: {e}") from None
         elif category == "numeric":
             stats[key] = value_stats(np.concatenate([payload[key] for _, payload in parts]))
     return stats

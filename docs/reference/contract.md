@@ -246,6 +246,12 @@ quantiles are exact to the range over 65536) and the LeRobot writer's depth
 encoder quantizes within it; a contract's depth keys must share one `range`
 for that writer.
 
+A pixel with no return is NaN in the frame (see
+[message types](message-types.md)) and is left out of the statistics. The
+LeRobot writer stores it as `min`, since LeRobot's depth video has no code
+for it. That writer quantizes to 12 bits on a log scale, so a ported depth
+map is coarser than the bins its statistics were taken on.
+
 ```yaml
 observation.images.depth:
   channel: {topic: /camera/depth/image_rect_raw, type: sensor_msgs/msg/Image, dtype: depth}

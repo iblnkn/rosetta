@@ -8,6 +8,10 @@ Forthcoming
   one channel, encoded with ``DepthEncoderConfig`` within the contract's
   ``range`` (every depth key must share one). ``LeRobotView`` leaves depth
   stats in metres instead of dividing by 255.
+* A depth pixel with no return (NaN) is written as the range's minimum:
+  LeRobot's depth video has no code for it. ``LeRobotView`` marks a depth key
+  with ``info.is_depth_map``, as LeRobot reads a depth map, so
+  ``use_imagenet_stats`` no longer replaces its stats with RGB ones.
 * ``find_contract_for_pretrained`` never fetches the dataset's ``root`` from
   the Hub. A relative root such as ``lerobot/gz_reach`` was sent to the Hub as
   a repo id and warned about the connection. When no link finds the contract,

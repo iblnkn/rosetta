@@ -103,7 +103,7 @@ def _feature(spec: ObservationStreamSpec) -> dict[str, Any]:
     if spec.is_image:
         if not spec.image_resize:
             raise ValueError(f"Image spec '{spec.key}' must have image_resize")
-        # A depth image is "video" with one channel: LeRobot's own spelling, which its loader reads as a depth map.
+        # A depth image is "video" with one channel. A dataset format that marks depth some other way adds its mark.
         return {"dtype": "video", "shape": spec.shape, "names": ["height", "width", "channels"]}
 
     if spec.dtype == "string":
@@ -168,6 +168,11 @@ class KeyLayout:
     @property
     def dim(self) -> int:
         return sum(s.dim for s in self.slices)
+
+    @property
+    def depth_range(self) -> tuple[float, float] | None:
+        """A depth image key's range in metres, ``(min, max)``. None for any other key."""
+        return self.slices[0].spec.depth_range
 
     @property
     def names(self) -> tuple[str, ...]:

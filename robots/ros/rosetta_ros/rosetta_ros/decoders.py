@@ -38,8 +38,9 @@ uint8 RGB: the raw encodings are the keys of IMAGE_ENCODINGS (from
 sensor_msgs/image_encodings.h): rgb8/bgr8, rgba8/bgra8 (alpha dropped),
 mono8/8uc1 (replicated to 3 channels). A ``depth`` key is ``(height, width,
 1)`` float32 metres: ``16UC1`` (millimetres, REP 118) is divided by 1000 and
-``32FC1`` is taken as is (DEPTH_ENCODINGS). ``mono16`` is 16-bit grey, not
-depth, and is unsupported. A depth encoding on a ``video`` key, or a colour
+``32FC1`` is taken as is (DEPTH_ENCODINGS). A pixel with no return is NaN:
+``16UC1``'s zero (REP 118's invalid depth) becomes it, and ``32FC1`` carries
+it already. ``mono16`` is 16-bit grey, not depth, and is unsupported. A depth encoding on a ``video`` key, or a colour
 encoding on a ``depth`` key, is an error naming the key's dtype.
 
 A raw image whose data arrives in device memory (a CUDA-backed rosidl
@@ -95,7 +96,6 @@ DEPTH_ENCODINGS: dict[str, tuple[Any, float]] = {
     # encoding -> (stored pixel dtype, metres per unit)
     "16uc1": (np.uint16, 0.001),
     "32fc1": (np.float32, 1.0),
-    "32fc": (np.float32, 1.0),
 }
 """Depth encodings a ``depth`` key decodes, each with its stored dtype and its unit in metres."""
 
@@ -217,9 +217,22 @@ def _decode_depth(msg, h: int, w: int, enc: str) -> np.ndarray:
         raise ImageDataMissing(f"Image message has no data for its {h}x{w} {enc} depth map")
     raw = to_host(message_bytes(msg.data))  # a depth map decodes on the host
     step = int(msg.step) or w * itemsize
+    if raw.size != h * step or step < w * itemsize:
+        raise ValueError(
+            f"Image message holds {raw.size} bytes with step {step}, not the {h}x{w} {enc} depth map it declares"
+        )
     rows = raw.reshape(h, step)[:, : w * itemsize]
-    pixels = np.ascontiguousarray(rows).view(stored).reshape(h, w, 1)
-    return (pixels.astype(np.float32) * np.float32(metres)) if metres != 1.0 else pixels.astype(np.float32)
+    order = ">" if msg.is_bigendian else "<"
+    pixels = np.ascontiguousarray(rows).view(np.dtype(stored).newbyteorder(order)).reshape(h, w, 1)
+    return _metres(pixels, stored, metres)
+
+
+def _metres(pixels: np.ndarray, stored: Any, metres: float) -> np.ndarray:
+    """Stored depth pixels as float32 metres. An integer encoding's zero is no return (REP 118): NaN."""
+    depth = pixels.astype(np.float32)
+    if stored is np.float32:
+        return depth
+    return np.where(pixels != 0, depth * np.float32(metres), np.float32(np.nan))
 
 
 @register_decoder("sensor_msgs/msg/Image", dtype="video", device_capable=True)
@@ -243,7 +256,7 @@ def _dec_compressed_image(msg: Any, spec: StreamSpec) -> np.ndarray:
     decoded to ``(h, w, 1)`` float32 metres.
     """
     fmt = (getattr(msg, "format", "") or "").lower()
-    if spec is not None and spec.dtype == "depth":
+    if spec is not None and spec.is_depth:
         return _decode_compressed_depth(msg, fmt)
     # A depth stream (16UC1/32FC1, or compressed_depth_image_transport's PNGs)
     # would sail through IMREAD_COLOR as silently-downcast 8-bit garbage —
@@ -319,7 +332,7 @@ def _decode_compressed_depth(msg, fmt: str) -> np.ndarray:
                 np.float32(np.nan),
             )
     else:
-        depth = png.astype(np.float32) * np.float32(metres)
+        depth = _metres(png, stored, metres)
     return np.ascontiguousarray(depth, dtype=np.float32).reshape(*png.shape, 1)
 
 

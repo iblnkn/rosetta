@@ -68,7 +68,7 @@ def test_frame_stats_over_contract_frames():
 
         def __getitem__(self, key):
             category = {"observation.state": "numeric", "task": "string"}.get(key, "image")
-            return type("K", (), {"category": category, "dtype": {"image": "video"}.get(category, "float64")})
+            return type("K", (), {"category": category, "depth_range": None})
 
     rng = np.random.default_rng(0)
     frames = [
@@ -97,7 +97,7 @@ def test_merged_episodes_match_their_union():
 
         def __getitem__(self, key):
             category = "numeric" if key == "observation.state" else "image"
-            return type("K", (), {"category": category, "dtype": "video" if category == "image" else "float64"})
+            return type("K", (), {"category": category, "depth_range": None})
 
     rng = np.random.default_rng(1)
     episodes = [
@@ -157,3 +157,12 @@ def test_depth_pixels_with_no_return_are_left_out_of_the_histogram():
     image = np.full((2, 2, 1), 1.0, np.float32)
     image[0, 0, 0] = np.nan
     assert image_histogram(image, key).sum() == 3
+
+
+def test_a_depth_key_that_never_saw_a_return_fails_stats_naming_the_key():
+    from rosetta.data.stats import merge_stats, sufficient_statistics
+
+    layout = _depth_layout(0.2, 4.0)
+    blind = [{"observation.images.depth": np.full((2, 2, 1), np.nan, np.float32)}]
+    with pytest.raises(ValueError, match="observation.images.depth: no pixels to take stats from"):
+        merge_stats([sufficient_statistics(blind, layout)], layout)

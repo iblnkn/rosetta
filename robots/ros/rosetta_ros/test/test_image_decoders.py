@@ -29,8 +29,10 @@ from rosetta.codecs import DECODERS
 from rosetta.contract.robot_interface import discover_codecs
 
 
-def _image(height, width, encoding, data, step=0):
-    return types.SimpleNamespace(height=height, width=width, encoding=encoding, step=step, data=data)
+def _image(height, width, encoding, data, step=0, is_bigendian=0):
+    return types.SimpleNamespace(
+        height=height, width=width, encoding=encoding, step=step, data=data, is_bigendian=is_bigendian
+    )
 
 
 def _decode(msg_type, msg):
@@ -97,7 +99,7 @@ def test_raw_image_row_padding_is_stripped():
 # --- raw Image: rejections ----------------------------------------------------
 
 
-@pytest.mark.parametrize("encoding", ["16uc1", "32fc1", "32fc"])
+@pytest.mark.parametrize("encoding", ["16uc1", "32fc1"])
 def test_a_depth_encoding_on_an_rgb_key_raises_naming_the_fix(encoding):
     with pytest.raises(ValueError, match="dtype: depth"):
         _decode_raw(_image(2, 2, encoding, bytes(16)))
@@ -161,7 +163,7 @@ def test_compressed_garbage_bytes_raise():
 
 # --- depth keys ----------------------------------------------------------------
 
-DEPTH_SPEC = types.SimpleNamespace(key="observation.images.depth", dtype="depth", is_image=True)
+DEPTH_SPEC = types.SimpleNamespace(key="observation.images.depth", dtype="depth", is_image=True, is_depth=True)
 
 
 def _decode_depth(msg):
@@ -173,7 +175,24 @@ def test_16uc1_millimetres_decode_to_float32_metres():
     mm = np.array([[0, 1500], [65535, 250]], dtype=np.uint16)
     out = _decode_depth(_image(2, 2, "16UC1", mm.tobytes(), step=4))
     assert out.dtype == np.float32 and out.shape == (2, 2, 1)
-    np.testing.assert_allclose(out[..., 0], [[0.0, 1.5], [65.535, 0.25]], rtol=1e-6)
+    # Zero is REP 118's invalid depth: no return, as a 32FC1 image says with NaN.
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("encoding", "stored", "expected"),
+    [("16UC1", ">u2", [[1.5, 0.25]]), ("32FC1", ">f4", [[1500.0, 250.0]])],
+    ids=["16uc1", "32fc1"],
+)
+def test_a_big_endian_depth_image_decodes_to_the_same_metres(encoding, stored, expected):
+    pixels = np.array([[1500, 250]], dtype=stored)
+    out = _decode_depth(_image(1, 2, encoding, pixels.tobytes(), is_bigendian=1))
+    np.testing.assert_allclose(out[..., 0], expected, rtol=1e-6)
+
+
+def test_a_depth_image_shorter_than_it_declares_raises_naming_its_size():
+    with pytest.raises(ValueError, match="holds 6 bytes with step 4, not the 2x2 16uc1 depth map"):
+        _decode_depth(_image(2, 2, "16UC1", bytes(6), step=4))
 
 
 def test_32fc1_metres_decode_as_they_are_with_row_padding_stripped():
@@ -217,12 +236,12 @@ def _compressed_depth(png, quant_a=0.0, quant_b=0.0):
 def test_compressed_image_transport_16uc1_png_decodes_to_metres():
     out = _decode_compressed_depth(_png(DEPTH_MM), "16UC1; png compressed ")
     assert out.dtype == np.float32 and out.shape == (2, 2, 1)
-    np.testing.assert_allclose(out[..., 0], [[0.0, 1.5], [65.535, 0.25]], rtol=1e-6)
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
 
 
 def test_compressed_depth_transport_16uc1_skips_its_header():
     out = _decode_compressed_depth(_compressed_depth(_png(DEPTH_MM)), "16UC1; compressedDepth png")
-    np.testing.assert_allclose(out[..., 0], [[0.0, 1.5], [65.535, 0.25]], rtol=1e-6)
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
 
 
 def test_compressed_depth_transport_32fc1_inverts_the_quantization():

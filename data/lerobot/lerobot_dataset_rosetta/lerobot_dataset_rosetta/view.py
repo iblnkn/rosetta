@@ -336,6 +336,11 @@ def _metadata(
 ) -> LeRobotDatasetMetadata:
     """A LeRobotDatasetMetadata describing the reader's data, with no files behind it."""
     features = {key: dict(f) for key, f in reader_features.items() if f["dtype"] != "string"}
+    for feature in features.values():
+        # A reader's depth image is a one-channel video. LeRobot knows a depth
+        # map by this mark, which its own recorder and Rosetta's writer set.
+        if feature["dtype"] == "video" and feature["shape"][-1] == 1:
+            feature["info"] = {"is_depth_map": True}
     meta = LeRobotDatasetMetadata.__new__(LeRobotDatasetMetadata)
     meta.repo_id = repo_id
     meta._requested_root = None
@@ -373,7 +378,7 @@ def _lerobot_stats(stats: dict[str, dict[str, np.ndarray]], features: dict[str, 
         if key not in features:
             continue
         image = features[key]["dtype"] in ("video", "image")
-        depth = image and features[key]["shape"][-1] == 1  # LeRobot's own rule for a depth map
+        depth = (features[key].get("info") or {}).get("is_depth_map", False)  # as LeRobot's compute_stats reads it
         out[key] = {}
         for name, value in key_stats.items():
             array = np.asarray(value, dtype=np.float64)

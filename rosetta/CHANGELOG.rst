@@ -78,6 +78,10 @@ Forthcoming
   pixels with no return.
   ``rosetta.contract.specs.IMAGE_DTYPES`` names each image dtype's pixel dtype
   and channel count.
+* ``StreamSpec.is_depth`` and ``depth_range``, and ``KeyLayout.depth_range``,
+  say whether a stream or key is a depth image and give its range. A depth
+  key with no return in any pixel of any frame fails statistics naming the
+  key, instead of an ``IndexError``.
 * **Breaking: teleop event names are open.** Core accepts any name in
   ``teleop.events.select`` and ``TELEOP_EVENT_NAMES`` is removed; each
   consumer acts on the names it knows.
