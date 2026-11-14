@@ -6,6 +6,13 @@ Forthcoming
 -----------
 * Requires ``rerun-sdk>=0.41,<0.42``. ``rerun-sdk`` 0.46 no longer exports
   ``rerun.experimental.dataloader.Manifest``, which the reader imports.
+* Breaking: the package ``__init__`` imports nothing. Import from the
+  modules: ``rerun_rosetta.dataset`` (``contract_dataset``,
+  ``ContractFrames``), ``rerun_rosetta.reader`` (``RerunReader``),
+  ``rerun_rosetta.query`` (``compile_contract``, ``CompiledQuery``),
+  ``rerun_rosetta.layout`` (``RecordingLayout``, ``load_layout``) and
+  ``rerun_rosetta.stats`` (``write_stats_layer``, ``load_stats``,
+  ``stats_layer_name``).
 * The ``ros2`` recording layout is built in: ``rerun_rosetta.ros2_layout``
   (``Rosbag2RrdLayout``, ``MessageView``), registered by this package under
   ``rerun_rosetta.layouts``, describes bags written by
