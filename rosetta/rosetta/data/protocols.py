@@ -73,7 +73,8 @@ class DatasetWriter(Protocol):
         framework's :meth:`rosetta.policies.PolicyRunner.find_contract` can
         recover it from a checkpoint later. The location is the format's own
         (LeRobot-layout datasets use ``meta/rosetta_contract.yaml``). Framework-specific options arrive
-        via ``**opts``.
+        via ``**opts``. A writer refuses an option it doesn't take, so a mistyped
+        one fails instead of being ignored.
         """
         ...
 

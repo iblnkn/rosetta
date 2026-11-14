@@ -14,7 +14,8 @@ Forthcoming
   ``use_imagenet_stats`` no longer replaces its stats with RGB ones.
 * The writer's options (``vcodec``, ``streaming_encoding``, ``push_to_hub``,
   ``hub_private``, ``hub_tags``) arrive through ``rosetta_port``'s
-  ``--writer-option``; ``hub_tags`` also takes a comma-separated string. The
+  ``--writer-option``; ``hub_tags`` also takes a comma-separated string. An
+  option the writer doesn't take is refused by name. The
   default Hub tag is ``rosetta`` alone: the writer doesn't know where the
   frames came from.
 * ``find_contract_for_pretrained`` never fetches the dataset's ``root`` from

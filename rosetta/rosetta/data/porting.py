@@ -49,7 +49,7 @@ def write_dataset(
 ) -> list[str]:
     """Drive a DatasetWriter over ``(episode_name, frames)`` pairs.
 
-    Split from the bag and entry-point wiring in :func:`port` so this loop
+    It knows no frame source and no entry points, so it serves any porter and
     tests against a plain fake writer. Opens once, pumps each episode with
     per-episode failure isolation (a failed episode is discarded so its
     buffered frames never leak into the next one), then finalizes. If every
@@ -109,7 +109,7 @@ def write_dataset(
         logging.warning("  - %s: %s", name, error)
 
     if successful == 0:
-        raise RuntimeError(f"All {num_episodes} bags failed to convert")
+        raise RuntimeError(f"All {num_episodes} episodes failed to convert")
 
     writer.finalize()
     return [name for name, _ in failed]

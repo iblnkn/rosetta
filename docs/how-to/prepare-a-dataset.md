@@ -171,5 +171,5 @@ names in the contract.
 When some episodes fail, the port still writes the others, then exits 1 with
 `rosetta_port: <n> bags failed to port: <bags>. The dataset holds the rest.`
 If every episode fails, the port exits non-zero with
-`RuntimeError: All <n> bags failed to convert`. The dataset directory it
+`RuntimeError: All <n> episodes failed to convert`. The dataset directory it
 created is left behind, so delete it before you port again.

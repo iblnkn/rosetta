@@ -71,7 +71,7 @@ same entry point.
   exits 1 with `rosetta_port: <n> bags failed to port: <bags>. The dataset
   holds the rest.`, naming the first five failed bags.
 - If every episode fails, the run exits non-zero with `RuntimeError: All <n>
-  bags failed to convert`. The dataset directory and its `meta/` already exist
+  episodes failed to convert`. The dataset directory and its `meta/` already exist
   by then.
 - The LeRobot writer refuses a dataset directory that already exists, with
   `FileExistsError`. Delete it, or pick another `--root` or `--repo-id`,

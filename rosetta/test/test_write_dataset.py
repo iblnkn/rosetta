@@ -88,7 +88,7 @@ def test_all_episodes_failed_raises_without_finalize(tmp_path):
     empty dataset as if it were a product."""
     writer = StubWriter()
 
-    with pytest.raises(RuntimeError, match="All 2 bags failed"):
+    with pytest.raises(RuntimeError, match="All 2 episodes failed"):
         write_dataset(
             writer,
             [("ep_bad_1", _failing_frames()), ("ep_bad_2", _failing_frames())],

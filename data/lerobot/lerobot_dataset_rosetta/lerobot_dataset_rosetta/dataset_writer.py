@@ -82,13 +82,20 @@ class LeRobotDatasetWriter:
         hub_tags: list[str] | str | None = None,
         contract_path: Path | None = None,
         embed_contract: bool = True,
-        **_opts: Any,
+        **unknown: Any,
     ) -> None:
         """Create the LeRobotDataset with features derived from the contract.
 
         Uses the full recording view (``iter_specs``) per the DatasetWriter
-        protocol: LeRobot records every column.
+        protocol: LeRobot records every column. An option this writer doesn't
+        take is refused, so a mistyped ``--writer-option`` fails here instead
+        of porting without it.
         """
+        if unknown:
+            raise ValueError(
+                f"The LeRobot writer takes no option {', '.join(sorted(unknown))}. Its options are "
+                "vcodec, streaming_encoding, push_to_hub, hub_private and hub_tags."
+            )
         specs = list(iter_specs(contract))
         # A depth key is encoded within its contract range. LeRobot takes one
         # depth encoder for the whole dataset, so every depth key shares it.
