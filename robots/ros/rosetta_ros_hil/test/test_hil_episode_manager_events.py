@@ -15,8 +15,8 @@
 """HIL manager: teleop events, labels, services, and the episode it runs and reports.
 
 Events must be edge-triggered. Every Joy message reports every button's level,
-so acting on levels lets an unpressed `failure` button clear the reward
-override a `success` press just set, and an unpressed `is_intervention` button
+so acting on levels lets an unpressed `failure` button clear the label a
+`success` press just set, and an unpressed `is_intervention` button
 force the mux back to policy on every message (making set_intervention
 unusable while a joystick publishes).
 """
@@ -29,7 +29,7 @@ from rclpy.parameter import Parameter
 from std_srvs.srv import SetBool
 
 from rosetta_interfaces.action import RecordEpisode
-from rosetta_interfaces.msg import ManageHILEpisodeResult
+from rosetta_interfaces.srv import LabelEpisode
 from rosetta_ros.goals import (
     TERMINATION_CANCELED,
     TERMINATION_ERROR,
@@ -64,6 +64,13 @@ def _joy(intervention=0, end_success=0, end_failure=0, success=0, failure=0, sta
     return SimpleNamespace(buttons=[intervention, end_success, end_failure, success, failure, start_episode])
 
 
+def _label(node, outcome, end_episode=False):
+    """Call ~/label_episode."""
+    return node._on_label_episode(
+        LabelEpisode.Request(outcome=outcome, end_episode=end_episode), LabelEpisode.Response()
+    )
+
+
 def _announced(node):
     return [msg.data for msg in node._intervention_pub.published]
 
@@ -74,6 +81,15 @@ def episode(node):
     _claimed(node)
     yield
     node._busy = False
+
+
+def test_the_lifecycle_services_survive_construction(node):
+    """The node answers configure only while rclpy still holds its change_state service.
+
+    rclpy keeps a node's services in Node._services; a subclass attribute of
+    that name drops them, and the node then never answers a transition.
+    """
+    assert "/hil_episode_manager/change_state" in {service.srv_name for service in node.services}
 
 
 def test_events_channel_need_not_be_joy(node, episode):
@@ -111,9 +127,6 @@ def test_override_latches_after_release(node, episode):
     node._on_teleop_events(_joy(success=1), EVENTS_SPEC)
     node._on_teleop_events(_joy(), EVENTS_SPEC)  # release
     assert node._episode.labeled is True  # latched
-    # Classifier output is still blocked while the override holds.
-    msg = SimpleNamespace(data=0.25)
-    node._on_reward_classifier_output(msg, "/reward")
     assert node._episode.reward == node.get_parameter("human_reward_positive").value
 
 
@@ -193,7 +206,6 @@ def test_manage_policy_lifecycle_decides_whether_the_policy_is_sent_and_canceled
     )
     monkeypatch.setattr(node, "_feedback_loop", lambda *a, **k: TERMINATION_STOPPED)
     monkeypatch.setattr(node, "_cancel_child", lambda handle, name, **k: calls.append(("cancel", name)))
-    monkeypatch.setattr(node, "_stop_recorder", lambda: None)
 
     node._run_episode("t", 0.0, 0.0, threading.Event())
 
@@ -209,13 +221,12 @@ def test_the_recorders_message_reaches_the_episode_result(node, monkeypatch):
     # pass that on rather than report a clean episode.
     monkeypatch.setattr(node, "_send_child_goal", lambda *a, **k: SimpleNamespace(accepted=True))
     monkeypatch.setattr(node, "_feedback_loop", lambda *a, **k: TERMINATION_STOPPED)
-    monkeypatch.setattr(node, "_cancel_child", lambda *a, **k: None)
     recorded = RecordEpisode.Result(message="no messages on: /joint_states", bag_path="bags/1", messages_written=3)
-    monkeypatch.setattr(node, "_stop_recorder", lambda: recorded)
+    monkeypatch.setattr(node, "_cancel_child", lambda handle, name: recorded if name == "Episode recorder" else None)
 
-    fields = node._run_episode("t", 0.0, 0.0, threading.Event())
+    result = node._run_episode("t", 0.0, 0.0, threading.Event())
 
-    assert (fields["message"], fields["bag_path"]) == ("recorder: no messages on: /joint_states", "bags/1")
+    assert (result.message, result.bag_path) == ("recorder: no messages on: /joint_states", "bags/1")
 
 
 # -------------------- Termination reason: reported, not guessed --------------------
@@ -279,50 +290,51 @@ def test_buttons_label_the_episode(node, episode, button, outcome, reward_param,
     assert (node._episode.outcome, node._episode.reward, node._stop_event.is_set()) == (outcome, reward, stops)
 
 
-def test_reward_override_service_labels_like_the_button(node, episode):
-    node._on_set_reward_override(SimpleNamespace(data=False), SimpleNamespace())
-    assert node._episode.outcome == OUTCOME_FAILURE
-    node._on_set_reward_override(SimpleNamespace(data=True), SimpleNamespace())
-    assert node._episode.outcome == OUTCOME_SUCCESS
+@pytest.mark.parametrize(
+    ("outcome", "reward_param"),
+    [(OUTCOME_FAILURE, "human_reward_negative"), (OUTCOME_SUCCESS, "human_reward_positive")],
+)
+def test_the_label_service_labels_like_the_button(node, episode, outcome, reward_param):
+    reward = node.get_parameter(reward_param).value
+    assert _label(node, outcome).success is True
+    assert (node._episode.outcome, node._forwarder.rewards, node._stop_event.is_set()) == (outcome, [reward], False)
 
 
-def test_clearing_the_override_retracts_the_label(node, episode):
+def test_an_unlabeled_label_retracts_the_verdict(node, episode):
     node._on_teleop_events(_joy(success=1), EVENTS_SPEC)
     assert node._episode.outcome == OUTCOME_SUCCESS
-    node._on_clear_reward_override(None, SimpleNamespace())
+    _label(node, OUTCOME_UNLABELED)
     # Not "failure" -- retracting a claim is not making the opposite one.
     assert node._episode.outcome == OUTCOME_UNLABELED
 
 
-def test_end_episode_service_labels_and_stops(node):
+@pytest.mark.parametrize("outcome", [OUTCOME_FAILURE, OUTCOME_UNLABELED])
+def test_ending_with_a_label_or_none_is_a_deliberate_stop(node, outcome):
+    """end_episode ends the episode `stopped`, with the verdict given, or none: a clean stop, not a cancel."""
     _claimed(node)
-    resp = node._on_end_episode(SimpleNamespace(data=False), SimpleNamespace())
-    assert resp.success is True
-    assert node._episode.outcome == OUTCOME_FAILURE
-    # A labelled, deliberate end -- not a cancel.
-    assert node.stop_reason == TERMINATION_STOPPED
+    assert _label(node, outcome, end_episode=True).success is True
+    assert (node._episode.outcome, node.stop_reason) == (outcome, TERMINATION_STOPPED)
+
+
+def test_an_unknown_outcome_is_refused(node, episode):
+    response = _label(node, "maybe", end_episode=True)
+    assert response.success is False
+    assert "Unknown outcome 'maybe'" in response.message
+    assert (node._episode.outcome, node._stop_event.is_set()) == (OUTCOME_UNLABELED, False)
 
 
 @pytest.mark.parametrize("button", ["success", "failure", "end_success", "end_failure"])
 def test_label_buttons_are_ignored_when_idle(node, button):
-    published = []
-    node._publish_human_reward = published.append
     node._on_teleop_events(_joy(**{button: 1}), EVENTS_SPEC)
     assert node._episode.labeled is False
-    assert published == []
+    assert node._forwarder.rewards == []
 
 
-@pytest.mark.parametrize(
-    ("service", "service_request"),
-    [
-        ("_on_set_reward_override", SimpleNamespace(data=True)),
-        ("_on_clear_reward_override", None),
-        ("_on_end_episode", SimpleNamespace(data=True)),
-    ],
-)
-def test_label_services_refuse_when_idle(node, service, service_request):
-    resp = getattr(node, service)(service_request, SimpleNamespace())
-    assert (resp.success, resp.message) == (False, "No active episode")
+@pytest.mark.parametrize("end_episode", [False, True])
+@pytest.mark.parametrize("outcome", [OUTCOME_SUCCESS, OUTCOME_UNLABELED])
+def test_the_label_service_refuses_when_idle(node, outcome, end_episode):
+    response = _label(node, outcome, end_episode)
+    assert (response.success, response.message) == (False, "No active episode")
 
 
 def _run_episode_with(node, monkeypatch, reason, reward_threshold=0.0, during=None):
@@ -341,7 +353,6 @@ def _run_episode_with(node, monkeypatch, reason, reward_threshold=0.0, during=No
     monkeypatch.setattr(node, "_send_child_goal", lambda *a, **k: SimpleNamespace(accepted=True))
     monkeypatch.setattr(node, "_feedback_loop", feedback_loop)
     monkeypatch.setattr(node, "_cancel_child", lambda *a, **k: None)
-    monkeypatch.setattr(node, "_stop_recorder", lambda: None)
     return node._run_episode("t", 0.0, reward_threshold, threading.Event())
 
 
@@ -359,31 +370,29 @@ def test_an_episode_starts_with_whoever_holds_intervention(node, monkeypatch, he
 def test_reward_threshold_promotes_an_unlabeled_episode_to_success(node, monkeypatch):
     # Crossing the threshold the caller specified IS the success criterion, so
     # nobody has to also press a button to say so.
-    fields = _run_episode_with(node, monkeypatch, TERMINATION_REWARD_THRESHOLD, reward_threshold=1.0)
-    assert fields["termination_reason"] == TERMINATION_REWARD_THRESHOLD
-    assert fields["outcome"] == OUTCOME_SUCCESS
+    result = _run_episode_with(node, monkeypatch, TERMINATION_REWARD_THRESHOLD, reward_threshold=1.0)
+    assert (result.termination_reason, result.outcome) == (TERMINATION_REWARD_THRESHOLD, OUTCOME_SUCCESS)
 
 
 def test_a_human_label_reaches_the_result(node, episode, monkeypatch):
-    fields = _run_episode_with(
+    result = _run_episode_with(
         node,
         monkeypatch,
         TERMINATION_STOPPED,
         during=lambda: node._on_teleop_events(_joy(end_failure=1), EVENTS_SPEC),
     )
-    assert fields["termination_reason"] == TERMINATION_STOPPED
-    assert fields["outcome"] == OUTCOME_FAILURE
-    assert fields["final_reward"] == node.get_parameter("human_reward_negative").value
+    assert (result.termination_reason, result.outcome) == (TERMINATION_STOPPED, OUTCOME_FAILURE)
+    assert result.final_reward == node.get_parameter("human_reward_negative").value
 
 
 def test_a_child_that_fails_to_start_reports_and_publishes_an_error(node, monkeypatch):
-    """The fields dict defaults to `error` so no early return can forget to say
+    """The result defaults to `error` so no early return can forget to say
     the episode never really began, and ~/result still hears about it."""
     monkeypatch.setattr(node, "_send_child_goal", lambda *a, **k: None)
     monkeypatch.setattr(node, "_cancel_child", lambda *a, **k: None)
-    fields = node._run_episode("t", 0.0, 0.0, threading.Event())
-    assert fields["termination_reason"] == TERMINATION_ERROR
-    assert "Failed to start" in fields["message"]
+    result = node._run_episode("t", 0.0, 0.0, threading.Event())
+    assert result.termination_reason == TERMINATION_ERROR
+    assert result.message == "Failed to start episode recorder"
     (published,) = node._result_pub.published
     assert published.termination_reason == TERMINATION_ERROR
 
@@ -406,9 +415,9 @@ def test_the_task_or_the_node_default_reaches_the_children(node, child_tasks, mo
 
 
 def test_an_episode_publishes_the_result_it_returns(node, monkeypatch):
-    fields = _run_episode_with(node, monkeypatch, TERMINATION_REWARD_THRESHOLD, reward_threshold=1.0)
+    result = _run_episode_with(node, monkeypatch, TERMINATION_REWARD_THRESHOLD, reward_threshold=1.0)
     (published,) = node._result_pub.published
-    assert published == ManageHILEpisodeResult(**fields)
+    assert published is result
 
 
 def test_status_is_published_without_a_goal(node):
@@ -438,8 +447,8 @@ def test_a_deactivate_while_children_start_sends_no_further_child_goals(node, mo
     monkeypatch.setattr(node, "_cancel_child", lambda handle, name, **k: calls.append(("cancel", name)))
     monkeypatch.setattr(node, "_feedback_loop", lambda *a, **k: pytest.fail("the episode ran after the stop"))
 
-    fields = node._run_episode("t", 0.0, 0.0, stop_event)
+    result = node._run_episode("t", 0.0, 0.0, stop_event)
 
     assert [name for kind, name in calls if kind == "send"] == sent
     assert ("cancel", "Episode recorder") in calls
-    assert fields["termination_reason"] == TERMINATION_NODE_DEACTIVATED
+    assert result.termination_reason == TERMINATION_NODE_DEACTIVATED

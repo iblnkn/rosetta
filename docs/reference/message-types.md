@@ -28,7 +28,7 @@ included.
 | `std_msgs/msg/Float32MultiArray` | `float32` | optional | The whole `data` array. `select` entries only name the elements, and their count must equal the array length. Without `select` the array must match the source's `shape`, or have one element without one. |
 | `std_msgs/msg/Float64MultiArray` | `float64` | optional | Same as `Float32MultiArray`. |
 | `std_msgs/msg/Int32MultiArray` | `int32` | optional | Same as `Float32MultiArray`. |
-| `std_msgs/msg/Float32`, `Float64`, `Int32`, `Int64`, `Bool` | `float32`, `float64`, `int32`, `int64`, `bool` | optional | One value from `data`. A `select` entry only names it. |
+| `std_msgs/msg/Float32`, `Float64`, `Int8`, `Int32`, `Int64`, `Bool` | `float32`, `float64`, `int32` (`Int8` widened, as the dtypes have no `int8`), `int32`, `int64`, `bool` | optional | One value from `data`. A `select` entry only names it. |
 | `std_msgs/msg/String` | `string` | not used | `data` as text. |
 
 A message that fails to decode is dropped. The failure is logged once per

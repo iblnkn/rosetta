@@ -23,6 +23,7 @@ are Python packages such as `rosetta_ros`.
 | `InferenceCapabilities` | message | `inference_node`, on `~/capabilities` (latched) |
 | `PolicyQuery`, `PolicyAnswer` | message | `policy_runner` `~/query` and `~/answer` |
 | `ManageHILEpisode` | action | `hil_episode_manager` in [`rosetta_ros_hil`](../rosetta_ros_hil) |
+| `StartHILEpisode`, `LabelEpisode` | service | `hil_episode_manager` |
 | `ManageHILEpisodeStatus`, `ManageHILEpisodeResult` | message | `hil_episode_manager` `~/status` and `~/result` |
 
 Each start service starts the same work as its action, for clients that can
@@ -39,7 +40,7 @@ source install/setup.bash
 ros2 interface package rosetta_interfaces
 ```
 
-The last command lists the seventeen interfaces. The `.action`, `.srv` and
+The last command lists the eighteen interfaces. The `.action`, `.srv` and
 `.msg` files are commented.
 
 ## Documentation

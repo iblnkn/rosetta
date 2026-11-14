@@ -164,7 +164,12 @@ control.
 
 | To | Button | Service | `termination_reason` | Goal status |
 |---|---|---|---|---|
+| End as a success | `end_success` | `/hil_episode_manager/label_episode` with `{outcome: success, end_episode: true}` | `stopped` | `SUCCEEDED` |
+| End as a failure | `end_failure` | `/hil_episode_manager/label_episode` with `{outcome: failure, end_episode: true}` | `stopped` | `SUCCEEDED` |
+| End with no verdict | none | `/hil_episode_manager/label_episode` with `{outcome: unlabeled, end_episode: true}` | `stopped` | `SUCCEEDED` |
 | Abandon it | none | `/hil_episode_manager/cancel_episode` | `canceled` | `CANCELED` |
+| Label without ending | `success`, `failure` | `/hil_episode_manager/label_episode` with `{outcome: success}` or `{outcome: failure}` | not ended | not ended |
+| Retract the label | none | `/hil_episode_manager/label_episode` with `{outcome: unlabeled}` | not ended | not ended |
 
 The episode also ends on its own:
 

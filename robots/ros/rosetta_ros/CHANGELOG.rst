@@ -79,6 +79,8 @@ Forthcoming
   channel is latched. It reads them with core's ``TaskSource``, which warns
   once per topic about a message with no string ``data``. ``~/status`` and ``RunPolicy`` feedback carry the text
   the model last predicted (``language``).
+* ``std_msgs/msg/Int8`` decodes, widened to ``int32`` (the dtype vocabulary
+  has no ``int8``).
 * Depth images decode. On a ``dtype: depth`` key, ``sensor_msgs/Image``
   ``16UC1`` (millimetres) and ``32FC1`` (metres) decode to ``(h, w, 1)``
   float32 metres, on the host. A ``sensor_msgs/CompressedImage`` on a depth

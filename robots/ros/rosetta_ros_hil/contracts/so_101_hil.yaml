@@ -86,3 +86,12 @@ rewards:
     channel: {topic: /reward, type: std_msgs/msg/Float64,
               dtype: float64, qos: *event_qos}
     align: {strategy: hold, timeline: receive}
+
+signals:
+  # Who drove each frame, as LeRobot's HIL datasets record it: a bool
+  # `intervention` column, true while the human has control. The HIL manager
+  # announces control on hil_intervention (Int8, 1 = human), latched.
+  intervention:
+    channel: {topic: /hil_intervention, type: std_msgs/msg/Int8, dtype: bool,
+              qos: {reliability: reliable, durability: transient_local, history: keep_last, depth: 1}}
+    align: {strategy: hold, timeline: receive}

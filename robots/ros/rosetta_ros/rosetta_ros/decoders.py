@@ -611,6 +611,13 @@ def _dec_float64(msg: Any, spec: StreamSpec) -> np.ndarray:
     return np.array([msg.data], dtype=np.float64)
 
 
+@register_decoder("std_msgs/msg/Int8", dtype="int32")
+def _dec_int8(msg: Any, spec: StreamSpec) -> np.ndarray:
+    """Decode std_msgs/Int8 to an int32 scalar: the dtype vocabulary has no int8."""
+    _ = spec  # Unused
+    return np.array([msg.data], dtype=np.int32)
+
+
 @register_decoder("std_msgs/msg/Int32", dtype="int32")
 def _dec_int32(msg: Any, spec: StreamSpec) -> np.ndarray:
     """Decode std_msgs/Int32 to int32 scalar."""

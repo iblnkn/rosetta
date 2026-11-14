@@ -86,6 +86,7 @@ def test_decode_selects_dotted_paths(tmp_path, msg_type, select, msg, expected):
     [
         ("std_msgs/msg/Float32", 1.25, np.float32),
         ("std_msgs/msg/Float64", 1.5, np.float64),
+        ("std_msgs/msg/Int8", 1, np.int32),  # widened: the dtype vocabulary has no int8
         ("std_msgs/msg/Int32", 7, np.int32),
         ("std_msgs/msg/Int64", 9, np.int64),
         ("std_msgs/msg/Bool", True, np.bool_),

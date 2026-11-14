@@ -14,7 +14,7 @@
 
 """Shipped contracts' teleop wiring works in the HIL manager.
 
-Teleop input goes through the real CommandForwarder (decode with the teleop
+Teleop input goes through the real OutputForwarder (decode with the teleop
 source, encode with its target action), so a width or unit mismatch in a
 shipped contract fails here instead of on every message at runtime.
 """
@@ -22,9 +22,12 @@ shipped contract fails here instead of on every message at runtime.
 import pytest
 from forwarder_fakes import SO_101_HIL, STAMP_NS, STONE, forwarder
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Int8
 
 from rosetta.contract.schema import load_contract
-from rosetta.contract.specs import iter_teleop_input_specs
+from rosetta.contract.specs import iter_specs, iter_teleop_input_specs
+from rosetta.frames.codecs import decode_value
+from rosetta.frames.layout import FrameLayout
 from rosetta_ros_hil.hil_episode import Control, ignored_events
 
 
@@ -53,3 +56,17 @@ def test_teleop_input_reaches_the_action_topic_in_its_units(contract):
 def test_every_event_hil_launch_wires_is_one_the_manager_acts_on():
     """so_101_hil.yaml is the contract hil_launch defaults to; a typo'd event name would never fire."""
     assert ignored_events(load_contract(SO_101_HIL).teleop.events.select) == []
+
+
+def test_the_hil_contract_records_who_drove_as_lerobots_intervention_column():
+    """LeRobot's HIL datasets flag human-driven frames in a bool ``intervention`` column (its dagger rollout).
+
+    The manager announces who drives on hil_intervention as an Int8 (1: human),
+    so a ported HIL episode carries the same column, one bool per frame.
+    """
+    contract = load_contract(SO_101_HIL)
+    specs = [s for s in iter_specs(contract) if s.key == "intervention"]
+    assert [s.source.channel.topic for s in specs] == ["/hil_intervention"]
+    assert FrameLayout(specs).features()["intervention"] == {"dtype": "bool", "shape": (1,), "names": None}
+    assert decode_value(Int8(data=1), specs[0]).tolist() == [True]
+    assert decode_value(Int8(data=0), specs[0]).tolist() == [False]

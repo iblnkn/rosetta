@@ -25,6 +25,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RecordEpisodeStatus.msg"
   "msg/RunPolicyResult.msg"
   "msg/RunPolicyStatus.msg"
+  "srv/LabelEpisode.srv"
   "srv/StartHILEpisode.srv"
   "srv/StartRecording.srv"
   "srv/StartPolicy.srv"
