@@ -14,7 +14,7 @@
 # limitations under the License.
 
 r"""
-HilEpisodeManagerNode: Human-in-the-Loop episode orchestrator.
+HILEpisodeManagerNode: Human-in-the-Loop episode orchestrator.
 
 Coordinates robot policy inference, bag recording, reward classification, and
 teleop muxing. Exposes a ManageHILEpisode action for unified episode control.
@@ -85,7 +85,7 @@ INTERVENTION_QOS = QoSProfile(
 )
 
 
-class HilEpisodeManagerNode(RosettaLifecycleNode):
+class HILEpisodeManagerNode(RosettaLifecycleNode):
     """Lifecycle node that runs one HIL episode at a time behind ManageHILEpisode."""
 
     def __init__(self, **kwargs):
@@ -902,7 +902,7 @@ class HilEpisodeManagerNode(RosettaLifecycleNode):
 
 def main(args=None):
     """Run the human-in-the-loop manager node."""
-    return spin_lifecycle_node(HilEpisodeManagerNode, args=args)
+    return spin_lifecycle_node(HILEpisodeManagerNode, args=args)
 
 
 if __name__ == "__main__":

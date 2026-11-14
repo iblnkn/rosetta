@@ -313,7 +313,7 @@ configure and the LeRobot `Robot` plugin at connect, not at load. See
 ```yaml
 tasks:
   task:
-    channel: {topic: /task_prompt, type: std_msgs/msg/String}
+    channel: {topic: /task, type: std_msgs/msg/String}
 ```
 
 ## Rewards, signals, info, complementary_data

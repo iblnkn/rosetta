@@ -109,7 +109,7 @@ tasks:
   # LeRobot's language_persistent/language_events columns instead. Live
   # inference task still comes from the RunPolicy goal.
   task:
-    channel: {topic: /task_prompt, type: std_msgs/msg/String,
+    channel: {topic: /task, type: std_msgs/msg/String,
               qos: {reliability: best_effort, history: keep_last, depth: 1}}
 
 teleop:

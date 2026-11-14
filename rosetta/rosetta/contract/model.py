@@ -153,7 +153,7 @@ class FrameEntry:
 
 @dataclass(frozen=True, slots=True)
 class Task:
-    """Task channel (e.g. tasks). Not sampled on the frame clock, so no align."""
+    """A task channel. Not sampled on the frame clock, so no align."""
 
     key: str
     channel: Channel

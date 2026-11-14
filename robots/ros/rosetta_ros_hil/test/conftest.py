@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Shared rclpy context for the whole test session, and HilEpisodeManagerNode fixtures.
+"""Shared rclpy context for the whole test session, and HILEpisodeManagerNode fixtures.
 
 rclpy.init() is global-context and process-wide — calling it a second time
 before a prior call's rclpy.shutdown() raises, so test modules must not
@@ -31,7 +31,7 @@ from forwarder_fakes import FakePublisher
 from std_msgs.msg import Int8
 
 from rosetta_interfaces.msg import ManageHILEpisodeResult, ManageHILEpisodeStatus
-from rosetta_ros_hil.hil_episode_manager_node import HilEpisodeManagerNode
+from rosetta_ros_hil.hil_episode_manager_node import HILEpisodeManagerNode
 
 # This package's tests run on their own domain, so a robot or sim on this
 # machine, or another package's tests run in parallel by colcon, never shares
@@ -48,14 +48,14 @@ def rclpy_ctx():
 
 @pytest.fixture
 def make_node(rclpy_ctx):
-    """Build HilEpisodeManagerNodes with the ~/status, ~/result and hil_intervention publishers setup() would create.
+    """Build HILEpisodeManagerNodes with the ~/status, ~/result and hil_intervention publishers setup() would create.
 
     No contract is loaded; each node is destroyed after the test.
     """
     nodes = []
 
     def make(**kwargs):
-        node = HilEpisodeManagerNode(**kwargs)
+        node = HILEpisodeManagerNode(**kwargs)
         node._status_pub = FakePublisher(ManageHILEpisodeStatus)
         node._result_pub = FakePublisher(ManageHILEpisodeResult)
         node._intervention_pub = FakePublisher(Int8)

@@ -41,7 +41,7 @@ STEP_NS = int(1e9 / FPS)
 T0 = 1_000_000_000
 
 OBS_TOPIC = "/joint_states"
-TASK_TOPIC = "/task_prompt"
+TASK_TOPIC = "/task"
 
 SPECS = [
     ObservationStreamSpec(

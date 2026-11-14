@@ -431,9 +431,7 @@ def dataset_with_tasks(tmp_path_factory, catalog_url):
     """Two episodes recorded with tasks, as the recorder hands them to rosbag2 at open."""
     root = tmp_path_factory.mktemp("bags_with_tasks")
     for episode in range(2):
-        _write_rrd_bag(
-            root / f"episode_{episode}", "reflected", custom_data={"rosetta.task": f"stack {episode}"}
-        )
+        _write_rrd_bag(root / f"episode_{episode}", "reflected", custom_data={"rosetta.task": f"stack {episode}"})
     return root, _register(catalog_url, "with_tasks", root)
 
 
@@ -605,9 +603,7 @@ def dataset_15fps(tmp_path_factory, catalog_url):
             events=_events_15fps(14),
             custom_data={"rosetta.task": f"stack {episode}"},
         )
-    _write_rrd_bag(
-        root / "episode_short", "reflected", events=_events_15fps(3), custom_data={"rosetta.task": "short"}
-    )
+    _write_rrd_bag(root / "episode_short", "reflected", events=_events_15fps(3), custom_data={"rosetta.task": "short"})
     return root, _register(catalog_url, "fps15", root)
 
 
