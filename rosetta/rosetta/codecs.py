@@ -33,6 +33,7 @@ on a message is :mod:`rosetta.frames.codecs`.
 from __future__ import annotations
 
 import importlib
+from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
 import numpy as np
@@ -44,6 +45,7 @@ __all__ = [
     "SUPPORTED_NUMERIC_DTYPES",
     "DecoderFn",
     "EncoderFn",
+    "Timed",
     "load_codec_plugins",
     "register_decoder",
     "register_encoder",
@@ -55,13 +57,31 @@ __all__ = [
 # =============================================================================
 
 DecoderFn = Callable[[Any, Any], Any]
-"""``(msg, spec) -> np.ndarray | str``, where ``spec`` is a
+"""``(msg, spec) -> np.ndarray | str | Timed``, where ``spec`` is a
 :class:`~rosetta.contract.specs.ObservationStreamSpec` or
 :class:`~rosetta.contract.specs.ActionStreamSpec`. A ``device_capable`` decoder may also
-return a device array."""
+return a device array, and a message that carries several values in time
+(a trajectory) decodes to :class:`Timed`."""
 EncoderFn = Callable[[np.ndarray, Any, int | None], Any]
 """``(action_vec, spec, stamp_ns) -> msg``, where ``spec`` is a
-:class:`~rosetta.contract.specs.ActionStreamSpec`."""
+:class:`~rosetta.contract.specs.ActionStreamSpec`. An encoder registered with
+``rows=True`` gets ``(n, dim)`` rows instead: the action to play now and the
+ones after it, one per tick."""
+
+
+@dataclass(frozen=True)
+class Timed:
+    """A message's values in time: row ``i`` holds from ``offsets_ns[i]`` after the message's stamp.
+
+    What a decoder returns for a message that carries a schedule, such as a
+    trajectory. A frame source serves, at each tick, the latest row whose
+    time has come (the first while all are ahead), so a recorded trajectory
+    ports to the row that was playing at each tick. ``offsets_ns`` rise from
+    0; ``rows`` is ``(n, dim)``.
+    """
+
+    offsets_ns: np.ndarray
+    rows: np.ndarray
 
 
 # =============================================================================
@@ -102,6 +122,7 @@ DECODER_REQUIRES_SELECT: set[str] = set()
 DECODER_DEVICE_CAPABLE: set[str] = set()
 ENCODERS: dict[str, EncoderFn] = {}
 ENCODER_REQUIRES_SELECT: set[str] = set()
+ENCODER_TAKES_ROWS: set[str] = set()
 
 
 # =============================================================================
@@ -187,7 +208,13 @@ def register_decoder(
     return _wrap
 
 
-def register_encoder(type_str: str, *, override: bool = False, requires_select: bool = False):
+def register_encoder(
+    type_str: str,
+    *,
+    override: bool = False,
+    requires_select: bool = False,
+    rows: bool = False,
+):
     """
     Register an encoder for a message type.
 
@@ -199,6 +226,10 @@ def register_encoder(type_str: str, *, override: bool = False, requires_select: 
         :func:`register_decoder`).
     requires_select: The encoder scatters values by the spec's selected field
         names, the same load-time contract check as :func:`register_decoder`.
+    rows: The message carries several actions in time (a trajectory). The
+        encoder gets ``(n, dim)`` rows, the action to play now and the ones
+        planned after it, one per tick at the contract's fps. Every other
+        encoder gets the action to play now.
 
     Encoder signature: (action_vec, spec, stamp_ns=None) -> message
 
@@ -216,6 +247,7 @@ def register_encoder(type_str: str, *, override: bool = False, requires_select: 
         _check_registration(ENCODERS, type_str, override, "Encoder")
         ENCODERS[type_str] = fn
         _record_flag(ENCODER_REQUIRES_SELECT, type_str, requires_select)
+        _record_flag(ENCODER_TAKES_ROWS, type_str, rows)
         return fn
 
     return _wrap

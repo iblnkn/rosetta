@@ -28,6 +28,8 @@ earlier (wrong) safety message would arrive before the sentinel -- never with
 a wait-and-see window.
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 from bridge_helpers import act_spec, bridge_on_graph, obs_spec, spin_until, subscribe
@@ -37,6 +39,7 @@ from rosetta.contract.schema import SafetyBehavior
 from rosetta_ros.topic_bridge import WATCHDOG_PERIODS, TopicBridge
 
 FPS = 30
+TRAJECTORY = "trajectory_msgs/msg/JointTrajectory"
 TIMEOUT_NS = int(WATCHDOG_PERIODS * 1e9 / FPS)
 
 
@@ -90,6 +93,58 @@ def test_watchdog_hold_republishes_last_sent_command():
 
         # The real command and its held safety copy: [1, 2] exactly twice.
         assert spin_until(executor, lambda: received["/arm_cmd"].count([1.0, 2.0]) == 2), received
+
+
+def test_hold_after_a_trajectory_holds_the_action_that_was_playing():
+    # A trajectory channel gets the rows planned ahead; holding them would keep the arm moving.
+    from trajectory_msgs.msg import JointTrajectory
+
+    spec = act_spec("action", ["position.j1", "position.j2"], "/arm_traj", SafetyBehavior.HOLD)
+    spec = dataclasses.replace(
+        spec, source=dataclasses.replace(spec.source, channel=dataclasses.replace(spec.source.channel, type=TRAJECTORY))
+    )
+    with bridge_on_graph("wd_traj_hold", [], [spec]) as (bridge, _node, fixture_node, executor):
+        received = []
+        fixture_node.create_subscription(
+            JointTrajectory, "/arm_traj", lambda m: received.append([list(p.positions) for p in m.points]), 10
+        )
+        assert spin_until(executor, lambda: bridge._act_publishers[0][1].get_subscription_count() > 0)
+
+        bridge.publish_frame({"action": np.array([[1.0, 2.0], [3.0, 4.0]])})
+        _rewind_past_timeout(bridge)
+        bridge._on_watchdog()
+
+        assert spin_until(executor, lambda: len(received) == 2), received
+        assert received == [[[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0]]]
+
+
+def test_a_trajectory_is_sent_once_while_it_plays_and_again_when_the_plan_changes():
+    # Resending it every tick would restamp it with each tick's jitter. A
+    # channel that carries one action still gets every tick.
+    from trajectory_msgs.msg import JointTrajectory
+
+    traj = act_spec("action", ["position.j1"], "/arm_traj", SafetyBehavior.HOLD)
+    traj = dataclasses.replace(
+        traj, source=dataclasses.replace(traj.source, channel=dataclasses.replace(traj.source.channel, type=TRAJECTORY))
+    )
+    grip = act_spec("action", ["position.g"], "/grip_cmd", SafetyBehavior.HOLD)
+    with bridge_on_graph("traj_once", [], [traj, grip]) as (bridge, _node, fixture_node, executor):
+        sent = []
+        fixture_node.create_subscription(
+            JointTrajectory, "/arm_traj", lambda m: sent.append([p.positions[0] for p in m.points]), 10
+        )
+        ticks = []
+        fixture_node.create_subscription(JointState, "/grip_cmd", lambda m: ticks.append(m.position[0]), 10)
+        assert spin_until(executor, lambda: all(pub.get_subscription_count() > 0 for _, pub in bridge._act_publishers))
+
+        plan = np.array([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
+        for k in range(3):
+            bridge.publish_frame({"action": plan[k:]})  # the runner plays one row per tick
+        bridge.publish_frame({"action": np.array([[7.0, 70.0], [8.0, 80.0]])})  # a new chunk arrived
+
+        assert spin_until(executor, lambda: len(ticks) == 4 and len(sent) >= 2), (ticks, sent)
+        assert sent == [[1.0, 2.0, 3.0], [7.0, 8.0]]
+        assert ticks == [10.0, 20.0, 30.0, 70.0]
 
 
 def test_watchdog_never_armed_never_fires():

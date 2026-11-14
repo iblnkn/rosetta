@@ -18,7 +18,7 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.errors` | `ContractValidationError` | Raised for any invalid contract. |
 | `rosetta.plugins` | `load_entry_point_plugins`, `resolve_entry_point`, `instantiate_entry_point`, `protocol_problems` | Entry-point loading shared by every registry. `instantiate_entry_point` resolves one class by name, constructs it with no arguments and checks it against a protocol, naming each missing or non-callable member. |
 | `rosetta.operators` | `Operator`, `OperatorContext`, `Invertibility`, `register_operator`, `OPERATOR_ENTRY_POINT_GROUP` | Operator plugins for `apply`. |
-| `rosetta.codecs` | `register_decoder`, `register_encoder`, `load_codec_plugins`, `DecoderFn`, `EncoderFn`, `SUPPORTED_NUMERIC_DTYPES`, `CODEC_ENTRY_POINT_GROUP` | The codec registry, keyed by message type, and codec plugins. |
+| `rosetta.codecs` | `register_decoder`, `register_encoder`, `load_codec_plugins`, `DecoderFn`, `EncoderFn`, `Timed`, `SUPPORTED_NUMERIC_DTYPES`, `CODEC_ENTRY_POINT_GROUP` | The codec registry, keyed by message type, and codec plugins. |
 | `rosetta.frames.codecs` | `decode_value`, `encode_value`, `host_only_reason`, `NonFiniteActionError` | The message to array boundary. `encode_value` raises `NonFiniteActionError` for a NaN or Inf action value. |
 | `rosetta.frames.layout` | `FrameLayout`, `KeyLayout`, `SpecSlice` | The positional layout of stream specs within frame keys. `FrameLayout.assemble` builds a frame from per-spec values and zero-fills missing ones, or with `fill_missing=False` leaves out every key with a missing value. `FrameLayout.split` cuts an action frame into per-spec `float64` vectors. `FrameLayout.features` gives each key's dtype, shape and names, in the shape of LeRobot's dataset features. |
 | `rosetta.contract.naming` | `IMAGE_KEY_PREFIX` | `IMAGE_KEY_PREFIX` is `observation.images.`, the one spelling the contract reads a meaning from. |
@@ -54,7 +54,7 @@ The registries load plugins from the entry-point groups listed in
 |---|---|---|
 | `sample_frame(*, fill_missing=True)` | method | Returns the current observation frame, `{contract_key: np.ndarray \| str}`. A stream with no data zero-fills. With `fill_missing=False` its key is left out. |
 | `warmed_up` | property | `True` once every observation stream has delivered at least one value. |
-| `publish_frame(action_frame)` | method | Publishes one action frame, `{contract_key: np.ndarray}`, and returns it. |
+| `publish_frame(action_frame)` | method | Publishes one action frame, `{contract_key: np.ndarray}`, and returns it. A value may be `(n, dim)` rows: the action playing now, then the ones planned after it, one per tick. A channel whose type takes rows publishes them all, and every other channel publishes row 0. |
 | `send_safety_action()` | method | Publishes the contract's safety action. |
 | `clock` | property | The `RobotClock` the robot runs on. |
 

@@ -57,7 +57,9 @@ from ..arrays import is_device_array
 from ..codecs import (
     DECODER_DEVICE_CAPABLE,
     DECODERS,
+    ENCODER_TAKES_ROWS,
     ENCODERS,
+    Timed,
     load_codec,
     width_mismatch_message,
 )
@@ -69,6 +71,7 @@ __all__ = [
     "decode_value",
     "encode_value",
     "host_only_reason",
+    "takes_rows",
 ]
 
 if TYPE_CHECKING:
@@ -89,6 +92,14 @@ def _resolve_codec(inline_path: str | None, type_str: str, registry: dict[str, C
     if fn is None:
         raise ValueError(f"No {role} registered for message type: {type_str}")
     return fn
+
+
+def takes_rows(spec: "ActionStreamSpec") -> bool:
+    """Whether ``spec``'s encoder takes rows: a registered ``rows=True`` encoder (a trajectory), never an inline one."""
+    if spec.source.channel.encoder:
+        return False
+    discover_codecs()
+    return spec.source.channel.type in ENCODER_TAKES_ROWS
 
 
 def host_only_reason(spec: "ObservationStreamSpec | ActionStreamSpec") -> str | None:
@@ -150,6 +161,10 @@ def decode_value(msg, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
     """
     fn = _resolve_codec(spec.source.channel.decoder, spec.source.channel.type, DECODERS, "decoder")
     val = fn(msg, spec)
+    if isinstance(val, Timed):
+        # Each row is one value in time: the same pipeline and gate, row by row.
+        rows = np.stack([_finish_decode(row, spec) for row in val.rows])
+        return Timed(np.asarray(val.offsets_ns, np.int64), rows)
     return _finish_decode(val, spec)
 
 
@@ -213,6 +228,11 @@ def encode_value(
     """
     Encode an action, or the actions from now on, into a message.
 
+    ``action_vec`` is one action, or ``(n, dim)`` rows: the action to play
+    now and the ones planned after it, one per tick. A type registered with
+    ``rows=True`` (a trajectory) encodes every row. Any other type, and an
+    inline ``encoder:``, encodes row 0.
+
     Payload-first, like :func:`decode_value` and the registered
     :data:`EncoderFn` callables this dispatches to.
 
@@ -245,8 +265,13 @@ def encode_value(
             no encoder is found for the message type
 
     """
+    if isinstance(action_vec, Timed):
+        action_vec = action_vec.rows  # a decoded trajectory passed straight through (a teleop forward)
     action_vec = np.asarray(action_vec, dtype=np.float64)
     if action_vec.ndim == 2:
+        if takes_rows(spec):
+            rows = np.stack([_check_action(row, spec) for row in action_vec])
+            return _resolve_codec(None, spec.source.channel.type, ENCODERS, "encoder")(rows, spec, stamp_ns)
         action_vec = action_vec[0]  # a type that carries one action takes the one playing now
     action_vec = _check_action(action_vec, spec)
     fn = _resolve_codec(spec.source.channel.encoder, spec.source.channel.type, ENCODERS, "encoder")

@@ -44,7 +44,7 @@ from rosidl_runtime_py.utilities import get_message
 
 from rosetta.contract.schema import Channel, SafetyBehavior
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
-from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason
+from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason, takes_rows
 from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.recording import TaskSource, warmed_up
@@ -170,6 +170,9 @@ class TopicBridge:
         # stale read only delays or advances one safety action by one tick.
         self._last_action_ns: int | None = None
         self._last_sent: list[np.ndarray | None] = []
+        # Per trajectory channel: the rows last sent, and how many of them
+        # have played since (one per published frame). None: nothing to continue.
+        self._sent_rows: list[tuple[np.ndarray, int] | None] = []
 
         # Host node, set in setup() and cleared in teardown().
         self._node: LifecycleNode | None = None
@@ -227,6 +230,7 @@ class TopicBridge:
             )
             self._act_publishers.append((spec, pub))
         self._last_sent = [None] * len(self._act_publishers)
+        self._sent_rows = [None] * len(self._act_publishers)
 
         # The period comes from contract fps because the timer and the timeout
         # check both run on the ROS clock, which honors use_sim_time and /clock.
@@ -281,6 +285,7 @@ class TopicBridge:
         self._missing_streams.clear()
         self._ingest.reset()
         self._last_sent = []
+        self._sent_rows = []
         self._task, self._task_from = TaskSource(), None
         self._last_action_ns = None
         self._node = None
@@ -325,6 +330,7 @@ class TopicBridge:
         for pub, msg in to_publish:
             pub.publish(msg)
         self._last_action_ns = None
+        self._sent_rows = [None] * len(self._act_publishers)  # a safety command replaced any trajectory
 
     def reset_state(self) -> None:
         """Clear episode-specific state between policy runs, keeping ROS entities.
@@ -347,6 +353,7 @@ class TopicBridge:
         self._last_action_ns = None
         # Drop the hold cache too, so a new episode never holds a stale command.
         self._last_sent = [None] * len(self._act_publishers)
+        self._sent_rows = [None] * len(self._act_publishers)
 
     # -------------------- Observation / Action --------------------
 
@@ -413,7 +420,12 @@ class TopicBridge:
         ``safety: hold``) therefore only ever holds fully validated frames.
 
         Args:
-            action_frame: ``{contract_key: np.ndarray}`` for this tick.
+            action_frame: ``{contract_key: np.ndarray}`` for this tick: one
+                action, or ``(n, dim)`` rows, the action playing now and the
+                ones after it. A trajectory channel publishes every row when
+                they stop continuing the trajectory it last sent, and
+                nothing while its controller plays that one. The rest
+                publish row 0, which is also what ``safety: hold`` holds.
 
         Returns:
             The same ``action_frame`` object, unchanged, for call chaining.
@@ -429,9 +441,18 @@ class TopicBridge:
         stamp_ns = self._node.get_clock().now().nanoseconds
         per_spec = self._act_layout.split(action_frame)
 
+        # A trajectory channel whose controller is already playing these rows
+        # gets nothing new: it plays the trajectory it was sent on its own
+        # clock, and resending it each tick would restamp it with each tick's
+        # jitter. It is sent again when the plan changes (a new chunk).
+        playing = [self._continues(i, per_spec[i]) for i in range(len(per_spec))]
+
         # Phase 1: encode everything. A raise here leaves nothing published.
         try:
-            messages = [encode_value(per_spec[i], spec, stamp_ns) for i, (spec, _) in enumerate(self._act_publishers)]
+            messages = [
+                None if playing[i] else encode_value(per_spec[i], spec, stamp_ns)
+                for i, (spec, _) in enumerate(self._act_publishers)
+            ]
         except NonFiniteActionError as e:
             self._node.get_logger().error(f"Dropping action frame: {e}", throttle_duration_sec=1.0)
             return action_frame
@@ -440,11 +461,17 @@ class TopicBridge:
         # their publish() is a silent no-op. That keeps the hold cache and the
         # watchdog arm reflecting only commands that actually reached the wire.
         published = False
-        for i, (_, pub) in enumerate(self._act_publishers):
+        for i, (spec, pub) in enumerate(self._act_publishers):
             if not pub.is_activated:
                 continue
-            pub.publish(messages[i])
-            self._last_sent[i] = per_spec[i]
+            value = per_spec[i]
+            if playing[i]:
+                sent, played = self._sent_rows[i]
+                self._sent_rows[i] = (sent, played + 1)
+            else:
+                pub.publish(messages[i])
+                self._sent_rows[i] = (value, 0) if value.ndim == 2 and takes_rows(spec) else None
+            self._last_sent[i] = value if value.ndim == 1 else value[0]  # hold the one playing now
             published = True
 
         if published:
@@ -452,6 +479,14 @@ class TopicBridge:
         return action_frame
 
     # -------------------- Private --------------------
+
+    def _continues(self, i: int, value: np.ndarray) -> bool:
+        """Whether ``value``, rows for trajectory channel ``i``, is the rest of the trajectory it last sent."""
+        if value.ndim != 2 or self._sent_rows[i] is None:
+            return False
+        sent, played = self._sent_rows[i]
+        rest = sent[played + 1 :]
+        return len(rest) >= len(value) and np.array_equal(value, rest[: len(value)])
 
     def _should_use_watchdog(self) -> bool:
         """True unless there is nothing to guard: no action specs, or all ``safety: none``."""

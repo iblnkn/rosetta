@@ -40,6 +40,15 @@ Forthcoming
   ``frame_digest`` hashes what a policy sees from a contract: the fps and each
   stream's key, dtype, shape and ``apply``, not its channel, select names or
   alignment.
+* **An action frame may carry what comes next.** ``FrameIO.publish_frame``
+  takes ``(n, dim)`` rows, the action playing now and the ones planned after
+  it, and the chunk runner publishes its queue that way each tick
+  (``ChunkScheduler.pop`` returns it). An encoder registered with
+  ``rows=True`` gets every row, so a trajectory controller plays the chunk on
+  its own clock; every other encoder gets the action playing now. A decoder
+  may return ``rosetta.codecs.Timed`` for a message that carries values in
+  time, and ``StreamBuffer`` serves each tick the row in force, so such a
+  recording ports to the action playing at each tick.
 * **The chunk runner is core's.** ``rosetta.policies.chunk_runner.ChunkPolicyRunner``,
   registered as ``chunk``, plays action chunks from a model behind an
   ``InferenceLink``, for any framework whose model answers an

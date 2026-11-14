@@ -19,7 +19,6 @@ included.
 | `sensor_msgs/msg/CompressedImage` | `video` or `depth` | not used | Whole image, decoded with OpenCV (`cv2`, required). On a `video` key, channel order comes from the `format` string, BGR when it names none. On a `depth` key, a 16-bit PNG from `compressed_image_transport` (`16UC1`, millimetres) or `compressed_depth_image_transport` (`16UC1`, or `32FC1` stored as inverse depth, where no return decodes to NaN); output is `(h, w, 1)` float32 metres. The `rvl` codec is not decoded. |
 | `tensor_msgs/msg/ExperimentalTensor` | `float32` | not used | Whole tensor, at the source's `shape`, which must equal the message's. Message dtypes `uint8`, `int8`, `int16`, `int32`, `int64`, `float16`, `float32`, `float64` and `bool`, one lane. `bfloat16` only in device memory. Empty `strides` means row-major. Cast to the source's `dtype`. From ros2/rosidl_buffer_backends, which RoboStack does not package. |
 | `sensor_msgs/msg/JointState` | `float64` | required | `position.<joint>`, `velocity.<joint>`, `effort.<joint>`. A bare `<joint>` means position. Joints are looked up by name. |
-| `trajectory_msgs/msg/JointTrajectory` | `float64` | required | First point only. `position.<joint>`, `velocity.<joint>`, `acceleration.<joint>`, `effort.<joint>`. The plurals `positions`, `velocities` and `accelerations` work too. A bare `<joint>` means position. |
 | `control_msgs/msg/MultiDOFCommand` | `float64` | required | `values.<dof>`, `values_dot.<dof>`. A bare `<dof>` means `values`. |
 | `sensor_msgs/msg/Joy` | `float32` | required | `axes.<i>`, `buttons.<i>`. A bare `<i>` means `axes`, and YAML needs it quoted (`'0'`), since every `select` entry must be a string. Buttons decode as floats. |
 | `sensor_msgs/msg/Imu` | `float64` | required | Dotted path from the message root, such as `orientation.x` or `angular_velocity.z`. |
@@ -56,7 +55,7 @@ encoder.
 | Type | `select` | Header stamp | Notes |
 |---|---|---|---|
 | `sensor_msgs/msg/JointState` | required | set | Each selected field must cover every named joint. Unselected fields stay empty. |
-| `trajectory_msgs/msg/JointTrajectory` | required | set | One point, `time_from_start` zero. Full coverage, as for `JointState`. |
+| `trajectory_msgs/msg/JointTrajectory` | required | set | One point per action, row `i` due `i + 1` ticks after the stamp. Full coverage, as for `JointState`. |
 | `control_msgs/msg/MultiDOFCommand` | required | none | Full coverage, as for `JointState`. |
 | `sensor_msgs/msg/Joy` | required | set | Each array is sized to its highest selected index. Gaps are zero. Buttons are rounded to the nearest integer. |
 | `geometry_msgs/msg/Twist` | required | none | Dotted path, as for decoding. |
@@ -67,6 +66,16 @@ encoder.
 
 The stamp is the node clock at publish time. Coverage, width and the
 one-value rule fail the encode, not the load.
+
+`JointTrajectory` is the one type that takes several actions. The chunk
+runner hands over the action playing now and the rest of its chunk each
+tick. A `JointTrajectory` channel publishes them as one trajectory when the
+plan changes (a new chunk arrives) and nothing while the controller plays
+it, so the controller keeps time and each tick's jitter never reaches it.
+Every other type publishes the action playing now, every tick. Teleop and the safety action publish one point. The
+first point is due one tick after the stamp because
+`joint_trajectory_controller` rejects a stamped trajectory that has already
+ended when it arrives.
 
 Encoding runs the inverse `apply` pipeline, then a width check, then a
 finiteness check. A live action frame with NaN or Inf in any value is
@@ -123,13 +132,16 @@ A source of that type then declares `select: [x, y, z]` to make it three wide.
 | `override` | Replace the codec already registered for `type_str`. Without it, a second registration is a `ValueError`. With it and nothing registered, also a `ValueError`. |
 | `requires_select` | A source of this type without `select` fails at load. |
 
-`register_encoder(type_str, *, override=False, requires_select=False)` takes
-the same arguments without `dtype`.
+`register_encoder(type_str, *, override=False, requires_select=False, rows=False)`
+takes the same arguments without `dtype`. With `rows=True` the encoder gets
+`(n, dim)` rows, the action playing now and the ones planned after it, one
+per tick at the contract's fps. Without it the encoder gets the action
+playing now.
 
 | Function | Signature | Returns |
 |---|---|---|
-| Decoder | `fn(msg, spec)` | A numpy array as wide as the source, or a `str`. `None` is an error. |
-| Encoder | `fn(values, spec, stamp_ns=None)` | A message. `values` is a float64 array that already ran the inverse `apply` pipeline and passed the width and finiteness checks. |
+| Decoder | `fn(msg, spec)` | A numpy array as wide as the source, or a `str`. A message that carries values in time returns `rosetta.codecs.Timed(offsets_ns, rows)`: row `i` is the value from `offsets_ns[i]` after the message's stamp, and each tick gets the latest row whose time has come. `None` is an error. |
+| Encoder | `fn(values, spec, stamp_ns=None)` | A message. `values` is a float64 array that already ran the inverse `apply` pipeline and passed the width and finiteness checks, `(n, dim)` for an encoder registered with `rows=True`. |
 
 `spec.names` is the `select` list as a tuple, empty without `select`.
 `spec.dim` is the source's width. `spec.source.channel` is the parsed
