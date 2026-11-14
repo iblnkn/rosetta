@@ -17,10 +17,12 @@
 import numpy as np
 import pytest
 import torch
+from lerobot.datasets.compute_stats import compute_relative_action_stats
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
 from lerobot.policies.factory import make_policy
+from lerobot.policies.flux3.configuration_flux3 import Flux3Config
 from memory_reader import MemoryReader, PortedFramesReader
 
 from lerobot_dataset_rosetta.view import (
@@ -71,6 +73,13 @@ def test_windows_follow_the_policy_config(episodes):
         "observation.state": [-1, 0],
         "action": list(range(-1, 7)),
     }
+    # FLUX 3 asks images and state for different histories, as LeRobot's resolve_delta_timestamps reads them.
+    flux3 = Flux3Config()
+    assert policy_windows(flux3, features) == {
+        "observation.images.cam": list(flux3.image_observation_delta_indices),
+        "observation.state": list(flux3.state_observation_delta_indices),
+        "action": list(flux3.action_delta_indices),
+    }
 
 
 @pytest.mark.parametrize("config", [_act, _diffusion], ids=["act", "diffusion"])
@@ -95,6 +104,38 @@ def test_metadata_and_stats(episodes):
     assert 0 <= float(cam["min"].min()) <= float(cam["max"].max()) <= 1
     states = np.stack([f["observation.state"] for e in episodes for f in e])
     np.testing.assert_allclose(meta.stats["observation.state"]["mean"].numpy(), states.mean(axis=0), rtol=1e-6)
+
+
+@pytest.mark.parametrize("exclude_second", [False, True], ids=["all-relative", "second-absolute"])
+def test_a_relative_action_policy_gets_relative_action_stats_as_lerobot_computes_them(episodes, exclude_second):
+    # No ported dataset to run lerobot-edit-dataset on, so the view computes them with LeRobot's own function.
+    reader = MemoryReader(episodes)
+    names = reader.features()["action"]["names"]
+    cfg = _act()
+    cfg.use_relative_actions = True
+    cfg.relative_exclude_joints = [names[1]] if exclude_second else []
+    stats = LeRobotView(reader, cfg, use_imagenet_stats=False).meta.stats["action"]
+
+    frames = [f for e in episodes for f in e]
+    expected = compute_relative_action_stats(
+        {
+            "action": np.stack([f["action"] for f in frames]).astype(np.float32),
+            "observation.state": np.stack([f["observation.state"] for f in frames]).astype(np.float32),
+            "episode_index": np.array([e for e, frames_e in enumerate(episodes) for _ in frames_e]),
+        },
+        reader.features(),
+        cfg.chunk_size,
+        cfg.relative_exclude_joints,
+    )
+    assert set(stats) == set(expected)
+    for name, value in expected.items():
+        np.testing.assert_allclose(stats[name].numpy(), value, rtol=1e-6, err_msg=name)
+
+
+def test_an_absolute_action_policy_keeps_the_readers_action_stats(episodes):
+    actions = np.stack([f["action"] for e in episodes for f in e])
+    stats = LeRobotView(MemoryReader(episodes), _act(), use_imagenet_stats=False).meta.stats["action"]
+    np.testing.assert_allclose(stats["mean"].numpy(), actions.mean(axis=0), rtol=1e-6)
 
 
 def test_imagenet_stats_replace_camera_stats(episodes):

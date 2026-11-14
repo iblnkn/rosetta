@@ -4,6 +4,13 @@ Changelog for package lerobot_dataset_rosetta
 
 Forthcoming
 -----------
+* ``rosetta-lerobot-train`` copies the contract beside the EMA weights too
+  (``pretrained_model_ema/``), so either set deploys with
+  ``policy_runner_node``, and copies it on the main process only.
+* Fixed: ``policy_windows`` is LeRobot's own ``resolve_delta_timestamps``,
+  not a copy of it, so a policy that asks images and state for different
+  histories (FLUX 3, LingBot-VLA v2) gets them. The copy gave state the
+  image window.
 * A ``dtype: depth`` key writes a LeRobot depth map: a ``video`` feature of
   one channel, encoded with ``DepthEncoderConfig`` within the contract's
   ``range`` (every depth key must share one). ``LeRobotView`` leaves depth

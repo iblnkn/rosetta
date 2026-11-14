@@ -278,7 +278,7 @@ class GoodReader:
     def stats(self):
         pass
 
-    def read(self, indices):
+    def read(self, indices, *, keys=None):
         return []
 
 

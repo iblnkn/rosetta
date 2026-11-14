@@ -178,10 +178,10 @@ class RerunReader:
         self._prepared()
         return load_stats(self._entry(), self._contract_path, segments=self._kept)
 
-    def read(self, indices: Sequence[int]) -> list[dict[str, Any]]:
-        """The samples at ``indices``, fetched in one catalog query."""
+    def read(self, indices: Sequence[int], *, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
+        """The samples at ``indices``, fetched in one catalog query; ``keys`` fetches only those contract keys."""
         frames = self._prepared()
-        return [self._numbered(frame) for frame in frames.read([self._rows[i] for i in indices])]
+        return [self._numbered(frame) for frame in frames.read([self._rows[i] for i in indices], keys)]
 
     def stream(self, *, seed: int, epoch: int, worker: tuple[int, int]) -> Iterator[dict[str, Any]]:
         """Every sample once, in the order of this reader's ``shuffle``, the share of DataLoader worker ``worker``."""

@@ -140,6 +140,13 @@ def test_trains_act_from_a_frame_reader_and_keeps_the_contract(tmp_path, monkeyp
     assert checkpoint_contract(str(pretrained)) == pretrained / "rosetta_contract.yaml"
 
 
+def test_an_ema_run_keeps_the_contract_beside_the_averaged_weights_too(tmp_path, monkeypatch):
+    # LeRobot writes the EMA weights as a second pretrained_model_ema/; deploying them needs the contract as well.
+    last = _train(tmp_path, monkeypatch, "--ema.type=constant") / "checkpoints" / "last"
+    for pretrained in (last / "pretrained_model", last / "pretrained_model_ema"):
+        assert (pretrained / "rosetta_contract.yaml").read_text() == CONTRACT
+
+
 def test_holds_out_episodes_and_computes_an_eval_loss(tmp_path, monkeypatch, capfd):
     """--dataset.eval_split works as it does on a ported dataset: one of the two episodes is held out."""
     _train(tmp_path, monkeypatch, "--dataset.eval_split=0.5", "--eval_steps=1")

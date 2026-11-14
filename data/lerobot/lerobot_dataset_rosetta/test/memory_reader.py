@@ -57,8 +57,12 @@ class MemoryReader:
     def stats(self):
         return frame_stats([f for e in self.episodes for f in e], self.layout)
 
-    def read(self, indices):
-        return [self._sample(int(i)) for i in indices]
+    def read(self, indices, *, keys=None):
+        samples = [self._sample(int(i)) for i in indices]
+        if keys is None:
+            return samples
+        keep = set(keys) | {"episode_index", "frame_index", "index", "timestamp", "task", "task_index"}
+        return [{k: v for k, v in sample.items() if k in keep} for sample in samples]
 
     def _sample(self, index):
         tasks = list(self.info().tasks)

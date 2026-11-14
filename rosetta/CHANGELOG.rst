@@ -16,6 +16,8 @@ Forthcoming
   the reply lands), in robot units, for a model that continues it. The
   reply's row 0 lines up with the plan's. ``rosetta.policies.link_io`` is
   what a runner sends its model and accepts back.
+* ``FrameReader.read`` takes ``keys=`` to read only some keys of each
+  sample. Breaking: a frame reader must accept ``keys``.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
   ``InferenceLink.capabilities()`` give a ``ModelCapabilities``
   (``rosetta.policies.inference``): observation frames, the steps of each

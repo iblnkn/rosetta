@@ -491,6 +491,27 @@ def test_rerun_reader_streams_the_samples_it_reads(tasked_dataset, contract_path
             np.testing.assert_array_equal(sample[key], other[key], err_msg=f"{sample['index']} {key}")
 
 
+def test_rerun_reader_reads_only_the_keys_asked_for(tasked_dataset, contract_path, catalog_url):
+    """read(keys=) is a projection: the same samples, numbered alike, with only those keys' values."""
+    from rerun_rosetta.reader import RerunReader
+
+    _, name = tasked_dataset
+    reader = RerunReader(catalog_url=catalog_url, dataset=name, contract=contract_path, shuffle="none")
+    reader.prepare({"action": range(3)})
+    indices = range(min(5, reader.info().num_frames))
+    full = reader.read(indices)
+    some = reader.read(indices, keys=["action", "observation.state"])
+    for whole, part in zip(full, some, strict=True):
+        assert "observation.images.cam" not in part
+        assert (part["index"], part["episode_index"], part["task"]) == (
+            whole["index"],
+            whole["episode_index"],
+            whole["task"],
+        )
+        for key in ("action", "observation.state"):
+            np.testing.assert_array_equal(part[key], whole[key])
+
+
 def test_rerun_reader_refuses_task_topics(tmp_path):
     from rerun_rosetta.reader import RerunReader
 
