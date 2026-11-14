@@ -1,7 +1,7 @@
 # Interfaces
 
 The `rosetta_interfaces` package holds every Rosetta ROS 2 interface: three
-actions, three services and nine messages. The nodes also use
+actions, three services and eleven messages. The nodes also use
 `std_srvs/srv/Trigger`, `std_srvs/srv/SetBool` and `std_msgs/msg/Int8`. Which
 node serves what is on [Nodes](nodes.md). The `ManageHILEpisode` family belongs to
 the human-in-the-loop manager in
@@ -74,6 +74,7 @@ Server: `policy_runner_node`, as `/run_policy` by default.
 | `published_actions` | uint32 | Actions published so far in this run. |
 | `queue_depth` | uint32 | Actions waiting in the runner's queue. |
 | `inference_s` | float64 | Seconds the last inference request took to answer. Zero before the first reply. |
+| `language` | `diagnostic_msgs/KeyValue`[] | The text the model last predicted beside its actions, keyed by annotation style (LeRobot's `subtask`, `plan`, `memory`). Empty unless the model predicts language. |
 
 ### ManageHILEpisode
 
@@ -140,6 +141,28 @@ result, the `OUTCOME_*` values on `ManageHILEpisodeResult` and
 `ManageHILEpisodeStatus`, and the `CONTROL_*` values on `ManageHILEpisodeStatus`.
 `ros2 interface show` on the message lists them.
 
+### Questions for a policy
+
+`policy_runner_node` takes a question for its model on `~/query` and answers
+on `~/answer`. The model answers about the robot's current observation while
+the robot keeps playing its actions.
+
+`PolicyQuery`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `query_id` | string | Echoed in the answer. |
+| `kind` | string | `vqa`, a question about the scene, or `next_subtask`, a goal whose next subtask the model names (`QUERY_VQA`, `QUERY_NEXT_SUBTASK`). |
+| `text` | string | The question, or the goal. |
+
+`PolicyAnswer`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `query_id` | string | The `query_id` of the question this answers. |
+| `answer` | string | The model's answer. Empty when `error` is set. |
+| `error` | string | Why there is no answer: no run in progress, a newer question took its place, the runner or the model answers no questions. Empty otherwise. |
+
 ### Inference messages
 
 A policy runner publishes `InferenceRequest` on `<inference node>/request`,
@@ -154,6 +177,8 @@ See [inference_node](nodes.md#inference_node).
 | `session_id` | string | The run the request belongs to. A new one resets the model's state. |
 | `request_id` | string | Echoed in the reply. |
 | `task` | string | The task the policy is conditioned on. |
+| `query_kind` | string | `vqa` or `next_subtask` (`QUERY_VQA`, `QUERY_NEXT_SUBTASK`, LeRobot's kinds) for a question about the observation instead of a request for actions. Empty otherwise. |
+| `query_text` | string | The question, or the goal for `next_subtask`. Empty unless `query_kind` is set. |
 | `image_keys` | string[] | The contract key of each image, such as `observation.images.<camera>`. |
 | `images` | `sensor_msgs/Image`[] | One per image key, HWC, with the encoding its dtype and channel count give: `mono8`, `rgb8` or `rgba8` for uint8, `32FC1` for a float32 depth map in metres. |
 | `vector_keys` | string[] | The contract key of each vector, such as `observation.state`. |
@@ -174,6 +199,7 @@ See [inference_node](nodes.md#inference_node).
 | `action_dim` | uint32 | Columns in `actions`. |
 | `execution_steps` | uint32 | Leading rows of `actions` to play. |
 | `actions` | float32[] | Robot units, row-major, `steps` by `action_dim`. |
+| `language` | `diagnostic_msgs/KeyValue`[] | The text the model predicted beside its actions, keyed by annotation style in LeRobot's names: `subtask`, `plan`, `memory`. Empty unless the model predicts language. |
 | `error` | string | Why the request failed. Empty otherwise. |
 
 The chunk runner fills the plan on every request after its first. A model
@@ -192,4 +218,6 @@ runner that starts later still reads what the node loaded:
 | `description` | string | One line for a log: framework, checkpoint, inputs, outputs, chunk size. |
 | `observation_frames` | uint32 | Frames each request should carry, the current one included. Rosetta sends one. |
 | `execution_steps` | uint32 | Rows of each chunk to play. 0 when unknown. |
+| `language` | bool | The model predicts text beside its actions. |
+| `query_kinds` | string[] | The questions it answers, `InferenceRequest` `QUERY_*` values. |
 | `contract` | string | The contract the model reports it was trained on, as YAML. Empty when it reports none. |

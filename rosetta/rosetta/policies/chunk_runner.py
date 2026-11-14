@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable
 from typing import Optional
 
 from rosetta.contract.schema import Contract
@@ -60,6 +61,7 @@ from rosetta.frames.recording import TaskSource
 from .chunking import ChunkScheduler, Observation
 from .inference import InferenceRequest
 from .link_io import (
+    check_answer,
     check_model,
     check_reply,
     declare_inference_node,
@@ -86,6 +88,8 @@ class ChunkPolicyRunner:
         self._observations: dict[str, str] = {}  # observation key -> 'image' | 'numeric' | 'string'
         self._scheduler: Optional[ChunkScheduler] = None
         self._published = 0
+        self._language: dict[str, str] = {}  # the text the model last predicted, this run
+        self._run: Optional[_Run] = None  # the run in progress, which serves questions
         self._halt = threading.Event()
 
     # -------------------- Lifecycle --------------------
@@ -128,6 +132,7 @@ class ChunkPolicyRunner:
         """Play chunks until ``stop_event`` is set or the run fails."""
         self._halt.clear()
         self._published = 0
+        self._language = {}
         try:
             caps = self._link.capabilities()
         except TimeoutError as e:
@@ -139,6 +144,7 @@ class ChunkPolicyRunner:
         scheduler = self._make_scheduler(frames.clock)
         self._scheduler = scheduler
         run = _Run(self, scheduler, frames, task)
+        self._run = run
         worker = threading.Thread(target=run.work, args=(self._halt,), name="chunk_inference", daemon=True)
         worker.start()
         holding = False
@@ -160,19 +166,35 @@ class ChunkPolicyRunner:
         finally:
             self._halt.set()
             worker.join(THREAD_JOIN_TIMEOUT_SEC)
+            self._run = None
+            run.drop_question("The policy run ended")
         if failed:
             return RunnerResult(False, scheduler.failure)
         return RunnerResult(True, "Stopped")
+
+    def ask(self, query_id: str, kind: str, text: str, answer: Callable[[str, str, str], None]) -> None:
+        """Put a question to the model (see :class:`~.protocols.AnswersQueries`).
+
+        Served by the run's worker between chunks, from the newest observation,
+        so it never moves the robot or its queue and never overlaps a chunk
+        request: the inference node keeps only the newest request waiting.
+        """
+        run = self._run
+        if run is None:
+            answer(query_id, "", "No policy run is in progress")
+            return
+        run.ask((query_id, kind, text, answer))
 
     def request_stop(self) -> None:
         """End the tick loop and the worker; ``run`` clears this on entry."""
         self._halt.set()
 
     def feedback(self) -> RunnerFeedback:
+        """Queued actions, actions published this run, and the text the model last predicted."""
         scheduler = self._scheduler
         if scheduler is None:
-            return RunnerFeedback(0, self._published)
-        return RunnerFeedback(scheduler.qsize(), self._published, scheduler.last_turnaround)
+            return RunnerFeedback(0, self._published, language=dict(self._language))
+        return RunnerFeedback(scheduler.qsize(), self._published, scheduler.last_turnaround, dict(self._language))
 
     # -------------------- Internals --------------------
 
@@ -219,6 +241,8 @@ class _Run:
         self._session = uuid.uuid4().hex
         self._lock = threading.Lock()
         self._latest: tuple[Observation, dict] | None = None
+        self._question: tuple[str, str, str, Callable[[str, str, str], None]] | None = None
+        self._question_turn = False  # a chunk was delivered since the last question
 
     def observe(self, frame: dict) -> None:
         """Keep ``frame`` as the newest observation, dated now on the robot clock, and follow its task."""
@@ -229,6 +253,19 @@ class _Run:
         observation = self._scheduler.observe(self._scheduler.clock())
         with self._lock:
             self._latest = (observation, frame)
+
+    def ask(self, question: tuple[str, str, str, Callable[[str, str, str], None]]) -> None:
+        """Wait ``question`` for the worker; a question still waiting is superseded."""
+        with self._lock:
+            older, self._question = self._question, question
+        if older is not None:
+            older[3](older[0], "", "Superseded by a newer question")
+
+    def drop_question(self, why: str) -> None:
+        with self._lock:
+            question, self._question = self._question, None
+        if question is not None:
+            question[3](question[0], "", why)
 
     def work(self, halt: threading.Event) -> None:
         """Send requests and queue replies until ``halt`` or a failure. Anything that goes wrong ends the run."""
@@ -244,6 +281,16 @@ class _Run:
             wants_chunk = scheduler.wants_chunk()
             with self._lock:
                 latest, self._latest = self._latest, None
+                question = None
+                # A question goes when no chunk is wanted, or right after a chunk
+                # was delivered: it waits at most one chunk, and delays one by at
+                # most one answer. Either way it is the only request in flight.
+                if latest is not None and (not wants_chunk or self._question_turn):
+                    question, self._question = self._question, None
+            if question is not None:
+                self._question_turn = False
+                self._answer(question, latest[1], halt)
+                continue
             if latest is None or not wants_chunk:
                 halt.wait(WORKER_IDLE_SEC)
                 continue
@@ -270,3 +317,25 @@ class _Run:
                 scheduler.fail(problem)
                 return
             scheduler.deliver(request, reply.actions, reply.execution_steps)
+            self._question_turn = True
+            if reply.language:
+                self._runner._language = dict(reply.language)
+
+    def _answer(self, question, frame: dict, halt: threading.Event) -> None:
+        """Put ``question`` to the model about ``frame`` and call back with its answer."""
+        query_id, kind, text, answer = question
+        request = InferenceRequest(
+            session_id=self._session,
+            request_id=uuid.uuid4().hex,
+            task=self._task.task,
+            features=self._runner._features(frame),
+            query_kind=kind,
+            query_text=text,
+        )
+        try:
+            reply = self._runner._link.infer(request)
+        except TimeoutError as e:
+            answer(query_id, "", str(e))
+            return
+        problem = check_answer(reply, kind)
+        answer(query_id, "" if problem else reply.language[kind], problem)

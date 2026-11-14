@@ -22,10 +22,12 @@ anything else is refused with its shape named.
 import numpy as np
 import pytest
 
-from rosetta.policies.inference import InferenceRequest, ModelCapabilities
+from rosetta.policies.inference import InferenceReply, InferenceRequest, ModelCapabilities
 from rosetta_ros.inference_msgs import (
     capabilities_from_msg,
     capabilities_to_msg,
+    reply_from_msg,
+    reply_to_msg,
     request_from_msg,
     request_to_msg,
 )
@@ -72,10 +74,36 @@ def test_an_array_the_transport_does_not_carry_is_refused_by_name(value):
         request_to_msg(InferenceRequest("s", "r1", "", {"observation.odd": value}))
 
 
+@pytest.mark.parametrize("language", [{}, {"subtask": "grasp the cube", "plan": "grasp, lift, place"}])
+def test_a_reply_round_trips_its_actions_and_predicted_text_by_style(language):
+    actions = np.arange(6, dtype=np.float32).reshape(3, 2)
+    reply = reply_from_msg(reply_to_msg(InferenceReply("r1", actions, 2, language=language)))
+    np.testing.assert_array_equal(reply.actions, actions)
+    assert (reply.execution_steps, reply.language) == (2, language)
+
+
+def test_a_question_round_trips_with_its_kind_and_text():
+    request = InferenceRequest("s", "r1", "pick", {}, query_kind="vqa", query_text="how many cubes are left?")
+    back = request_from_msg(request_to_msg(request))
+    assert (back.query_kind, back.query_text) == ("vqa", "how many cubes are left?")
+
+
+def test_the_query_kinds_are_lerobots():
+    query_kind = pytest.importorskip("lerobot.inference.contracts").QueryKind
+    from rosetta_interfaces.msg import InferenceRequest as RequestMsg
+    from rosetta_interfaces.msg import PolicyQuery
+
+    lerobot = {kind.value for kind in query_kind}
+    for message in (RequestMsg, PolicyQuery):
+        assert {getattr(message, n) for n in dir(message) if n.startswith("QUERY_")} == lerobot
+
+
 def test_capabilities_round_trip_whole():
     caps = ModelCapabilities(
         observation_frames=1,
         execution_steps=50,
+        language=True,
+        query_kinds=("vqa", "next_subtask"),
         contract="robot_type: test\n",
         description="lerobot org/model: 50 steps per chunk",
     )

@@ -80,6 +80,12 @@ class InferenceRequest:
     ``features`` maps the framework's feature names to arrays. ``plan`` is
     what the robot is still playing, or ``None`` when its queue is empty; a
     model that predicts a fresh chunk ignores it.
+
+    A request with ``query_kind`` asks the model a question about the
+    observation instead of asking for actions: ``query_text`` is the
+    question, the reply has no actions, and the answer is its
+    ``language[query_kind]``. The kinds are the framework's (LeRobot's
+    ``"vqa"`` and ``"next_subtask"``). Empty on an ordinary request.
     """
 
     session_id: str
@@ -87,15 +93,26 @@ class InferenceRequest:
     task: str
     features: dict[str, Any]
     plan: Plan | None = None
+    query_kind: str = ""
+    query_text: str = ""
 
 
 @dataclass(frozen=True)
 class InferenceReply:
-    """The actions predicted for one :class:`InferenceRequest`."""
+    """The actions predicted for one :class:`InferenceRequest`.
+
+    ``actions`` is ``(steps, action_dim)`` float32 in robot units, in the
+    order the framework names its action components. The first
+    ``execution_steps`` rows are the ones to play. ``language`` is the text
+    a model predicted beside the actions, by annotation style (LeRobot's
+    ``subtask``, ``plan``, ``memory``), and is empty for a model that predicts
+    none. ``error`` is empty unless the request failed, and then says why.
+    """
 
     request_id: str
     actions: np.ndarray
     execution_steps: int
+    language: dict[str, str] = field(default_factory=dict)
     error: str = ""
 
 
@@ -106,14 +123,20 @@ class ModelCapabilities:
     ``observation_frames`` is the frames each request should carry, the
     current one included. Rosetta sends one, so a runner refuses a model
     that asks for more. ``execution_steps`` is the rows of each chunk the
-    robot plays (0 when unknown). ``contract`` is the text of the contract
-    the model was trained on, empty when none was stored with it.
-    ``description`` names the model for the run's log: the framework, the
-    checkpoint, whatever helps a person see what is running.
+    robot plays (0 when unknown). ``language`` says the model predicts text
+    beside its actions, and ``query_kinds`` the questions it answers.
+    ``contract`` is the text of the contract the model was trained on, empty
+    when none was stored with it; a model that resolves its checkpoint
+    reports it. A runner whose contract gives other frames refuses to run,
+    and one that names the values otherwise warns. ``description`` names
+    the model for the run's log: the framework, the checkpoint, whatever
+    helps a person see what is running.
     """
 
     observation_frames: int = 1
     execution_steps: int = 0
+    language: bool = False
+    query_kinds: tuple[str, ...] = ()
     contract: str = ""
     description: str = ""
 

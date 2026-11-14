@@ -8,9 +8,20 @@ Forthcoming
   seconds the last inference request took to answer.
 * **Added ``InferenceCapabilities``**, what an inference node's model is and
   takes (a description, observation frames, the rows of each chunk to play,
-  and the contract it was trained on), latched on the node's
-  ``~/capabilities``. ``InferenceRequest`` carries the ``stamp`` the runner
+  language, query kinds, and the contract it was trained on), latched on the
+  node's ``~/capabilities``. ``InferenceRequest`` carries the ``stamp`` the runner
   sent it at.
+* ``InferenceRequest`` can ask the model a question instead of asking for
+  actions: ``query_kind`` (``QUERY_VQA``, ``QUERY_NEXT_SUBTASK``, LeRobot's
+  kinds) and ``query_text``, answered on the reply's ``language`` under the
+  kind. **Added ``PolicyQuery`` and ``PolicyAnswer``** for the policy
+  runner's ``~/query`` and ``~/answer`` topics.
+* ``RunPolicy`` feedback and ``RunPolicyStatus`` carry ``language``
+  (``diagnostic_msgs/KeyValue[]``), the text the model last predicted.
+* ``InferenceReply`` carries the text a model predicted beside its actions:
+  ``language``, a ``diagnostic_msgs/KeyValue[]`` keyed by annotation style
+  (LeRobot's ``subtask``, ``plan``, ``memory``), empty for a model that
+  predicts none. The package now depends on ``diagnostic_msgs``.
 * Breaking: the HIL action is ``ManageHILEpisode`` (``ManageEpisode``
   before), with ``ManageHILEpisodeStatus`` and ``ManageHILEpisodeResult``,
   so it says which episode it manages, beside ``StartHILEpisode``.

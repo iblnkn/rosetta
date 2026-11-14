@@ -52,10 +52,10 @@ from huggingface_hub import snapshot_download
 from lerobot.configs import PreTrainedConfig
 from lerobot.configs.rewards import RewardModelConfig
 from lerobot.configs.types import FeatureType
-from lerobot.inference import ExecutionMode, FeatureSpec, ObservationSnapshot, PolicyRunner
+from lerobot.inference import ExecutionMode, FeatureSpec, ObservationSnapshot, PolicyRunner, QueryKind
 from lerobot.policies import RTCConfig
 from lerobot.processor import PolicyProcessorPipeline
-from lerobot.remote_inference.configs import ExecutionConfig, ModelConfig, ServerConfig
+from lerobot.remote_inference.configs import ExecutionConfig, LanguageConfig, ModelConfig, ServerConfig
 from lerobot.remote_inference.deployment import load_deployment
 from lerobot.rewards.factory import get_reward_model_class
 from lerobot.transport.zenoh import ZenohConfig
@@ -126,6 +126,7 @@ def load_policy(
     revision: str | None = None,
     tf32: bool | None = True,
     n_action_steps: int | None = None,
+    language: bool = False,
     rtc_mode: str = "",
     rtc_horizon: int = 10,
     robot_type: str = "",
@@ -153,6 +154,7 @@ def load_policy(
             supported_modes=[f"rtc_{rtc_mode}" if rtc_mode else "chunk"],
             rtc=RTCConfig(mode=rtc_mode or "guided", execution_horizon=rtc_horizon),
         ),
+        language=LanguageConfig(enabled=language),
         zenoh=ZenohConfig(listen_endpoints=["tcp/127.0.0.1:0"]),
         semantics=SEMANTICS,
         robot_type=robot_type,
@@ -193,6 +195,7 @@ class _ChunkPolicy:
         revision,
         tf32,
         n_action_steps,
+        language: bool,
         rtc_mode: str,
         rtc_horizon: int,
         robot_type: str,
@@ -203,6 +206,7 @@ class _ChunkPolicy:
             revision=revision,
             tf32=tf32,
             n_action_steps=n_action_steps,
+            language=language,
             rtc_mode=rtc_mode,
             rtc_horizon=rtc_horizon,
             robot_type=robot_type,
@@ -226,15 +230,28 @@ class _ChunkPolicy:
             request.task,
             observation_id=request.request_id,
         )
+        if request.query_kind:
+            # LeRobot answers on its own language processors, apart from the chunk
+            # state, and refuses a checkpoint with no text head or a kind it lacks.
+            answer = self._runner.query(observation, kind=request.query_kind, text=request.query_text)
+            return InferenceReply(
+                request_id=request.request_id,
+                actions=np.zeros((0, self._runner.capabilities.action_feature.shape[0]), np.float32),
+                execution_steps=0,
+                language={request.query_kind: answer},
+            )
         chunk = self._runner.predict(observation, mode=self._mode, **self._continuation(request))
         if chunk.model_actions is not None:
             self._model_actions[request.request_id] = chunk.model_actions
             while len(self._model_actions) > REPLIES_KEPT:
                 del self._model_actions[next(iter(self._model_actions))]
+        # One environment per request, so each style's batch holds one text.
+        language = (chunk.prediction or {}).get("language", {})
         return InferenceReply(
             request_id=request.request_id,
             actions=chunk.canonical_actions.numpy(),
             execution_steps=chunk.execution_steps,
+            language={style: texts[0] for style, texts in language.items() if texts},
         )
 
     def capabilities(self) -> ModelCapabilities:
@@ -245,7 +262,12 @@ class _ChunkPolicy:
         """
         caps = self._runner.capabilities
         execution = caps.execution_steps if self._mode is ExecutionMode.CHUNK else caps.prediction_steps
-        return ModelCapabilities(execution_steps=execution, description=self.description)
+        return ModelCapabilities(
+            execution_steps=execution,
+            language=bool(caps.language),
+            query_kinds=tuple(kind.value for kind in QueryKind) if caps.language else (),
+            description=self.description,
+        )
 
     def _continuation(self, request: InferenceRequest) -> dict[str, Any]:
         """RTC's arguments for continuing ``request.plan``: none in chunk mode, or with no plan to continue."""
@@ -302,6 +324,8 @@ class _RewardClassifier:
         self.description = f"{', '.join(f'{k} {v}' for k, v in self._sizes.items())} -> reward"
 
     def predict(self, request: InferenceRequest) -> InferenceReply:
+        if request.query_kind:
+            raise ValueError("A reward classifier answers no questions")
         missing = sorted(set(self._sizes) - set(request.features))
         if missing:
             raise ValueError(f"The reward classifier takes {sorted(self._sizes)}; the request has no {missing}")
@@ -376,6 +400,14 @@ class LeRobotPolicyModel:
             "Queued actions each RTC chunk continues, LeRobot's rtc.execution_horizon",
             True,
         )
+        _p(
+            "model.language",
+            False,
+            "Ask the checkpoint for the text it predicts beside its actions (subtask, plan, memory), "
+            "returned on each reply. Fails setup for a checkpoint that predicts none",
+            True,
+        )
+
         self._log_handler = _ToHostLogger(host.logger)
         logging.getLogger("lerobot").addHandler(self._log_handler)
 
@@ -401,6 +433,7 @@ class LeRobotPolicyModel:
                 revision=revision,
                 tf32=host.get("model.tf32"),
                 n_action_steps=host.get("execution.n_action_steps") or None,
+                language=host.get("model.language"),
                 rtc_mode=host.get("execution.rtc_mode"),
                 rtc_horizon=host.get("execution.rtc_horizon"),
                 robot_type=_robot_type(self._contract),

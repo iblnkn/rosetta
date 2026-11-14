@@ -54,6 +54,20 @@ Forthcoming
   request that fails for any other reason ends the run naming it. So a
   ROS 2 machine runs the robot side of a policy with ``rosetta`` and
   ``rosetta_ros`` alone.
+* **The task follows the contract live, as it does when porting.** A frame
+  carries ``task`` once one of the contract's task channels delivers a
+  string (``FrameIO.sample_frame``), and the chunk and classifier runners
+  send ``TaskSource``'s task on each request: the run's own task until then.
+* **Language and questions.** ``ModelCapabilities`` says whether a model
+  predicts text and which questions it answers (``language``,
+  ``query_kinds``). ``InferenceRequest`` gains ``query_kind`` and
+  ``query_text``; ``rosetta.policies.protocols.AnswersQueries`` is a runner
+  that can ask its model during a run, and ``ChunkPolicyRunner`` is one. A
+  question goes out between chunks, never beside one, and never moves the
+  robot; ``link_io.check_answer`` refuses a reply that doesn't answer it.
+  A reply carries the text the model predicted beside its actions,
+  ``InferenceReply.language``, by annotation style, and
+  ``RunnerFeedback.language`` is the text the model last predicted.
 * **The classifier is its own runner.**
   ``rosetta.policies.classifier_runner.ClassifierRunner``, registered as
   ``classifier``, publishes one reward per tick on the contract's rewards and

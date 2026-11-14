@@ -4,17 +4,29 @@ Changelog for package lerobot_rosetta
 
 Forthcoming
 -----------
+* ``LeRobotPolicyModel.capabilities()`` reports LeRobot's own for the loaded
+  checkpoint: one observation frame, the chunk size, language and its query
+  kinds, and the contract stored with the checkpoint, read where a Hub id
+  resolved to its snapshot.
 * ``execution.rtc_mode`` (``guided`` or ``trained``) predicts each chunk with
   LeRobot's real-time chunking, continuing the plan the request carries. The
   model keeps the model-space actions of its recent replies and continues the
   one the plan names; nothing new crosses the wire. ``execution.rtc_horizon``
   sets how many queued actions a chunk continues. Off by default.
+* ``LeRobotPolicyModel`` answers a request's question with LeRobot's
+  ``PolicyRunner.query`` (``vqa``, ``next_subtask``), under the question's
+  kind and with no actions, for a checkpoint with a text head and
+  ``model.language`` on. The reward classifier refuses questions.
 * Fixed: a reward classifier sees each image as it was trained on. The model
   runs the preprocessor ``lerobot-train`` saves in the checkpoint
   (``classifier_preprocessor.json``), which normalizes images with the
   training data's stats; before, it was given images scaled to [0, 1] but
   not normalized. Breaking: a classifier checkpoint without that file fails
   configure, naming it.
+* ``model.language`` asks a checkpoint with a text head for the text it
+  predicts beside its actions, which the reply carries by style
+  (``subtask``, ``plan``, ``memory``). Off by default; a checkpoint without
+  a text head fails configure.
 * A checkpoint with a one-channel (depth) visual input is refused at
   configure with a message naming it: LeRobot 0.7.0 serves RGB inputs only.
 * ``LeRobotPolicyModel`` loads a checkpoint with LeRobot's ``load_deployment``

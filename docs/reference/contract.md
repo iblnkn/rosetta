@@ -345,6 +345,17 @@ tasks:
     channel: {topic: /task, type: std_msgs/msg/String}
 ```
 
+A `tasks` channel is recorded and has no `align`. When porting, the frame's
+task at each tick is the newest message received at or before the tick, from
+any task channel. Before the first message, or with no `tasks` section, the
+task is the one the episode was recorded with. A task message without a
+string `data` field is ignored with one warning per bag. Live,
+`policy_runner_node` follows the same channels by the same rule: each request
+carries the newest string received on a task channel, and before the first one
+the `task` of the `RunPolicy` goal or `start_policy` call, or the node's
+`default_task`. A new run forgets the topic's task unless its channel is
+latched (`durability: transient_local`).
+
 ## Rewards, signals, info, complementary_data
 
 ```yaml

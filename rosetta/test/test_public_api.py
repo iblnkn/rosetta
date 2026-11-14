@@ -144,6 +144,7 @@ PUBLIC_API = {
     "rosetta.data.porting": {"write_dataset"},
     "rosetta.policies.inference": {"InferenceLink", "InferenceReply", "InferenceRequest", "ModelCapabilities", "Plan"},
     "rosetta.policies.protocols": {
+        "AnswersQueries",
         "ModelHost",
         "PolicyModel",
         "PolicyRunner",
@@ -163,6 +164,7 @@ PUBLIC_API = {
     "rosetta.policies.classifier_runner": {"ClassifierRunner"},
     "rosetta.policies.link_io": {
         "INFERENCE_NODE_DEFAULT",
+        "check_answer",
         "check_model",
         "check_reply",
         "declare_inference_node",

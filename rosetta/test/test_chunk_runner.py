@@ -121,6 +121,13 @@ class Link:
         self.in_flight += 1
         self.overlapped |= self.in_flight > 1
         try:
+            if request.query_kind:
+                return InferenceReply(
+                    request.request_id,
+                    np.zeros((0, 2), np.float32),
+                    0,
+                    language={request.query_kind: f"answer to {request.query_text}"},
+                )
             return self.answer(request, self.timeout)
         finally:
             self.in_flight -= 1
@@ -327,6 +334,101 @@ def test_a_task_on_the_frame_replaces_the_goals_and_holds_until_the_next(rig):
     assert tasks[0] == "pick"
     assert "place" in tasks
     assert tasks[tasks.index("place") :] == ["place"] * len(tasks[tasks.index("place") :])
+
+
+def test_the_runs_feedback_carries_the_text_the_model_last_predicted(rig):
+    runner, link, _, frames = rig
+    chunk = link.answer
+    link.answer = lambda request, timeout: InferenceReply(
+        request.request_id, chunk(request, timeout).actions, CHUNK, language={"subtask": "grasp the cube"}
+    )
+    seen = []
+
+    result = _run_until(runner, frames, lambda: seen.append(runner.feedback().language) or len(link.requests) >= 2)
+
+    assert result.success, result.message
+    assert {"subtask": "grasp the cube"} in seen
+
+
+class Answers:
+    """Collects ``(query_id, answer, error)`` as a runner calls back."""
+
+    def __init__(self):
+        self.got = []
+
+    def __call__(self, query_id, answer, error):
+        self.got.append((query_id, answer, error))
+
+
+def test_a_question_mid_run_is_answered_between_chunks_and_the_robot_keeps_playing(rig):
+    runner, link, _, frames = rig
+    answers = Answers()
+
+    asked = []
+
+    def drive():
+        if not asked and len(frames.published) > 2:
+            asked.append(True)
+            runner.ask("q1", "vqa", "how many cubes are left?", answers)
+        return bool(answers.got) and len(frames.published) >= 2 * CHUNK
+
+    result = _run_until(runner, frames, drive)
+
+    assert result.success, result.message
+    assert answers.got == [("q1", "answer to how many cubes are left?", "")]
+    assert not link.overlapped  # one request in flight at a time: the inference node keeps only the newest
+    assert frames.safety_actions == 0  # the queue kept playing
+
+
+def test_a_question_without_a_run_is_answered_with_why(rig):
+    runner, _, _, _ = rig
+    answers = Answers()
+    runner.ask("q1", "vqa", "what do you see?", answers)
+    assert answers.got == [("q1", "", "No policy run is in progress")]
+
+
+def test_a_newer_question_supersedes_one_still_waiting(rig):
+    runner, link, _, frames = rig
+    release = threading.Event()
+    chunk = link.answer
+
+    def slow_first(request, timeout):
+        if len(link.requests) == 1:
+            release.wait(2.0)  # hold the first chunk so both questions wait behind it
+        return chunk(request, timeout)
+
+    link.answer = slow_first
+    answers = Answers()
+
+    def drive():
+        if link.requests and not release.is_set():
+            runner.ask("q1", "vqa", "first?", answers)
+            runner.ask("q2", "vqa", "second?", answers)
+            release.set()
+        return len(answers.got) >= 2
+
+    _run_until(runner, frames, drive)
+
+    assert answers.got == [("q1", "", "Superseded by a newer question"), ("q2", "answer to second?", "")]
+
+
+def test_a_reply_that_does_not_answer_the_question_is_an_error(rig):
+    runner, link, _, frames = rig
+    infer = link.infer
+    link.infer = lambda request: (
+        InferenceReply(request.request_id, np.zeros((0, 2), np.float32), 0) if request.query_kind else infer(request)
+    )
+    answers = Answers()
+
+    def drive():
+        if link.requests and not answers.got and not getattr(drive, "asked", False):
+            drive.asked = True
+            runner.ask("q1", "next_subtask", "clear the table", answers)
+        return bool(answers.got)
+
+    _run_until(runner, frames, drive)
+
+    assert answers.got == [("q1", "", "The model's reply carries no 'next_subtask' answer")]
 
 
 def test_a_model_that_never_answers_ends_the_run_with_its_timeout(rig):

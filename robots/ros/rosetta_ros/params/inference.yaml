@@ -31,6 +31,9 @@ inference:
       revision: ""
       # TF32 matmuls and convolutions on Ampere and newer GPUs.
       tf32: true
+      # Return the text the checkpoint predicts beside its actions (subtask,
+      # plan, memory) on each reply. Needs a checkpoint with a text head.
+      language: false
 
     execution:
       # Actions of each predicted chunk to play. 0 = the checkpoint's own

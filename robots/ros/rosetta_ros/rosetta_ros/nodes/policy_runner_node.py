@@ -47,6 +47,7 @@ import threading
 import traceback
 
 from action_msgs.srv import CancelGoal
+from diagnostic_msgs.msg import KeyValue
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.action import ActionServer
 from std_srvs.srv import Trigger
@@ -58,10 +59,10 @@ from rosetta.contract.specs import (
     iter_observation_specs,
     iter_reward_as_action_specs,
 )
-from rosetta.policies.protocols import PolicyRunner, RunnerResult
+from rosetta.policies.protocols import AnswersQueries, PolicyRunner, RunnerResult
 from rosetta.policies.registry import load_policy_runner
 from rosetta_interfaces.action import RunPolicy
-from rosetta_interfaces.msg import RunPolicyResult, RunPolicyStatus
+from rosetta_interfaces.msg import PolicyAnswer, PolicyQuery, RunPolicyResult, RunPolicyStatus
 from rosetta_interfaces.srv import StartPolicy
 from rosetta_ros.goals import (
     RESULT_QOS,
@@ -157,6 +158,8 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self._cancel_service = None
         self._status_pub = None
         self._result_pub = None
+        self._answer_pub = None
+        self._query_sub = None
 
         self.get_logger().info("Node created (unconfigured)")
 
@@ -194,7 +197,13 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             act_specs = list(iter_action_specs(self._contract))
 
         buffer_backends = [b.strip() for b in self.get_parameter("buffer_backends").value.split(",") if b.strip()]
-        self._bridge = TopicBridge(obs_specs, act_specs, self._contract.fps, buffer_backends=buffer_backends)
+        self._bridge = TopicBridge(
+            obs_specs,
+            act_specs,
+            self._contract.fps,
+            buffer_backends=buffer_backends,
+            task_channels=[t.channel for t in self._contract.tasks],
+        )
         self._bridge.setup(self)
 
         # Assign self._runner before calling setup() on it: a setup() that
@@ -230,6 +239,11 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         # Feedback and result for every run, including service starts.
         self._status_pub = self.create_publisher(RunPolicyStatus, "~/status", STATUS_QOS)
         self._result_pub = self.create_publisher(RunPolicyResult, "~/result", RESULT_QOS)
+        # Questions for the model, answered on ~/answer. Topics, not a service:
+        # the answer arrives on this node's one executor thread, which a
+        # service callback waiting for it would block.
+        self._answer_pub = self.create_publisher(PolicyAnswer, "~/answer", STATUS_QOS)
+        self._query_sub = self.create_subscription(PolicyQuery, "~/query", self._on_query, STATUS_QOS)
 
         self.get_logger().info(f"Configured: contract={contract_path}, runner={runner_name}")
 
@@ -246,11 +260,14 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             if service is not None:
                 self.destroy_service(service)
                 setattr(self, attr, None)
-        for attr in ("_status_pub", "_result_pub"):
+        for attr in ("_status_pub", "_result_pub", "_answer_pub"):
             publisher = getattr(self, attr)
             if publisher is not None:
                 self.destroy_publisher(publisher)
                 setattr(self, attr, None)
+        if self._query_sub is not None:
+            self.destroy_subscription(self._query_sub)
+            self._query_sub = None
         self._teardown_runner()
         if self._bridge is not None:
             self._bridge.teardown()
@@ -307,6 +324,18 @@ class PolicyRunnerNode(RosettaLifecycleNode):
 
         """
         return self.handle_start_service(response, self._run, (request.task or "",), what="policy run")
+
+    def _on_query(self, msg: PolicyQuery) -> None:
+        """Hand a question to the runner; its answer is published on ``~/answer`` when it comes."""
+        runner = self._runner
+        if not isinstance(runner, AnswersQueries):
+            runner_name = self.get_parameter("runner").value
+            self._publish_answer(msg.query_id, "", f"The {runner_name!r} runner answers no questions")
+            return
+        runner.ask(msg.query_id, msg.kind, msg.text, self._publish_answer)
+
+    def _publish_answer(self, query_id: str, answer: str, error: str) -> None:
+        self.publish_output(self._answer_pub, PolicyAnswer(query_id=query_id, answer=answer, error=error))
 
     def _on_cancel_service(self, _request, response: Trigger.Response) -> Trigger.Response:
         """Cancel the active policy run from a plain Trigger service call.
@@ -411,6 +440,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                     queue_depth=snap.queue_depth,
                     published_actions=snap.published_actions,
                     inference_s=float(snap.inference_s),
+                    language=[KeyValue(key=style, value=text) for style, text in snap.language.items()],
                 )
                 self.publish_output(self._status_pub, status)
                 if goal_handle is not None:

@@ -32,6 +32,7 @@ from ..errors import ContractValidationError
 
 __all__ = [
     "INFERENCE_NODE_DEFAULT",
+    "check_answer",
     "check_model",
     "check_reply",
     "declare_inference_node",
@@ -104,4 +105,15 @@ def check_reply(reply, key: str, names: list[str]) -> str:
             f"The model's actions are {tuple(reply.actions.shape)}, but the contract's {key} has "
             f"{len(names)} components: {', '.join(names)}"
         )
+    return ""
+
+
+def check_answer(reply, kind: str) -> str:
+    """Why ``reply`` doesn't answer a question of ``kind``, or empty."""
+    if reply.error:
+        return f"Inference failed: {reply.error}"
+    if reply.actions.size:
+        return "The model answered a question with actions"
+    if not reply.language.get(kind):
+        return f"The model's reply carries no '{kind}' answer"
     return ""
