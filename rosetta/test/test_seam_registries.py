@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The dataset-writer and policy-runner registries: entry-point resolution and fail-fast validation.
+"""The dataset-writer, policy-runner and policy-model registries: entry-point resolution and fail-fast validation.
 
 Everything here fakes ``importlib.metadata`` (each registry's ``_ilm`` handle),
 so no real distribution metadata is involved.
@@ -31,8 +31,14 @@ from rosetta.data.registry import (
     load_dataset_writer,
     load_frame_reader,
 )
-from rosetta.policies import POLICY_RUNNER_GROUP, available_policy_runners, load_policy_runner
 from rosetta.policies import registry as policies_registry
+from rosetta.policies.registry import (
+    POLICY_MODEL_GROUP,
+    POLICY_RUNNER_GROUP,
+    available_policy_runners,
+    load_policy_model,
+    load_policy_runner,
+)
 
 
 class GoodWriter:
@@ -63,6 +69,23 @@ class GoodRunner:
         pass
 
     def request_stop(self):
+        pass
+
+    def teardown(self):
+        pass
+
+
+class GoodModel:
+    def setup(self, host):
+        pass
+
+    def predict(self, request):
+        pass
+
+    def capabilities(self):
+        pass
+
+    def reset(self):
         pass
 
     def teardown(self):
@@ -116,8 +139,12 @@ def _install(monkeypatch, eps_by_group):
 
 @pytest.mark.parametrize(
     ("group", "cls", "load"),
-    [(DATASET_WRITER_GROUP, GoodWriter, load_dataset_writer), (POLICY_RUNNER_GROUP, GoodRunner, load_policy_runner)],
-    ids=["writer", "runner"],
+    [
+        (DATASET_WRITER_GROUP, GoodWriter, load_dataset_writer),
+        (POLICY_RUNNER_GROUP, GoodRunner, load_policy_runner),
+        (POLICY_MODEL_GROUP, GoodModel, load_policy_model),
+    ],
+    ids=["writer", "runner", "model"],
 )
 def test_load_happy_path(monkeypatch, group, cls, load):
     _install(monkeypatch, {group: [_fake_ep("good", cls, group=group)]})
@@ -146,18 +173,18 @@ def test_non_conforming_impl_raises_naming_missing_members(monkeypatch):
 
 
 def _raise_import_error():
-    raise ImportError("adapter deps missing")
+    raise ImportError("plugin deps missing")
 
 
 @pytest.mark.parametrize(
     ("load", "error", "match"),
     [
         (lambda: NeedsArgs, TypeError, "required"),  # constructor needs arguments
-        (_raise_import_error, ImportError, "adapter deps missing"),  # adapter import chain broken
+        (_raise_import_error, ImportError, "plugin deps missing"),  # plugin import chain broken
     ],
     ids=["constructor", "import"],
 )
-def test_adapter_failures_propagate_raw(monkeypatch, load, error, match):
+def test_plugin_failures_propagate_raw(monkeypatch, load, error, match):
     """Load and construction errors escape unwrapped: their tracebacks already
     name the failing module or class, which no registry wrapper improves on."""
     ep = types.SimpleNamespace(
@@ -288,3 +315,24 @@ def test_load_frame_reader_unknown_lists_available(monkeypatch):
     with pytest.raises(ValueError, match=r"No frame reader 'nope'.*Available: rerun"):
         load_frame_reader("nope")
     assert available_frame_readers() == ["rerun"]
+
+
+def test_a_model_that_cannot_reset_is_rejected_naming_it(monkeypatch):
+    # inference_node resets a model between sessions, so one that can't must
+    # fail at load, not on the second run.
+    class NoReset:
+        def setup(self, host):
+            pass
+
+        def predict(self, request):
+            pass
+
+        def capabilities(self):
+            pass
+
+        def teardown(self):
+            pass
+
+    _install(monkeypatch, {POLICY_MODEL_GROUP: [_fake_ep("old", NoReset, group=POLICY_MODEL_GROUP)]})
+    with pytest.raises(TypeError, match=r"does not implement PolicyModel \(missing or non-callable: reset\)"):
+        load_policy_model("old")

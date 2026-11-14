@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The seam a policy runner implements.
+"""The protocols a policy runner and a policy model implement.
 
 :class:`PolicyRunner` drives a policy against a live robot, through the
 :class:`RunnerHost` its node provides, and reports through the value types
@@ -30,7 +30,9 @@ if TYPE_CHECKING:
     from rosetta.contract.schema import Contract
 
     from ..frames.protocols import FrameIO
+    from .inference import InferenceLink, InferenceReply, InferenceRequest, ModelCapabilities
 
+__all__ = ["PolicyModel", "PolicyRunner", "RunnerFeedback", "RunnerHost", "RunnerResult"]
 
 # =============================================================================
 # Runner value types
@@ -82,10 +84,12 @@ class RunnerHost(Protocol):
     A runner declares each setting it reads, with a default, then reads it by
     name. The host decides where values come from: the ROS 2 host
     (``rosetta_ros``) maps them onto node parameters, so launch files and
-    params files set them. Hosts may declare shared settings first (e.g.
-    ``contract_path``, ``pretrained_name_or_path``), which is why
-    :meth:`declare` must be a no-op for a name that exists. Deliberately not
-    ``runtime_checkable``: it exists for type checking, not isinstance dispatch.
+    params files set them. The host declares the settings it owns before
+    :meth:`PolicyRunner.setup`: ``contract_path`` and
+    ``pretrained_name_or_path``. A runner reads those and declares its own;
+    :meth:`declare` is a no-op for a name that exists, so a second setup
+    after a cleanup is clean too. Deliberately not ``runtime_checkable``: it
+    exists for type checking, not isinstance dispatch.
     """
 
     def declare(self, name: str, default: Any, description: str = "", read_only: bool = False) -> None:
@@ -99,6 +103,14 @@ class RunnerHost(Protocol):
     @property
     def logger(self) -> Any:
         """A logger with ``debug``, ``info``, ``warning`` and ``error`` methods."""
+        ...
+
+    def inference_link(self, name: str) -> InferenceLink:
+        """A link to the model the host knows as ``name``.
+
+        For a runner whose model runs elsewhere. The ROS 2 host takes
+        ``name`` as the inference node's name and talks to it over topics.
+        """
         ...
 
 
@@ -117,9 +129,15 @@ class PolicyRunner(Protocol):
     other threads while :meth:`run` blocks; implementations must make those
     two safe against a concurrent ``run()``.
 
-    Each ``run()`` owns whatever execution model the framework needs. The
-    LeRobot impl delegates to ``RobotClient``'s async control loop; other
-    implementations run their own fps loops.
+    Each ``run()`` owns whatever execution model the framework needs. Core's
+    chunk runner schedules action chunks from a model it reaches through
+    :meth:`RunnerHost.inference_link`; its classifier runner asks for one
+    reward per tick; a framework's own runner may run its own loop.
+
+    A runner publishes the contract's ``actions`` unless it says otherwise:
+    one whose output is the ``rewards`` section carries a class attribute
+    ``output = "rewards"``, and the host publishes those channels in place of
+    the actions. Not a protocol member, so a fake needs no attribute.
     """
 
     def setup(self, host: RunnerHost, contract: Contract) -> None:
@@ -165,5 +183,43 @@ class PolicyRunner(Protocol):
         ...
 
     def teardown(self) -> None:
-        """Release any framework resources (e.g. stop a server subprocess)."""
+        """Release any framework resources the runner holds."""
+        ...
+
+
+@runtime_checkable
+class PolicyModel(Protocol):
+    """A trained model that answers :class:`~.inference.InferenceRequest` s.
+
+    A host calls :meth:`setup` once (load and warm the model), then
+    :meth:`predict` per request, one at a time, and :meth:`reset` before the
+    first request of a new session.
+    """
+
+    def setup(self, host: RunnerHost) -> None:
+        """Declare and read settings on ``host``, then load the model.
+
+        May run again after a cleanup and configure cycle;
+        ``RunnerHost.declare`` is a no-op for names that exist.
+        """
+        ...
+
+    def predict(self, request: InferenceRequest) -> InferenceReply:
+        """Predict actions for ``request``. Raise for a request it can't serve."""
+        ...
+
+    def capabilities(self) -> ModelCapabilities:
+        """What the loaded model is and takes. Valid after :meth:`setup`.
+
+        The host adds what it knows (the framework name, the checkpoint, the
+        frame digest of a contract stored with it); the model says the rest.
+        """
+        ...
+
+    def reset(self) -> None:
+        """Clear any state kept from earlier requests."""
+        ...
+
+    def teardown(self) -> None:
+        """Release what :meth:`setup` loaded."""
         ...

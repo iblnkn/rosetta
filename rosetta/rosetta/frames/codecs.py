@@ -150,7 +150,11 @@ def decode_value(msg, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
     """
     fn = _resolve_codec(spec.source.channel.decoder, spec.source.channel.type, DECODERS, "decoder")
     val = fn(msg, spec)
+    return _finish_decode(val, spec)
 
+
+def _finish_decode(val: Any, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
+    """The forward pipeline and width gate on one decoded value."""
     if val is None:
         raise ValueError(
             f"decoder for stream '{spec.key}' ({spec.source.channel.type}) returned None; "
@@ -207,7 +211,7 @@ def encode_value(
     stamp_ns: int | None = None,
 ) -> Any:
     """
-    Encode a flat action vector into a ROS message.
+    Encode an action, or the actions from now on, into a message.
 
     Payload-first, like :func:`decode_value` and the registered
     :data:`EncoderFn` callables this dispatches to.
@@ -225,7 +229,7 @@ def encode_value(
 
     Args:
     ----
-        action_vec: Flat array of action values
+        action_vec: One action's values, or ``(n, dim)`` rows from now on
         spec: Action stream spec with msg_type, names, operators, and optional encoder path
         stamp_ns: Optional timestamp in nanoseconds for message header
 
@@ -241,8 +245,17 @@ def encode_value(
             no encoder is found for the message type
 
     """
-    # Run the inverse op pipeline (deg2rad, ...): dataset space -> ROS space.
     action_vec = np.asarray(action_vec, dtype=np.float64)
+    if action_vec.ndim == 2:
+        action_vec = action_vec[0]  # a type that carries one action takes the one playing now
+    action_vec = _check_action(action_vec, spec)
+    fn = _resolve_codec(spec.source.channel.encoder, spec.source.channel.type, ENCODERS, "encoder")
+    return fn(action_vec, spec, stamp_ns)
+
+
+def _check_action(action_vec: np.ndarray, spec: "ActionStreamSpec") -> np.ndarray:
+    """One action through the inverse pipeline, then the width and finiteness gates."""
+    # Run the inverse op pipeline (deg2rad, ...): dataset space -> robot space.
     operators = spec.operators
     if operators:
         action_vec = inverse_pipeline(action_vec, operators)
@@ -267,6 +280,4 @@ def encode_value(
             f"Non-finite action value(s) for '{spec.key}' (topic "
             f"{spec.source.channel.topic}) at {labels}: refusing to encode"
         )
-
-    fn = _resolve_codec(spec.source.channel.encoder, spec.source.channel.type, ENCODERS, "encoder")
-    return fn(action_vec, spec, stamp_ns)
+    return action_vec

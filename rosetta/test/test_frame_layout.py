@@ -216,6 +216,19 @@ def test_split_validates_total_length():
         layout.split({"action": np.zeros(5)})
 
 
+def test_split_gives_each_spec_its_slice_of_every_row():
+    # An action frame may carry the rows after the one playing now (FrameIO.publish_frame).
+    layout = FrameLayout(
+        [act_spec("action", ["j1", "j2"], topic="/arm_cmd"), act_spec("action", ["grip"], topic="/grip_cmd")]
+    )
+    rows = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    arm, grip = layout.split({"action": rows})
+    np.testing.assert_array_equal(arm, [[1.0, 2.0], [4.0, 5.0]])
+    np.testing.assert_array_equal(grip, [[3.0], [6.0]])
+    with pytest.raises(ValueError, match="length 3"):
+        layout.split({"action": np.zeros((2, 4))})
+
+
 def test_split_missing_key_raises():
     layout = FrameLayout([act_spec("action", ["j1"])])
     with pytest.raises(KeyError, match="action"):

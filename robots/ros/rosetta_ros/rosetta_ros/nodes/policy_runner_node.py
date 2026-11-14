@@ -56,7 +56,8 @@ from rosetta.contract.specs import (
     iter_observation_specs,
     iter_reward_as_action_specs,
 )
-from rosetta.policies import PolicyRunner, RunnerResult, load_policy_runner
+from rosetta.policies.protocols import PolicyRunner, RunnerResult
+from rosetta.policies.registry import load_policy_runner
 from rosetta_interfaces.action import RunPolicy
 from rosetta_interfaces.msg import RunPolicyResult, RunPolicyStatus
 from rosetta_interfaces.srv import StartPolicy

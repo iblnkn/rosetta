@@ -25,7 +25,10 @@ with. Where a checkpoint's training data lives is the framework's business,
 so nothing here follows a checkpoint back to its dataset.
 
 :func:`contract_digest` says whether two contract files are the same: the
-same values, whatever the formatting.
+same values, whatever the formatting. :func:`frame_digest` says whether a
+policy sees the same frames from them: the same fps, keys, dtypes, shapes
+and ``apply`` pipelines, whatever the channels feeding them. A checkpoint
+runs on any contract with its frame digest, on another robot or controller.
 """
 
 from __future__ import annotations
@@ -33,13 +36,20 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+from .specs import iter_policy_specs
+
+if TYPE_CHECKING:
+    from .model import Contract
 
 __all__ = [
     "CONTRACT_SIDECAR_FILENAME",
     "checkpoint_contract",
     "contract_digest",
+    "frame_digest",
 ]
 
 CONTRACT_SIDECAR_FILENAME = "rosetta_contract.yaml"
@@ -69,6 +79,20 @@ def contract_digest(text: str) -> str:
     if isinstance(data, dict):
         data = {k: v for k, v in data.items() if not str(k).startswith("x-")}
     return _digest(data)
+
+
+def frame_digest(contract: Contract) -> str:
+    """A digest of the frames a policy sees from ``contract``.
+
+    It covers the fps and, for each observation and action stream in order,
+    its key, dtype, shape and ``apply`` pipeline. Channels (topic, type,
+    QoS, safety), select names and alignment are left out: they say where
+    the values come from on one robot, and the policy never sees them.
+    """
+    streams = [
+        [spec.key, spec.dtype, list(spec.shape), list(spec.source.apply)] for spec in iter_policy_specs(contract)
+    ]
+    return _digest({"fps": contract.fps, "streams": streams})
 
 
 def _digest(data) -> str:

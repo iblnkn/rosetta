@@ -31,7 +31,7 @@ from types import SimpleNamespace
 import pytest
 from node_helpers import FakeGoalHandle, FakePublisher, FakeRunner, claim
 
-from rosetta.policies import PolicyRunner, RunnerResult
+from rosetta.policies.protocols import PolicyRunner, RunnerResult
 from rosetta_ros.goals import (
     TERMINATION_CANCELED,
     TERMINATION_COMPLETED,

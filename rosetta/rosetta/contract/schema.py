@@ -38,6 +38,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Hashable
+from contextvars import ContextVar
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Iterable, TypeVar
@@ -216,15 +217,27 @@ def _validate_kind(kind: str | None, names: Iterable[str] | None, context: str) 
     return kind
 
 
+# Off while parsing a contract only to compare it (parse_contract(import_codecs=False)).
+_IMPORT_CODECS: ContextVar[bool] = ContextVar("rosetta_import_codecs", default=True)
+
+
 def _validate_codec_path(path: str | None, context: str) -> str | None:
     """Check that a ``"module:function"`` codec path imports, at load time.
 
     Uses the same resolver as runtime dispatch (``load_codec``), which also
-    warms its cache so the first message doesn't pay the import.
+    warms its cache so the first message doesn't pay the import. A contract
+    parsed without importing codecs has only the path's form checked.
     """
     if path is None:
         return None
     path = _require_str(path, f"codec path in {context}")
+    if not _IMPORT_CODECS.get():
+        module, _, function = path.rpartition(":")
+        if not module or not function:
+            raise ContractValidationError(
+                f"Invalid codec path '{path}'. Expected format: 'module.path:function_name' (in {context})"
+            )
+        return path
 
     try:
         load_codec(path)
@@ -668,12 +681,25 @@ def load_contract(path: Path | str) -> Contract:
     return parse_contract(path.read_text(encoding="utf-8"), source=str(path))
 
 
-def parse_contract(text: str, *, source: str = "<contract>") -> Contract:
+def parse_contract(text: str, *, source: str = "<contract>", import_codecs: bool = True) -> Contract:
     """Validate contract YAML from a string; ``source`` labels error messages.
 
     For callers that also keep the text (e.g. the recorder embeds it in bag
     metadata), so the text they hold is exactly the text validated.
+
+    ``import_codecs=False`` reads a contract only to compare it, such as the
+    one a model was trained on, which arrives from another process: its
+    inline ``decoder`` and ``encoder`` paths are checked for form, not
+    imported. Such a contract can't decode or encode a message.
     """
+    token = _IMPORT_CODECS.set(import_codecs)
+    try:
+        return _parse_contract(text, source)
+    finally:
+        _IMPORT_CODECS.reset(token)
+
+
+def _parse_contract(text: str, source: str) -> Contract:
     try:
         data = yaml.load(text, Loader=_StrictYamlLoader) or {}
     except yaml.YAMLError as e:

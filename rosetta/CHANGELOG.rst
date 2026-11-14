@@ -4,6 +4,33 @@ Changelog for package rosetta
 
 Forthcoming
 -----------
+* **Policy models and inference.** ``rosetta.policies.protocols.PolicyModel``
+  is a model a host runs on its own, registered under
+  ``rosetta.policy_models`` and loaded with ``load_policy_model``. A runner
+  reaches one through ``RunnerHost.inference_link``, an ``InferenceLink``
+  whose ``infer(request)`` sends an ``InferenceRequest`` and returns the
+  ``InferenceReply`` (``rosetta.policies.inference``). The link owns its
+  reply timeout, which the host sets. The request carries the robot's plan
+  (``Plan``: the reply still playing, how far it had got at the request's
+  observation, its rest from there, and how many rows will have played when
+  the reply lands), in robot units, for a model that continues it. The
+  reply's row 0 lines up with the plan's. ``rosetta.policies.link_io`` is
+  what a runner sends its model and accepts back.
+* **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
+  ``InferenceLink.capabilities()`` give a ``ModelCapabilities``
+  (``rosetta.policies.inference``): observation frames, chunk size, the
+  text of the contract it was trained on, and a description. At run start
+  both runners log it and refuse a model that asks for more than one
+  observation frame or was trained on other frames
+  (``rosetta.policies.link_io.check_model``). The trained contract is
+  parsed without importing its inline codecs
+  (``parse_contract(..., import_codecs=False)``), since it comes from the
+  model's side. Breaking: a policy model must implement ``capabilities()``.
+* ``rosetta.contract.sidecar.contract_digest`` hashes a contract file's values
+  (formatting, comments and ``x-*`` keys don't change it), and
+  ``frame_digest`` hashes what a policy sees from a contract: the fps and each
+  stream's key, dtype, shape and ``apply``, not its channel, select names or
+  alignment.
 * **Frame readers.** ``rosetta.data.readers.FrameReader`` applies the contract
   at training time. It serves samples from recordings by index, with the
   windows a trainer asks for (``Windows``), ``<key>_is_pad``, and task and
@@ -91,7 +118,9 @@ Forthcoming
   only decodes leaves out. The porter, the live bridge and ``rerun_rosetta``
   all apply them.
 * **Frames.** ``rosetta.frames.safety.safety_command`` is the one reading of a
-  channel's ``safety``. ``frames.resample`` is public.
+  channel's ``safety``. ``rosetta.frames.pacing.Ticks`` paces a loop at the
+  contract's fps on the robot's clock, simulated or not. ``frames.resample``
+  is public.
 * **Depth images.** An image key with ``dtype: depth`` is a ``(h, w, 1)``
   float32 depth map in metres; its source declares ``range: [min, max]`` in
   metres. Statistics bin a depth key on its range over 65536 bins

@@ -316,18 +316,23 @@ class FrameLayout:
         gate). Validates every key's vector length against the layout's static
         dims. Raises KeyError for a missing key, ValueError for an unknown key
         or a length mismatch.
+
+        A value may be ``(n, dim)`` rows, the action to play now and the ones
+        after it (see :meth:`~rosetta.frames.protocols.FrameIO.publish_frame`);
+        each spec then gets ``(n, d)`` rows of its slice.
         """
         per_key_parts: dict[str, list[np.ndarray]] = {}
         for key, layout in self._layouts.items():
             if key not in frame:
                 raise KeyError(f"Action frame missing key '{key}'")
-            arr = np.asarray(frame[key], dtype=np.float64).flatten()
-            if arr.size != layout.dim:
+            arr = np.asarray(frame[key], dtype=np.float64)
+            arr = arr if arr.ndim == 2 else arr.reshape(-1)
+            if arr.shape[-1] != layout.dim:
                 raise ValueError(
                     f"Key '{key}' expects a vector of length {layout.dim} "
-                    f"(sum of per-spec select dims), got {arr.size}."
+                    f"(sum of per-spec select dims), got {arr.shape[-1]}."
                 )
-            per_key_parts[key] = [arr[sl.start : sl.end] for sl in layout.slices]
+            per_key_parts[key] = [arr[..., sl.start : sl.end] for sl in layout.slices]
 
         extra = set(frame) - set(self._layouts)
         if extra:

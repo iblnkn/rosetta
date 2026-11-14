@@ -21,10 +21,12 @@ the node asks for contract_path.
 
 import pytest
 
+from rosetta.contract.schema import parse_contract
 from rosetta.contract.sidecar import (
     CONTRACT_SIDECAR_FILENAME,
     checkpoint_contract,
     contract_digest,
+    frame_digest,
 )
 
 
@@ -72,3 +74,39 @@ def test_the_digest_ignores_what_contract_loading_ignores(same):
 def test_the_digest_changes_with_any_value():
     assert contract_digest(BASE.replace("depth: 10", "depth: 5")) != contract_digest(BASE)
     assert contract_digest(BASE.replace("/cmd", "/command")) != contract_digest(BASE)
+
+
+TRAINED = """
+robot_type: test
+robot_interface: fake
+fps: 30
+observations:
+  observation.state:
+    channel: {topic: /joint_states, type: fake/Vector}
+    align: {strategy: hold, timeline: arrival}
+    select: [j1, j2]
+    apply: [rad2deg]
+actions:
+  action:
+    channel: {topic: /cmd, type: fake/Vector}
+    align: {strategy: hold, timeline: arrival}
+    select: [j1, j2]
+"""
+
+
+@pytest.mark.parametrize(
+    ("deployed", "same"),
+    [
+        pytest.param(
+            TRAINED.replace("/cmd", "/arm/cmd").replace("[j1, j2]\n", "[joint_1, joint_2]\n"),
+            True,
+            id="channels-and-names-free",
+        ),
+        pytest.param(TRAINED.replace("strategy: hold", "strategy: drop", 1), True, id="align-free"),
+        pytest.param(TRAINED.replace("fps: 30", "fps: 15"), False, id="fps"),
+        pytest.param(TRAINED.replace("    apply: [rad2deg]\n", ""), False, id="apply"),
+        pytest.param(TRAINED.replace("select: [j1, j2]\n    apply", "select: [j1]\n    apply"), False, id="width"),
+    ],
+)
+def test_the_frame_digest_covers_what_the_policy_sees(fake_interface, deployed, same):
+    assert (frame_digest(parse_contract(deployed)) == frame_digest(parse_contract(TRAINED))) is same

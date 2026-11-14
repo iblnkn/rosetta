@@ -11,7 +11,7 @@ Core imports no robot middleware, so every module here imports without ROS.
 
 | Module | Names | Use |
 |---|---|---|
-| `rosetta.contract.schema` | `load_contract`, `parse_contract`, `Contract`, `FrameEntry`, `Source`, `Channel`, `Align`, `Task`, `Teleop`, `TeleopEventMap`, `TeleopInputSource`, `TeleopFeedbackSource`, `ResamplePolicy`, `SafetyBehavior`, `FieldKind`, `FRAME_SECTIONS`, `TELEOP_INPUT_KEY`, `TELEOP_FEEDBACK_KEY`, `owning_key` | Load and validate a contract. `load_contract(path)` raises `FileNotFoundError` or `ContractValidationError`. `parse_contract(text, source=...)` validates YAML text. The dataclasses mirror the contract YAML. |
+| `rosetta.contract.schema` | `load_contract`, `parse_contract`, `Contract`, `FrameEntry`, `Source`, `Channel`, `Align`, `Task`, `Teleop`, `TeleopEventMap`, `TeleopInputSource`, `TeleopFeedbackSource`, `ResamplePolicy`, `SafetyBehavior`, `FieldKind`, `FRAME_SECTIONS`, `TELEOP_INPUT_KEY`, `TELEOP_FEEDBACK_KEY`, `owning_key` | Load and validate a contract. `load_contract(path)` raises `FileNotFoundError` or `ContractValidationError`. `parse_contract(text, source=...)` validates YAML text, and with `import_codecs=False` reads a contract only to compare it, checking its inline codec paths without importing them. The dataclasses mirror the contract YAML. |
 | `rosetta.contract.specs` | `StreamSpec`, `ObservationStreamSpec`, `ActionStreamSpec`, `iter_specs`, `iter_policy_specs`, `iter_observation_specs`, `iter_action_specs`, `iter_reward_as_action_specs`, `iter_teleop_input_specs`, `iter_teleop_feedback_specs` | Runtime stream specs resolved from a `Contract`. `iter_specs` yields every recorded stream. `iter_policy_specs` yields observations, then actions. |
 | `rosetta.errors` | `ContractValidationError` | Raised for any invalid contract. |
 | `rosetta.plugins` | `load_entry_point_plugins`, `resolve_entry_point`, `instantiate_entry_point`, `protocol_problems` | Entry-point loading shared by every registry. `instantiate_entry_point` resolves one class by name, constructs it with no arguments and checks it against a protocol, naming each missing or non-callable member. |
@@ -26,12 +26,17 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.frames.safety` | `safety_command` | What an action stream publishes when the policy goes quiet, by its channel's `safety`: nothing, zeros, or the last command. |
 | `rosetta.frames.resample` | `StreamBuffer`, `step_ns`, `tick_ns`, `num_ticks` | Fixed-rate resampling of asynchronous messages, shared by live bridges and offline replay. `StreamBuffer` holds one stream's messages and answers what value it has at a tick. `step_ns(fps)` is the frame period, `tick_ns(start_ns, index, fps)` the time of tick `index`, and `num_ticks(duration_ns, fps)` the number of ticks in a span. |
 | `rosetta.frames.protocols` | `FrameIO`, `Connection`, `RobotClock` | The live robot as a policy runner sees it. |
+| `rosetta.frames.pacing` | `Ticks` | One loop turn per frame period on a `RobotClock`. `Ticks(clock, fps, *stops).wait()` blocks until the next tick and returns `False` once a stop event is set. The first wait releases at once. A stall or a clock that runs backwards re-anchors instead of bursting. `reset()` makes the next wait immediate. |
 | `rosetta.data.protocols` | `DatasetWriter` | The dataset writer protocol. |
 | `rosetta.data.readers` | `FrameReader`, `StreamingFrameReader`, `ReaderInfo`, `Windows` | The frame reader protocols and the values they exchange. |
 | `rosetta.data.registry` | `load_dataset_writer`, `available_dataset_writers`, `load_frame_reader`, `frame_reader_class`, `available_frame_readers`, `DATASET_WRITER_GROUP`, `FRAME_READER_GROUP` | Writers and readers by name. `load_frame_reader(name, **options)` passes the options to the reader's constructor. `frame_reader_class(name)` returns the class without building it. |
 | `rosetta.data.porting` | `write_dataset` | Drives a `DatasetWriter` over `(episode name, frames)` pairs with per-episode failure isolation; the porter's loop, for any frame source. |
 | `rosetta.data.stats` | `frame_stats`, `sufficient_statistics`, `merge_stats`, `value_stats`, `histogram_stats`, `quantile_name`, `QUANTILES`, `LEVELS`, `DEPTH_LEVELS`, `image_levels`, `image_histogram` | Exact normalization stats over contract frames: `count`, `mean`, `std`, `min`, `max` and the quantiles `q01` to `q99`, per element for numeric keys and per channel for images, over 0 to 255 for `video` images and the key's `range` for `depth` images. `merge_stats` combines several `sufficient_statistics` results, one per episode, into the same exact stats. |
-| `rosetta.policies` | `PolicyRunner`, `RunnerHost`, `RunnerFeedback`, `RunnerResult`, `load_policy_runner`, `available_policy_runners`, `POLICY_RUNNER_GROUP` | The policy runner protocol, its value types, and the registry that loads a runner by name. |
+| `rosetta.policies.inference` | `InferenceLink`, `InferenceRequest`, `InferenceReply`, `Plan` | The request and reply a runner and a model exchange, and the link between them. |
+| `rosetta.policies.registry` | `load_policy_runner`, `available_policy_runners`, `POLICY_RUNNER_GROUP`, `load_policy_model`, `available_policy_models`, `POLICY_MODEL_GROUP` | Runners and models by name. |
+| `rosetta.policies.chunk_runner` | `ChunkPolicyRunner`, `RUNNER_DEFAULTS` | The `chunk` policy runner: plays action chunks from a model behind an `InferenceLink`, one action per tick at the contract `fps`. `RUNNER_DEFAULTS` holds the defaults of its settings by parameter name. |
+| `rosetta.policies.classifier_runner` | `ClassifierRunner` | The `classifier` policy runner: one reward per tick on the contract's `rewards` key, from a model behind an `InferenceLink`. Its `output` is `rewards`. |
+| `rosetta.policies.chunking` | `ChunkScheduler`, `Observation`, `ChunkRequest` | The action queue of a chunk run and its rules: when to ask for a chunk (`wants_chunk`), which observation a request may carry and the `Plan` it carries (`observe`, `request`), where a delivered chunk joins the queue (`deliver`), the hold when it runs dry and its deadline, all through `pop`, which returns the queue from the action playing this tick. On an injectable clock, with no threads of its own. |
 | `rosetta.contract.robot_interface` | `ContractInterface`, `load_interface`, `available_robot_interfaces`, `discover_codecs`, `ROBOT_INTERFACE_GROUP` | What contract loading asks of a robot interface, and finding one by name. `discover_codecs` fills the codec registry from every installed interface, then from codec plugins. |
 | `rosetta.robots.protocols` | `RobotInterface`, `load_robot_interface` | The live robot interface protocol, `ContractInterface` plus `connect`, and the interface a contract names, checked to implement it. Discovery is in `rosetta.contract.robot_interface`. |
 
@@ -105,7 +110,7 @@ faster that way:
 |---|---|
 | `stream(*, seed, epoch, worker)` | Yields every sample once, in an order set by `seed` and `epoch`. `worker` is `(index, count)`. The shares of one epoch partition the samples. |
 
-`PolicyRunner`, from `rosetta.policies`:
+`PolicyRunner`, from `rosetta.policies.protocols`:
 
 | Member | Behavior |
 |---|---|
@@ -131,6 +136,29 @@ Both counters must stay non-negative. `policy_runner_node` carries them as
 | `declare(name, default, description="", read_only=False)` | Declares a setting, or does nothing when `name` already exists. |
 | `get(name)` | The setting's current value. |
 | `logger` | Property. A logger with `debug`, `info`, `warning` and `error`. |
+
+`PolicyModel`, from `rosetta.policies.protocols`, registered under `rosetta.policy_models` and loaded by `load_policy_model(name)`:
+
+| Member | Behavior |
+|---|---|
+| `setup(host)` | Declares and reads settings on `host`, a `RunnerHost`, then loads the model. Called at configure, and again after a cleanup and configure. |
+| `predict(request)` | Returns an `InferenceReply` for an `InferenceRequest`. Called for one request at a time. Raises for a request it cannot serve. |
+| `capabilities()` | Returns the loaded model's `ModelCapabilities`. Called after `setup`. The host fills `framework`, `checkpoint` and `contract`. |
+| `reset()` | Clears state kept from earlier requests. Called before the first request of a new session. |
+| `teardown()` | Releases what `setup` loaded. |
+
+`InferenceRequest(session_id, request_id, task, features, plan=None)`
+is a frozen dataclass. `features` maps the framework's feature names to numpy
+or device arrays. `plan` is a `Plan(reply_id, played, remaining, delay)`,
+what the robot was going to play from the request's observation on: the
+`request_id` of the reply whose rows are queued, how many of them had played
+by the observation, the rest of its rows in robot units, and how many of
+those will have played by the time the reply lands. The reply's row 0 lines
+up with `remaining[0]`. `None` when the queue is empty.
+
+`InferenceReply(request_id, actions, execution_steps, error="", durations={})`
+is a frozen dataclass. `actions` is `(steps, action_dim)` float32 in robot
+units. Its first `execution_steps` rows are the ones to play.
 
 `RobotInterface`, from `rosetta.robots.protocols`:
 
