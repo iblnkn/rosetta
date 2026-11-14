@@ -62,10 +62,13 @@ def read_custom_field(meta: dict[str, Any], key: str) -> str:
     porter treats that as no task and no contract. The isinstance guard also
     swallows a custom_data that parsed as a non-mapping, returning "".
     """
+    return str(_custom_data(meta).get(key, ""))
+
+
+def _custom_data(meta: dict[str, Any]) -> dict[str, Any]:
+    """The custom_data mapping of loaded bag metadata, empty when absent or not a mapping."""
     custom = (meta.get(BAG_METADATA_KEY) or {}).get(BAG_CUSTOM_DATA_KEY) or {}
-    if not isinstance(custom, dict):
-        return ""
-    return str(custom.get(key, ""))
+    return custom if isinstance(custom, dict) else {}
 
 
 def update_custom_data(meta_path: Path, entries: dict[str, str]) -> None:
@@ -87,8 +90,7 @@ def update_custom_data(meta_path: Path, entries: dict[str, str]) -> None:
 
 def read_task(meta: dict[str, Any]) -> str:
     """The task a bag was recorded with ("" when absent), read by core's rule."""
-    custom = (meta.get(BAG_METADATA_KEY) or {}).get(BAG_CUSTOM_DATA_KEY) or {}
-    return recording_task(custom) if isinstance(custom, dict) else ""
+    return recording_task(_custom_data(meta))
 
 
 def provenance_entries(*, task: str = "", contract_text: str = "", goal_id: str = "") -> dict[str, str]:

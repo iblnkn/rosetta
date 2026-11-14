@@ -64,11 +64,17 @@ class StreamIngest:
     """Per-session ingest state: warn-once bookkeeping over stream indices.
 
     ``stamp`` is the interface's timestamp extractor. A source that only
-    decodes (a catalog reader with the receive time already in hand) may pass
-    one that returns its argument and call :meth:`decode` alone.
+    decodes (a catalog reader with the receive time already in hand) leaves
+    it out and calls :meth:`decode` alone.
     """
 
-    def __init__(self, warn: Callable[[str], None], info: Callable[[str], None], *, stamp: TimestampExtractor):
+    def __init__(
+        self,
+        warn: Callable[[str], None],
+        info: Callable[[str], None],
+        *,
+        stamp: TimestampExtractor | None = None,
+    ):
         self._warn = warn
         self._info = info
         self._stamp = stamp
@@ -96,6 +102,8 @@ class StreamIngest:
         message arrived, not the same instant, so only 'header'-timeline
         streams replay bit-exactly offline.
         """
+        if self._stamp is None:
+            raise RuntimeError("StreamIngest.ingest needs the interface's timestamp extractor (stamp=)")
         ts_ns = self._stamp(msg, spec, receive_ns)
         if ts_ns is None:
             if index not in self._timeline_dropped:

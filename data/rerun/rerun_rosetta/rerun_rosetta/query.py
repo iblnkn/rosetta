@@ -78,6 +78,16 @@ def field_key(position: int) -> str:
     return f"f{position}"
 
 
+def sampling_step_ns(fps: float) -> int:
+    """The step of Rerun's ``FixedRateSampling`` at ``fps``, in whole nanoseconds.
+
+    Every tick this package numbers sits on it. It is Rerun's grid, not core's
+    (:func:`rosetta.frames.resample.step_ns`, the porter's): the two steps
+    differ by a nanosecond where ``1e9 / fps`` isn't whole, at 15 or 60 fps.
+    """
+    return round(1e9 / fps)
+
+
 def compile_contract(
     contract: Contract,
     columns: Collection[str],
@@ -135,7 +145,7 @@ def compile_contract(
         )
 
     columns = set(columns)
-    step_ns = round(1e9 / contract.fps)  # FixedRateSampling's step at this rate
+    step_ns = sampling_step_ns(contract.fps)
     fields: dict[str, Field] = {}
     required: list[str] = []
     missing: list[str] = []
@@ -151,7 +161,7 @@ def compile_contract(
 
         key = field_key(position)
         window = windows.get(spec.key)
-        # Offsets in seconds on Rerun's own step, round(1e9 / fps), not k / fps.
+        # Offsets in seconds on Rerun's own step (sampling_step_ns), not k / fps.
         # The dataloader rounds them to nanoseconds for its trim and lookups,
         # and only whole steps keep every sample on its tick: at 15 fps, 2 / fps
         # rounds to a nanosecond short of two steps.

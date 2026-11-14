@@ -74,7 +74,9 @@ Forthcoming
   key ``rosetta.task``, beside ``rosetta.contract_yaml`` and
   ``rosetta.goal_id``. ``rosetta_port`` reads only ``rosetta.task`` (core's
   ``recording_task``); a bag recorded under ``lerobot.operator_prompt`` ports
-  with an empty task.
+  with an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
+  ``BAG_TASK_KEY``, and ``provenance_entries`` and ``write_provenance`` take
+  ``task`` instead of ``prompt``.
 * The launch files' autostart activates a node only after it configures, so
   ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when

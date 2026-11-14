@@ -91,8 +91,8 @@ class ContractDecoder(ColumnDecoder[Any]):
         self._cached_bytes = 0
         # Core's decode policy: a message that fails to decode is dropped with a
         # warning once per stream, as the porter drops it, instead of ending the
-        # epoch. The index is the receive time already, so no timeline to extract.
-        self._ingest = StreamIngest(warn=logging.warning, info=logging.info, stamp=lambda _m, _s, t: t)
+        # epoch. The index is the receive time already, so it takes no timestamp extractor.
+        self._ingest = StreamIngest(warn=logging.warning, info=logging.info)
 
     def decode(self, batch: FieldBatch, requests: Sequence[DecodeRequest]) -> list[Any]:
         # Decode each recorded message once per block. Overlapping windows share
@@ -151,7 +151,7 @@ class ContractDecoder(ColumnDecoder[Any]):
         # DataLoader workers each start with an empty cache.
         state = self.__dict__.copy()
         state["_cache"], state["_cached_bytes"] = OrderedDict(), 0
-        state["_ingest"] = StreamIngest(warn=logging.warning, info=logging.info, stamp=lambda _m, _s, t: t)
+        state["_ingest"] = StreamIngest(warn=logging.warning, info=logging.info)
         return state
 
     def _decode_cell(self, row: pa.Scalar) -> Any:

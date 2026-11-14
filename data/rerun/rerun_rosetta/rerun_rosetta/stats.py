@@ -46,9 +46,9 @@ import rerun as rr
 from rerun.experimental.dataloader import NoShuffle
 
 from rosetta.contract.schema import load_contract
-from rosetta.contract.specs import iter_policy_specs
 from rosetta.data.stats import image_levels, merge_stats, sufficient_statistics
 from rosetta.frames.layout import FrameLayout
+from rosetta.frames.recording import EpisodePlan
 
 from .dataset import ContractFrames, NoSamplesError
 from .layout import load_layout, observation_starts
@@ -81,7 +81,7 @@ def write_stats_layer(
     text = Path(contract_path).read_text()
     contract = load_contract(contract_path)
     name = stats_layer_name(text)
-    frame_layout = FrameLayout(list(iter_policy_specs(contract)))
+    frame_layout = FrameLayout(list(EpisodePlan.from_contract(contract).policy_specs))
     layout = layout or load_layout(contract.robot_interface)  # once, not per segment
     usable = set(observation_starts(dataset_entry, contract))
     todo = sorted(
@@ -147,7 +147,7 @@ def load_stats(
     text = Path(contract_path).read_text()
     name = stats_layer_name(text)
     contract = load_contract(contract_path)
-    frame_layout = FrameLayout(list(iter_policy_specs(contract)))
+    frame_layout = FrameLayout(list(EpisodePlan.from_contract(contract).policy_specs))
     wanted = set(segments if segments is not None else observation_starts(dataset_entry, contract))
     layers = _segment_layers(dataset_entry)
     missing = sorted(segment for segment in wanted if name not in layers.get(segment, []))

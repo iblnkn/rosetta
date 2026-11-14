@@ -117,3 +117,12 @@ def test_warn_once_state_is_per_stream_index_and_reset_rearms_it(fake_interface,
     ingest.reset()
     ingest.ingest(_vector(name="other"), spec, buffers[index], index=index, receive_ns=2_000)
     assert len(warns) == 2
+
+
+def test_a_source_that_only_decodes_needs_no_timestamp_extractor(fake_interface):
+    # A catalog reader has each message's receive time already and calls decode alone.
+    spec = _obs("arrival")
+    ingest = StreamIngest(warn=pytest.fail, info=pytest.fail)
+    assert ingest.decode(_vector(), spec, 0).tolist() == [1.0]
+    with pytest.raises(RuntimeError, match="timestamp extractor"):
+        ingest.ingest(_vector(), spec, StreamBuffer.from_spec(spec), index=0, receive_ns=5)

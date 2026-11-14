@@ -82,8 +82,9 @@ Forthcoming
   and ``recording_task``, which reads a recording's task under
   ``TASK_KEY`` (``rosetta.task``).
   ``rosetta.frames.ingest.StreamIngest`` (``rosetta.robots.ros2.ingest``
-  before) takes the interface's timestamp extractor. The porter, the live
-  bridge and ``rerun_rosetta`` all apply them.
+  before) takes the interface's timestamp extractor, which a source that
+  only decodes leaves out. The porter, the live bridge and ``rerun_rosetta``
+  all apply them.
 * **Frames.** ``rosetta.frames.safety.safety_command`` is the one reading of a
   channel's ``safety``. ``frames.resample`` is public.
 * **Depth images.** An image key with ``dtype: depth`` is a ``(h, w, 1)``
