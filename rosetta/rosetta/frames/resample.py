@@ -108,6 +108,7 @@ class StreamBuffer:
         self.reset_tol_ns = max(DEFAULT_RESET_TOL_NS, 2 * self.step_ns) if reset_tol_ns is None else int(reset_tol_ns)
         self.last_ts: int | None = None
         self.last_val: Any | None = None
+        self.last_received: int | None = None  # when last_val arrived, on the receiving clock
         self._lock = threading.Lock()
 
     @classmethod
@@ -116,9 +117,18 @@ class StreamBuffer:
         tol_ns = spec.source.align.tolerance_ms * 1_000_000
         return cls(policy=spec.source.align.strategy, step_ns=step_ns(spec.fps), tol_ns=tol_ns)
 
-    def push(self, ts_ns: int, val: Any) -> None:
-        """Insert a sample (keeps the newest by timestamp)."""
+    def push(self, ts_ns: int, val: Any, received_ns: int | None = None) -> None:
+        """Insert a sample (keeps the newest by timestamp).
+
+        ``ts_ns`` is on the stream's timeline and decides which value a tick
+        serves. ``received_ns`` is when the sample arrived, on the receiving
+        clock (default ``ts_ns``, which it is for a receive timeline), kept
+        as ``last_received`` for whoever watches the stream's silence; a
+        header stamp may be on another clock and can't say that. A sample
+        stamped before the newest is still a receipt: the stream isn't silent.
+        """
         with self._lock:
+            self.last_received = ts_ns if received_ns is None else received_ns
             if self.last_ts is None or ts_ns >= self.last_ts:
                 self.last_ts, self.last_val = ts_ns, val
 
@@ -166,6 +176,7 @@ class StreamBuffer:
         """Clear buffered data without acquiring lock (internal use only)."""
         self.last_ts = None
         self.last_val = None
+        self.last_received = None
 
     def reset(self) -> None:
         """Clear buffered data (e.g., between episodes or after sim reset)."""

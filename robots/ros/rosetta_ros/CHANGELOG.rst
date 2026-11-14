@@ -124,12 +124,24 @@ Forthcoming
   and ``chunk.starvation_grace_s`` are the queue's (``inference.refill_seconds``
   and ``inference.action_starvation_grace_s`` before), and the reply timeout
   is the node's ``inference_timeout_s`` (``inference.action_timeout_s``
-  before), declared by the host and applied by the link on wall time. ``blend_steps``, ``blend_weight``,
+  before), declared by the host beside ``observation_timeout_s`` and applied
+  by the link on wall time. ``blend_steps``, ``blend_weight``,
   ``blend_components`` and ``startup_timeout_s`` are gone.
   ``params/policy_runner.yaml`` follows.
 * ``policy_runner_node`` resets the bridge at the start of every run, so a
-  run begins from fresh observations, an empty hold cache and a disarmed
+  run begins from fresh observations (``observation_timeout_s`` bounds the
+  wait, as porting skips pre-warmup ticks), an empty hold cache and a disarmed
   action watchdog. Latched streams keep their value.
+* **``policy_runner_node`` ends a run when an observation stream goes
+  silent.** The node checks ``TopicBridge.observation_receipts()`` every two
+  frame periods on the node clock, as the action watchdog does, and ends the
+  run with ``termination_reason: error`` once a stream has gone
+  ``observation_timeout_s`` (default 5) without a message, counted from the
+  run start or the stream's last message, naming it in ``message``:
+  ``Observation observation.images.top (/top/image_raw) has had no new data
+  for 5.1 s; observation_timeout_s is 5 s``. Every ``align`` strategy
+  counts, latched streams are exempt, and 0 disables it. Every policy runner
+  gets it. A run the node ends this way carries the detail in ``message``.
 * ``policy_runner_node`` with an empty ``contract_path`` reads
   ``rosetta_contract.yaml`` from the ``pretrained_name_or_path`` directory
   itself, and nowhere else: no Hub fetch, no walk to the training dataset,

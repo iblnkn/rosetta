@@ -225,8 +225,10 @@ runner, `chunk`, needs no policy framework on the machine it runs on.
 | `buffer_backends` | string | `""` | Comma-separated rosidl buffer backends that subscriptions accept, such as `cuda` (ROS 2 Lyrical and newer). A stream accepts them only when its decoder and every `apply` operator handle device memory (`sensor_msgs/msg/Image`, `tensor_msgs/msg/ExperimentalTensor` and `resize` do). Such values are decoded, and images resized, on their device. The request to the inference node carries each image in host memory. Configure logs which streams accept device memory and why the others do not. Empty accepts host memory only. Read-only. |
 | `default_task` | string | `""` | Task used when a goal or service call leaves `task` empty. Read at each run start. |
 | `default_max_duration_s` | double | `0.0` | Seconds. Used when the goal's `max_duration_s` is zero or less. Zero or less runs until stopped. Read at each run start. |
+| `observation_timeout_s` | double | `5.0` | Seconds. The run ends with `error` when an observation stream has received no message for this long, counted from the run start or the stream's last message, whichever is later, on the node clock. Every `align` strategy counts. Latched (`transient_local`) streams are exempt. Zero or less disables it. Read at each run start. |
 | `feedback_rate_hz` | double | `2.0` | Hz, 0.1 to 1000. Rate of action feedback and `~/status`. Read at each run start. |
 | `inference_timeout_s` | double | `5.0` | Seconds. The run ends with `error` when the inference node takes longer than this to reply, or when none is listening, on wall time. Declared when a runner opens its inference link at configure. Read at each request. |
+| `use_sim_time` | bool | `false` | Use the `/clock` time. Both watchdogs and the chunk runner's ticks, refill and hold grace then count on it, so a paused simulator pauses them. `inference_timeout_s` stays on wall time. |
 
 Launch arguments: `params_file`, `contract_path`,
 `pretrained_name_or_path`, `buffer_backends`, `launch_inference_node`,
@@ -263,19 +265,28 @@ prefix: with `so_101.yaml`, `output_prefix:=/policy` publishes
 file reads the topics from `contract_path`, so a prefix needs a contract file.
 [Route commands through a mux](../how-to/route-commands.md) covers the uses.
 
-While the node is active, a watchdog publishes each action channel's `safety`
-command (`zeros`, `hold`, or nothing for `none`) when no action has been
-published for two frame periods on the node clock. It disarms after firing
-until the next action. A contract whose actions are all `safety: none` has no
-watchdog.
+Two watchdogs run on the node clock, each checking every two frame periods.
+While the node is active, the action watchdog publishes each action channel's
+`safety` command (`zeros`, `hold`, or nothing for `none`) when no action has
+been published for two frame periods. It disarms after firing until the next
+action. A contract whose actions are all `safety: none` has no action
+watchdog. While a run is on, the observation watchdog ends it with `error`
+when an observation stream has gone `observation_timeout_s` without a
+message, counted from the run start or the stream's last message, whichever
+is later, and names the stream in `message`:
+`Observation observation.images.top (/top/image_raw) has had no new data for
+5.1 s; observation_timeout_s is 5 s`. A stream under `hold` keeps serving its
+last value and looks current to the policy, so this is the only thing that
+notices a dead sensor. Latched streams are exempt. Once the runner stops
+publishing, the action watchdog secures the robot.
 
 The run ends with `termination_reason`:
 
 - `completed` when the runner's run ends on its own without error.
 - `timeout`, `canceled` or `node_deactivated` when the node stopped it for
   that reason.
-- `error` when the adapter raised or reported a failure, with the detail in
-  `message`.
+- `error` when the runner raised or reported a failure, or the observation
+  watchdog ended the run, with the detail in `message`.
 
 ### Contract from the checkpoint
 

@@ -46,7 +46,7 @@ from rosetta_ros.nodes.policy_runner_node import PolicyRunnerNode
 
 
 class FakeBridge(SimpleNamespace):
-    """The bridge as _run uses it: reset per run, a safety action at its end, and whatever a test adds."""
+    """The bridge as _run uses it: reset per run, a safety action at its end, and whatever a test adds (receipts)."""
 
     def __init__(self, **members):
         super().__init__(resets=0, safety_actions=0, **members)
@@ -229,6 +229,7 @@ def test_every_run_starts_from_fresh_bridge_state(node):
 
 def test_status_is_published_without_a_goal(node):
     """The status thread runs for service starts too, publishing no action feedback."""
+    from rclpy.parameter import Parameter
 
     node.set_parameters([Parameter("feedback_rate_hz", value=200.0)])
 
@@ -244,6 +245,7 @@ def test_status_is_published_without_a_goal(node):
 
 def test_the_text_the_model_predicted_reaches_status(node):
     """What a runner reports the model saying (its subtask, say) is on ~/status, keyed by style."""
+    from rclpy.parameter import Parameter
 
     node.set_parameters([Parameter("feedback_rate_hz", value=200.0)])
 
@@ -279,3 +281,83 @@ def test_a_runner_that_answers_no_questions_says_so(node):
     (answer,) = node._answer_pub.published
     assert (answer.query_id, answer.answer) == ("q1", "")
     assert "answers no questions" in answer.error
+
+
+# --- The observation watchdog ----------------------------------------------------
+
+
+def _silent_run(node, wait_s=0.1):
+    """A run body that lets ``wait_s`` pass with nothing arriving, then runs the watchdog once."""
+
+    def run(_task):
+        node._runner.stopped.wait(wait_s)
+        node._on_observation_watchdog()
+        return RunnerResult(success=True, message="Stopped")
+
+    return run
+
+
+def _receipts(node, **by_key):
+    """A bridge stand-in whose observation_receipts() returns ``by_key`` as {(key, topic): ns}."""
+    return FakeBridge(observation_receipts=lambda: {(key, f"/{key}"): ns for key, ns in by_key.items()})
+
+
+@pytest.mark.parametrize("quiet_since", [None, 10.0], ids=["never-delivered", "quiet-before-the-run"])
+def test_a_silent_observation_stream_ends_the_run_naming_it(node, quiet_since):
+    """A dead camera under `hold` keeps serving its last image and looks current to the
+    policy. The node ends the run instead, and the result says which stream and for how long."""
+    received = None if quiet_since is None else node.get_clock().now().nanoseconds - int(quiet_since * 1e9)
+    node._bridge = _receipts(node, **{"observation.images.top": received})
+    node.set_parameters([Parameter("observation_timeout_s", value=0.05)])
+    node._runner = FakeRunner(run=_silent_run(node))
+    claim(node)
+
+    result = node._execute(_handle())
+
+    assert result.termination_reason == TERMINATION_ERROR
+    assert node._runner.stopped.is_set(), "the watchdog never asked the runner to stop"
+    assert result.message.startswith(
+        "Observation observation.images.top (/observation.images.top) has had no new data for 0."
+    )
+    assert result.message.endswith("s; observation_timeout_s is 0.05 s")
+    (published,) = node._result_pub.published
+    assert published.message == result.message
+
+
+def test_a_stream_that_keeps_delivering_does_not_end_the_run(node):
+    node._bridge = FakeBridge(
+        observation_receipts=lambda: {("observation.state", "/js"): node.get_clock().now().nanoseconds}
+    )
+    node.set_parameters([Parameter("observation_timeout_s", value=0.05)])
+    node._runner = FakeRunner(run=_silent_run(node))
+    claim(node)
+
+    result = node._execute(_handle())
+
+    assert (result.termination_reason, result.message) == (TERMINATION_COMPLETED, "")
+
+
+def test_observation_timeout_zero_disables_the_watchdog(node):
+    node._bridge = _receipts(node, **{"observation.state": None})
+    node.set_parameters([Parameter("observation_timeout_s", value=0.0)])
+    node._runner = FakeRunner(run=_silent_run(node))
+    claim(node)
+
+    result = node._execute(_handle())
+
+    assert (result.termination_reason, result.message) == (TERMINATION_COMPLETED, "")
+
+
+def test_the_observation_watchdog_is_idle_between_runs(node):
+    """Its timer runs whenever the node is configured; between runs it must latch nothing,
+    or the next claim would start already stopped."""
+    node._bridge = _receipts(node, **{"observation.state": None})
+    node.set_parameters([Parameter("observation_timeout_s", value=0.05)])
+    node._runner = FakeRunner()
+    claim(node)
+    node._execute(_handle())
+
+    node._on_observation_watchdog()
+    claim(node)  # the next run
+
+    assert node.stop_reason is None

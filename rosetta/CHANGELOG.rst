@@ -180,7 +180,9 @@ Forthcoming
 * **Frames.** ``rosetta.frames.safety.safety_command`` is the one reading of a
   channel's ``safety``. ``rosetta.frames.pacing.Ticks`` paces a loop at the
   contract's fps on the robot's clock, simulated or not. ``frames.resample``
-  is public.
+  is public, and ``StreamBuffer.push`` takes ``received_ns`` and keeps it as
+  ``last_received``, whatever the sample's stamp, so an interface can tell
+  how long a stream has been silent.
 * **``FrameIO`` is what a policy runner needs and nothing else.** It gains
   ``clock``, a ``RobotClock`` that says whether the robot runs on a
   simulator's clock, and ``reset_state`` moves to the new ``Connection``

@@ -53,8 +53,9 @@ class RosRunnerHost:
         """A link to the inference node ``name``, over its request and reply topics.
 
         The host owns the link: :meth:`close` destroys it with the rest. It
-        declares ``inference_timeout_s`` for every link it hands out: the
-        wire out and back is the host's to watch.
+        declares ``inference_timeout_s`` for every link it hands out, beside
+        the node's ``observation_timeout_s``: the wires in and back are the
+        host's to watch.
         """
         self.declare(
             "inference_timeout_s",

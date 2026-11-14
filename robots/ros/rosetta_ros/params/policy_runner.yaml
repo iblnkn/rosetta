@@ -55,6 +55,12 @@ policy_runner:
     # 0 (or negative) = run until stopped, no time limit
     default_max_duration_s: 0.0
 
+    # The run ends with termination_reason "error" when an observation stream
+    # goes this long without a message, counted from the run start or its last
+    # message. A held stream looks current to the policy however old it is;
+    # this is what notices a dead sensor. Latched streams are exempt.
+    # 0 (or negative) disables it.
+    observation_timeout_s: 5.0
     # inference_node takes longer than this to reply, or none is listening: the
     # run ends with "error". Wall time, even with use_sim_time.
     inference_timeout_s: 5.0
