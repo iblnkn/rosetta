@@ -1,0 +1,30 @@
+# inference_node parameters for a starVLA policy server.
+#
+#   ros2 launch rosetta_ros inference_launch.py \
+#       inference_params_file:=$(ros2 pkg prefix starvla_rosetta)/share/starvla_rosetta/params/inference.yaml
+#
+# Start starVLA's policy server with the checkpoint first. The node connects
+# at configure and fails it when no server answers in server.connect_timeout_s.
+
+inference:
+  ros__parameters:
+    framework: "starvla"
+    # Names the checkpoint in logs. The server loaded it.
+    pretrained_name_or_path: ""
+
+    server:
+      host: "127.0.0.1"
+      port: 10093
+      connect_timeout_s: 30.0
+      reply_timeout_s: 60.0
+      # The dataset stats the server unnormalizes actions with. Empty: its default.
+      unnorm_key: ""
+
+    model:
+      # Comma-separated image keys in the order the checkpoint takes them.
+      # Empty: the order the request carries them in.
+      image_keys: ""
+      # The request vector to send as the state. Empty: send none.
+      state_key: ""
+      use_ddim: true
+      num_ddim_steps: 10

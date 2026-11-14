@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>starvla_rosetta</name>
+  <version>0.2.0</version>
+  <description>Rosetta's starVLA policy model: inference_node asks a starVLA policy server for action chunks. Experimental.</description>
+  <maintainer email="isaac.blankenau@gmail.com">Isaac Blankenau</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rosetta</depend>
+  <depend>python3-numpy</depend>
+  <!-- msgpack and websockets (setup.py install_requires) have rosdep keys,
+       python3-msgpack and python3-websockets, but pixi-build can't map them,
+       so the workspace's pixi.toml lists them in its starvla feature. -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
