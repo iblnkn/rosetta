@@ -65,7 +65,6 @@ from rosetta_ros.goals import (
     STATUS_QOS,
     TERMINATION_COMPLETED,
     TERMINATION_ERROR,
-    TERMINATION_TIMEOUT,
     copy_fields,
     finish_goal,
 )
@@ -372,16 +371,12 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             feedback_thread.start()
 
             # The run itself is one blocking call into the framework, so the
-            # deadline is a timer rather than a loop check. Signalling names
-            # the reason and, via unblock_stop, asks the runner to stop --
-            # the same path a cancel takes.
+            # deadline is a signalled stop rather than a loop check: it names
+            # the reason and, via unblock_stop, asks the runner to stop -- the
+            # same path a cancel takes.
             if max_duration <= 0.0:
                 max_duration = float(self.get_parameter("default_max_duration_s").value)
-            deadline = None
-            if max_duration > 0.0:
-                deadline = threading.Timer(max_duration, self.signal_stop, args=(TERMINATION_TIMEOUT,))
-                deadline.daemon = True
-                deadline.start()
+            self.arm_deadline(max_duration)
 
             try:
                 run_result: RunnerResult = self._runner.run(self._bridge, task=task, stop_event=stop_event)
@@ -400,8 +395,6 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 result.termination_reason = TERMINATION_ERROR
                 result.message = f"{type(e).__name__}: {e}"
             finally:
-                if deadline is not None:
-                    deadline.cancel()
                 feedback_stop.set()
                 feedback_thread.join(timeout=1.0)
 

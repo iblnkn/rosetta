@@ -41,7 +41,12 @@ from rclpy.lifecycle import Node, State, TransitionCallbackReturn
 from rclpy.task import Future
 
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
-from rosetta_ros.goals import TERMINATION_CANCELED, TERMINATION_NODE_DEACTIVATED, request_cancel_all
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
+    TERMINATION_NODE_DEACTIVATED,
+    TERMINATION_TIMEOUT,
+    request_cancel_all,
+)
 from rosetta_ros.lifecycle import LIFECYCLE_CONFIGURED_LABELS, lifecycle_state_label, wait_until
 from rosetta_ros.topic_bridge import TopicBridge
 
@@ -72,6 +77,8 @@ class RosettaLifecycleNode(Node):
       stops the goal that replaced it. Each goal runs on its own thread.
     - Wrap execution in ``with self.goal_work(goal_handle) as stop_event:``.
       It yields the stop event to poll and releases the slot on every exit.
+      Inside it, :meth:`arm_deadline` ends the work with ``timeout`` after a
+      duration.
     - End the goal with :func:`goals.finish_goal`, reporting
       :attr:`stop_reason` when set.
     - For service-started work, :meth:`handle_start_service` claims the slot
@@ -110,6 +117,7 @@ class RosettaLifecycleNode(Node):
         self._stop_reason: str | None = None
         self._stop_detail: str = ""
         self._active_goal = None  # bound by goal_work for cancel routing
+        self._deadline: threading.Timer | None = None  # armed by arm_deadline, disarmed by goal_work
 
     # -------------------- Subclass hooks --------------------
 
@@ -325,8 +333,38 @@ class RosettaLifecycleNode(Node):
             yield stop_event
         finally:
             with self._work_gate:
+                deadline, self._deadline = self._deadline, None
                 self._active_goal = None
                 self._busy = False
+            if deadline is not None:
+                deadline.cancel()
+
+    def arm_deadline(self, seconds: float) -> None:
+        """End the work in progress with ``timeout`` after ``seconds``. Zero or less never does.
+
+        Called inside :meth:`goal_work`, which disarms it on exit. The deadline
+        is a signalled stop like any other, so it ends the work loop and names
+        itself, and the first reason still wins. It belongs to the claim it was
+        armed for: one that fires after that work ended stops nothing, even
+        when other work holds the slot by then.
+        """
+        if seconds <= 0.0:
+            return
+        with self._work_gate:
+            claim = self._stop_event
+
+        def fire() -> None:
+            with self._work_gate:
+                if self._stop_event is not claim or not self._busy:
+                    return
+                self._record_stop(TERMINATION_TIMEOUT)
+            self.unblock_stop()
+
+        timer = threading.Timer(seconds, fire)
+        timer.daemon = True
+        with self._work_gate:
+            self._deadline = timer
+        timer.start()
 
     def cancel_current_work(self, cancel_client) -> None:
         """Cancel in-progress work on behalf of a service caller.

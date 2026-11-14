@@ -52,7 +52,12 @@ from std_msgs.msg import String
 from rosetta.contract.schema import Align, Channel, SafetyBehavior, Source
 from rosetta.contract.specs import ActionStreamSpec
 from rosetta_ros import rosetta_lifecycle_node as rln
-from rosetta_ros.goals import TERMINATION_CANCELED, TERMINATION_ERROR, TERMINATION_NODE_DEACTIVATED
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
+    TERMINATION_ERROR,
+    TERMINATION_NODE_DEACTIVATED,
+    TERMINATION_TIMEOUT,
+)
 from rosetta_ros.lifecycle import lifecycle_state_label
 from rosetta_ros.rosetta_lifecycle_node import BridgeLifecycleNode, RosettaLifecycleNode
 
@@ -344,6 +349,43 @@ def test_first_stop_reason_wins(base_node):
     base_node.signal_stop(TERMINATION_NODE_DEACTIVATED)
     assert base_node.stop_reason == TERMINATION_ERROR
     assert base_node.stop_detail == "Write failed on /scan: boom"
+
+
+def test_a_deadline_ends_the_work_with_timeout(base_node):
+    claim(base_node)
+    with base_node.goal_work(None) as stop_event:
+        base_node.arm_deadline(0.02)
+        assert stop_event.wait(5.0), "the deadline never stopped the work"
+    assert base_node.stop_reason == TERMINATION_TIMEOUT
+    assert not base_node.busy
+
+
+def test_no_deadline_is_armed_for_zero_or_less(base_node):
+    claim(base_node)
+    with base_node.goal_work(None):
+        base_node.arm_deadline(0.0)
+        assert base_node._deadline is None
+
+
+def test_a_deadline_that_fires_after_its_work_ended_stops_nothing(base_node, monkeypatch):
+    # Timer.cancel can't stop a callback that is already running, so a deadline
+    # can fire after its work released the slot, when other work may hold it.
+    fires = []
+    monkeypatch.setattr(
+        rln.threading,
+        "Timer",
+        lambda _seconds, fire: fires.append(fire) or SimpleNamespace(start=lambda: None, cancel=lambda: None),
+    )
+    claim(base_node)
+    with base_node.goal_work(None):
+        base_node.arm_deadline(60.0)
+    (late,) = fires
+
+    late()  # between pieces of work
+    claim(base_node)  # the next work
+    late()
+    assert base_node.stop_reason is None
+    assert not base_node._stop_event.is_set()
 
 
 def test_routed_cancel_records_canceled_and_a_stale_one_records_nothing(base_node):

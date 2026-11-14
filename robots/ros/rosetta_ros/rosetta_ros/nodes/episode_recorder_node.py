@@ -65,7 +65,6 @@ from rosetta_ros.goals import (
     STATUS_QOS,
     TERMINATION_ERROR,
     TERMINATION_STOPPED,
-    TERMINATION_TIMEOUT,
     copy_fields,
     finish_goal,
 )
@@ -519,7 +518,6 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
         error: Exception | None = None
         writer_opened = False
         discovered: list[Topic] = []
-        deadline: threading.Timer | None = None
 
         # goal_work binds the goal for cancel routing and releases the claim on every exit.
         with self.goal_work(goal_handle) as stop_event:
@@ -541,13 +539,8 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 discovered = self._open_writer(bag_dir, provenance)
                 writer_opened = True
 
-                # The deadline is a signalled stop, as the policy runner's is,
-                # so a timeout ends the loop and names itself like every other
-                # stop. max_duration <= 0 means record until stopped.
-                if max_duration > 0.0:
-                    deadline = threading.Timer(max_duration, self.signal_stop, args=(TERMINATION_TIMEOUT,))
-                    deadline.daemon = True
-                    deadline.start()
+                # Counted from the open writer. Zero or less records until stopped.
+                self.arm_deadline(max_duration)
 
                 while not stop_event.wait(1.0 / feedback_rate):
                     elapsed = time.monotonic() - start
@@ -562,8 +555,6 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 error = e
 
             # Epilogue. One path for success, cancel, timeout, and error.
-            if deadline is not None:
-                deadline.cancel()
             self._close_writer()
             if writer_opened:
                 try:
@@ -592,7 +583,8 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
 
             # Why the recording ended: an exception raised on this thread, else
             # the stop that named itself first (a cancel, a deactivate, a failed
-            # bag write, the deadline).
+            # bag write, the deadline). Every stop names itself; ``stopped`` is
+            # what a stop event set with no reason reports.
             # ``message`` carries only what no other field does: the detail of
             # something going wrong, or the policy streams that recorded
             # nothing. It stays empty on a clean end rather than restating
@@ -625,6 +617,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
             self.publish_output(self._result_pub, copy_fields(result, RecordEpisodeResult()))
             if goal_handle is not None:
                 finish_goal(goal_handle, result)
+            self.get_logger().info(f"Finished ({result.termination_reason}): {result.message}")
             return result
 
     def _log_topic_summary(self, bag_dir: Path, discovered_topics, elapsed: float, *, warn: bool) -> None:
