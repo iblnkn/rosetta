@@ -76,6 +76,7 @@ explains the split.
 | [`lerobot_dataset_rosetta`](data/lerobot/lerobot_dataset_rosetta) | LeRobot dataset writer, the default for `rosetta_port` |
 | [`rerun_rosetta`](data/rerun/rerun_rosetta) | Rerun dataset backend: train on `.rrd` bags straight from a Rerun catalog server (experimental) |
 | [`lerobot_rosetta`](policies/lerobot/lerobot_rosetta) | LeRobot policy runner and inference servers |
+| [`lerobot_remote_rosetta`](policies/lerobot/lerobot_remote_rosetta) | ROS `RunPolicy` client for the LeRobot 0.7.0 remote policy server |
 | [`lerobot_robot_rosetta`](policies/lerobot/lerobot_robot_rosetta) | LeRobot `Robot` plugin, for LeRobot's own CLIs |
 | [`lerobot_teleoperator_rosetta`](policies/lerobot/lerobot_teleoperator_rosetta) | LeRobot `Teleoperator` plugin (experimental) |
 
@@ -92,7 +93,8 @@ entry points, and nothing in this repository changes.
 
 - `main` is developed and tested on ROS 2 Lyrical (Python 3.14). CI runs no
   other distro.
-- The LeRobot packages need `lerobot<0.6.2`. LeRobot 0.6.2 removes the async
+- The remote runner uses `lerobot[remote]==0.7.0`. The legacy LeRobot
+  packages need `lerobot<0.6.2`. LeRobot 0.6.2 removes the async
   inference that the LeRobot policy runner is built on.
 - LeRobot's live path takes one numeric observation key and one action key.
   The policy runner and the `Robot` plugin refuse a contract with more.

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lerobot_remote_rosetta"
+version = "0.2.0"
+description = "Rosetta policy runner for a LeRobot 0.7 remote deployment"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = ["rosetta", "lerobot[remote]==0.7.0", "numpy", "pyyaml"]
+
+[project.entry-points."rosetta.policy_runners"]
+lerobot_remote = "lerobot_remote_rosetta.runner:RemotePolicyRunner"
