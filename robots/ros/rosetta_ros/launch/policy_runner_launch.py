@@ -81,6 +81,10 @@ def launch_setup(context, *args, **kwargs):
     # keep the params-file value). An empty contract_path everywhere makes the
     # node fall back to the contract the checkpoint was trained with.
     overrides = {}
+    for name in ("framework", "remote_config_path"):
+        value = LaunchConfiguration(name).perform(context)
+        if value:
+            overrides[name] = value
     if contract_path:
         overrides["contract_path"] = contract_path
     if pretrained_name_or_path:
@@ -132,6 +136,12 @@ def generate_launch_description():
             description="Parameters YAML layered over the package defaults (keys under policy_runner)",
         ),
         # Deployment-specific paths
+        DeclareLaunchArgument(
+            "framework", default_value="", description="Installed Rosetta policy runner (e.g. lerobot_remote)"
+        ),
+        DeclareLaunchArgument(
+            "remote_config_path", default_value="", description="LeRobot 0.7 remote client configuration YAML"
+        ),
         DeclareLaunchArgument(
             "contract_path",
             default_value="",  # Empty = params file value, else the checkpoint's contract
