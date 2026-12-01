@@ -23,6 +23,7 @@ from rosetta.arrays import to_host
 from rosetta.contract.model import SafetyBehavior
 from rosetta.contract.specs import iter_action_specs, iter_observation_specs
 from rosetta.frames.layout import FrameLayout
+from rosetta.frames.resample import num_ticks, tick_ns
 from rosetta.policies import RunnerFeedback, RunnerResult
 
 
@@ -38,6 +39,10 @@ def _feature(name, schema, semantics):
     )
 
 
+def _observation_features(frame, features):
+    return {feature.name: to_host(frame[feature.name]) for feature in features}
+
+
 class RemotePolicyRunner:
     def __init__(self):
         self._lock = threading.Lock()
@@ -48,6 +53,9 @@ class RemotePolicyRunner:
         warn("Remote checkpoints live on the server. Set contract_path to the local robot contract.")
 
     def setup(self, host, contract):
+        host.declare("is_classifier", False, "Publish the contract's reward streams as output", read_only=True)
+        if host.get("is_classifier"):
+            raise ValueError("The remote runner requires is_classifier=false and a deployment that produces actions")
         host.declare("remote_config_path", "", "Local LeRobot RemoteInferenceConfig YAML", read_only=True)
         config_path = host.get("remote_config_path")
         if not config_path:
@@ -95,7 +103,12 @@ class RemotePolicyRunner:
                 if not 0 <= submitted - capture_time <= self.config.max_observation_age_s:
                     raise ValueError("Single-step capture timestamp is stale or outside the local monotonic clock")
                 request = ChunkRequest(
-                    observation=ObservationSnapshot(frame, capture_time, task, observation_id=uuid4().hex),
+                    observation=ObservationSnapshot(
+                        _observation_features(frame, client.capabilities.features),
+                        capture_time,
+                        task,
+                        observation_id=uuid4().hex,
+                    ),
                     continuation=QueueSnapshot(0, cursor, cursor, None, None, ()),
                     request_id=uuid4().hex,
                     generation=0,
@@ -180,8 +193,6 @@ class RemotePolicyRunner:
                 self._drive(frames, engine, stop_event)
             return RunnerResult(True, "Stopped")
         except Exception as exc:
-            if stop_event.is_set():
-                return RunnerResult(True, "Stopped")
             return RunnerResult(False, f"{type(exc).__name__}: {exc}")
         finally:
             try:
@@ -195,13 +206,12 @@ class RemotePolicyRunner:
                     self._feedback = RunnerFeedback(published_actions=self._feedback.published_actions)
 
     def _drive(self, frames, engine, stop):
-        names = [feature.name for feature in engine.client.capabilities.features]
+        features = engine.client.capabilities.features
         # A lifecycle shutdown may request another hold after the goal exits.
         # Keep that goal's last target until the next goal starts sampling.
         frames.reset_state()
         clock = frames.clock
-        period_ns = round(1e9 / self.fps)
-        next_tick = previous = clock.now_ns()
+        start = previous = next_tick = clock.now_ns()
         published = 0
         holding = False
         sampled = False
@@ -219,11 +229,12 @@ class RemotePolicyRunner:
                     engine.dispatch_allowed()
                     stop.wait(min((next_tick - now) / 1e9, 0.02))
                     continue
-                next_tick = now + period_ns
+                # The first grid tick after now skips missed ticks and preserves the phase after a late wake-up.
+                next_tick = tick_ns(start, num_ticks(now - start, self.fps), self.fps)
                 captured = time.monotonic()
                 frame = frames.sample_frame(fill_missing=False)
-                if all(name in frame for name in names):
-                    engine.submit_observation({name: to_host(frame[name]) for name in names}, captured)
+                if all(feature.name in frame for feature in features):
+                    engine.submit_observation(_observation_features(frame, features), captured)
                     sampled = True
                 elif sampled:
                     raise RuntimeError("Required observation missing during remote inference")

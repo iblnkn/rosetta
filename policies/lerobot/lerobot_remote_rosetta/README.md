@@ -22,6 +22,8 @@ The server config specifies a deployment name, a checkpoint with its processors,
 
 ## Run a ROS goal
 
+The remote runner serves action policies and requires `is_classifier=false` (the default).
+
 Set the client endpoint, deployment name and semantic convention to match the server. This example connects over loopback. Set LeRobot's optional `expected_artifact` to require a specific checkpoint identity.
 
 ```yaml
@@ -43,6 +45,8 @@ ros2 action send_goal /run_policy rosetta_interfaces/action/RunPolicy \
 The client validates the Rosetta observation and action schemas against the deployment before sending frames. It samples on the robot clock, skips incomplete startup frames and ends a goal if an input disappears after sampling starts. For streams that must expire, use Rosetta's `asof` alignment with an explicit tolerance. LeRobot enforces its remote deadlines in wall time. Cancelling releases a paused simulation wait and sends the contract's safety command after active motion. A later goal acquires a new server session.
 
 ## Run one prediction per control step
+
+You can pass the entire observation frame. The predictor selects the deployment's inputs and copies device arrays to host memory before sending them.
 
 A control loop can request one action for one captured frame. Use this with a checkpoint whose prediction and execution horizons are both one. The inputs are Rosetta frame keys, with numeric vectors in declared component order and RGB images in HWC uint8. LeRobot validates the deployment schema at admission.
 
