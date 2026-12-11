@@ -110,8 +110,10 @@ class Link:
         self.in_flight = 0
         self.overlapped = False  # a request sent while another awaited its reply
         self.caps = ModelCapabilities(description="a fake model")
+        self.caps_asked = 0
 
     def capabilities(self):
+        self.caps_asked += 1
         return self.caps
 
     def infer(self, request):
@@ -249,6 +251,37 @@ def test_a_model_the_run_cannot_serve_ends_it_before_anything_moves(rig, caps, r
     result = _run_until(runner, frames, lambda: False, timeout=1.0)
     assert not result.success and refusal in result.message
     assert link.requests == [] and frames.published == []
+
+
+@pytest.mark.parametrize(("execution_steps", "warned"), [(5, True), (CHUNK * 10, False), (0, False)])
+def test_a_refill_as_long_as_a_chunk_is_warned_about(rig, execution_steps, warned):
+    # Default refill 0.5 s; at 100 fps, 5 steps play for 0.05 s and 100 for 1 s.
+    runner, link, host, frames = rig
+    link.caps = ModelCapabilities(execution_steps=execution_steps)
+    _run_until(runner, frames, lambda: frames.published)
+    assert any("Lower chunk.refill_seconds" in line for line in host.logged) is warned
+
+
+def test_a_run_asks_for_the_models_capabilities_once(rig):
+    # A second ask could time out, or see a model reloaded since the checks ran.
+    runner, link, _, frames = rig
+    link.caps = ModelCapabilities(execution_steps=CHUNK)
+    _run_until(runner, frames, lambda: frames.published)
+    assert link.caps_asked == 1
+
+
+def test_feedback_reports_how_long_the_last_request_took(rig):
+    runner, link, _, frames = rig
+    slow = link.answer
+
+    def answer(request, timeout):
+        time.sleep(0.03)
+        return slow(request, timeout)
+
+    link.answer = answer
+    assert runner.feedback().inference_s == 0.0
+    _run_until(runner, frames, lambda: len(link.requests) >= 2 and frames.published)
+    assert 0.03 <= runner.feedback().inference_s < 0.5
 
 
 def test_a_model_trained_on_the_same_frames_runs(rig):

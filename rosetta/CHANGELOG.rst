@@ -18,14 +18,23 @@ Forthcoming
   what a runner sends its model and accepts back.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
   ``InferenceLink.capabilities()`` give a ``ModelCapabilities``
-  (``rosetta.policies.inference``): observation frames, chunk size, the
-  text of the contract it was trained on, and a description. At run start
-  both runners log it and refuse a model that asks for more than one
-  observation frame or was trained on other frames
-  (``rosetta.policies.link_io.check_model``). The trained contract is
-  parsed without importing its inline codecs
+  (``rosetta.policies.inference``): observation frames, the steps of each
+  chunk the robot plays, the text of the contract it was trained on, and a
+  description. At run start both runners log it and refuse a model that asks
+  for more than one observation frame or was trained on other frames
+  (``rosetta.policies.link_io.check_model``). The chunk runner warns when
+  ``chunk.refill_seconds`` is as long as a chunk plays. The trained contract
+  is parsed without importing its inline codecs
   (``parse_contract(..., import_codecs=False)``), since it comes from the
   model's side. Breaking: a policy model must implement ``capabilities()``.
+* ``rosetta.policies.protocols.ModelHost`` is what a policy model gets from
+  its host: ``declare``, ``get`` and ``logger``. ``RunnerHost`` is a
+  ``ModelHost`` with ``inference_link``. ``PolicyModel.setup`` takes a
+  ``ModelHost``.
+* ``RunnerFeedback.inference_s`` is how long the last request to the model
+  took to answer.
+* A reply to a request that a hold dropped counts toward the round trip
+  that sets when the next chunk is asked for.
 * ``rosetta.contract.sidecar.contract_digest`` hashes a contract file's values
   (formatting, comments and ``x-*`` keys don't change it), and
   ``frame_digest`` hashes what a policy sees from a contract: the fps and each

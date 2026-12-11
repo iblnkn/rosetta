@@ -380,6 +380,10 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 result.termination_reason = TERMINATION_ERROR
                 result.message = f"{type(e).__name__}: {e}"
             finally:
+                # However the run ended, its last action is not left playing:
+                # the robot gets each stream's safety command now, not when
+                # the watchdog next notices the silence.
+                self.send_safety_action()
                 feedback_stop.set()
                 feedback_thread.join(timeout=1.0)
 
@@ -397,7 +401,11 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 break
             try:
                 snap = self._runner.feedback()
-                status = RunPolicyStatus(queue_depth=snap.queue_depth, published_actions=snap.published_actions)
+                status = RunPolicyStatus(
+                    queue_depth=snap.queue_depth,
+                    published_actions=snap.published_actions,
+                    inference_s=float(snap.inference_s),
+                )
                 self.publish_output(self._status_pub, status)
                 if goal_handle is not None:
                     goal_handle.publish_feedback(copy_fields(status, RunPolicy.Feedback()))

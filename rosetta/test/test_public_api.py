@@ -144,6 +144,7 @@ PUBLIC_API = {
     "rosetta.data.porting": {"write_dataset"},
     "rosetta.policies.inference": {"InferenceLink", "InferenceReply", "InferenceRequest", "ModelCapabilities", "Plan"},
     "rosetta.policies.protocols": {
+        "ModelHost",
         "PolicyModel",
         "PolicyRunner",
         "RunnerFeedback",
@@ -158,7 +159,7 @@ PUBLIC_API = {
         "load_policy_model",
         "load_policy_runner",
     },
-    "rosetta.policies.chunk_runner": {"ChunkPolicyRunner", "RUNNER_DEFAULTS"},
+    "rosetta.policies.chunk_runner": {"ChunkPolicyRunner"},
     "rosetta.policies.classifier_runner": {"ClassifierRunner"},
     "rosetta.policies.link_io": {
         "INFERENCE_NODE_DEFAULT",

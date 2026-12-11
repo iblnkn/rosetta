@@ -28,6 +28,7 @@ import threading
 import time
 
 from .protocols import RobotClock
+from .resample import step_ns
 
 __all__ = ["Ticks"]
 
@@ -45,9 +46,9 @@ class Ticks:
     the rest are polled. Not thread-safe: one per loop.
     """
 
-    def __init__(self, clock: RobotClock, fps: float, *stops: threading.Event) -> None:
+    def __init__(self, clock: RobotClock, fps: int, *stops: threading.Event) -> None:
         self._clock = clock
-        self._period = int(1e9 / fps)
+        self._period = step_ns(fps)
         self._stops = stops
         self._due: int | None = None
 

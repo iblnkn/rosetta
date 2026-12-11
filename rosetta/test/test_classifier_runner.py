@@ -53,6 +53,7 @@ def test_a_run_publishes_one_reward_per_tick_on_the_reward_key(fake_interface):
     assert len(link.requests) >= 5
     assert all(reward.tolist() == [1.0] for reward in frames.published)
     assert runner.feedback().published_actions == len(frames.published)
+    assert runner.feedback().inference_s > 0.0
 
 
 def test_each_request_carries_the_frames_task_else_the_goals(fake_interface):

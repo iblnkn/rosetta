@@ -42,6 +42,11 @@ actions:
 """
 
 
+def test_a_stats_layer_is_named_by_the_contracts_values_not_its_text():
+    assert stats_layer_name("# a comment\n" + CONTRACT) == stats_layer_name(CONTRACT)
+    assert stats_layer_name(CONTRACT.replace("fps: ", "fps: 1")) != stats_layer_name(CONTRACT)
+
+
 def test_a_segment_with_no_samples_adds_nothing_to_the_stats(catalog_url, tmp_path):
     # A short episode, or one whose camera never published, has no tick to
     # sample. Its layer records 0 frames, and training still gets stats from

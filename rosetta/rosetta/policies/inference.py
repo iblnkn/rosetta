@@ -39,7 +39,7 @@ transport as one or is copied to the host first.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -97,7 +97,6 @@ class InferenceReply:
     actions: np.ndarray
     execution_steps: int
     error: str = ""
-    durations: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -106,16 +105,16 @@ class ModelCapabilities:
 
     ``observation_frames`` is the frames each request should carry, the
     current one included. Rosetta sends one, so a runner refuses a model
-    that asks for more. ``prediction_steps`` and ``execution_steps`` are
-    the rows of each chunk and the ones to play (0 when unknown).
+    that asks for more. ``execution_steps`` is the rows of each chunk the
+    robot plays (0 when unknown). ``contract`` is the text of the contract
+    the model was trained on, empty when none was stored with it.
+    ``description`` names the model for the run's log: the framework, the
+    checkpoint, whatever helps a person see what is running.
     """
 
     observation_frames: int = 1
-    prediction_steps: int = 0
     execution_steps: int = 0
     contract: str = ""
-    framework: str = ""
-    checkpoint: str = ""
     description: str = ""
 
 

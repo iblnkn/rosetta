@@ -60,7 +60,6 @@ from rosetta.frames.recording import TaskSource
 from .chunking import ChunkScheduler, Observation
 from .inference import InferenceRequest
 from .link_io import (
-    INFERENCE_NODE_DEFAULT,
     check_model,
     check_reply,
     declare_inference_node,
@@ -68,18 +67,11 @@ from .link_io import (
 )
 from .protocols import RunnerFeedback, RunnerResult
 
-__all__ = ["RUNNER_DEFAULTS", "ChunkPolicyRunner"]
+__all__ = ["ChunkPolicyRunner"]
 
 WORKER_IDLE_SEC = 0.002
 """How long the worker sleeps when there is nothing to ask for."""
 THREAD_JOIN_TIMEOUT_SEC = 2.0
-
-RUNNER_DEFAULTS: dict[str, float | int | str] = {
-    "inference_node": INFERENCE_NODE_DEFAULT,
-    "chunk.refill_seconds": 0.5,
-    "chunk.starvation_grace_s": 1.0,
-}
-"""Defaults of the runner's settings, by parameter name."""
 
 
 class ChunkPolicyRunner:
@@ -114,16 +106,14 @@ class ChunkPolicyRunner:
         observations = FrameLayout(list(iter_observation_specs(contract)))
         self._observations = {key: observations[key].category for key in observations.keys}
 
-        _p = host.declare
-        _d = RUNNER_DEFAULTS
-        _p(
+        host.declare(
             "chunk.refill_seconds",
-            _d["chunk.refill_seconds"],
+            0.5,
             "Ask for the next chunk when this many seconds of actions are left (at least one measured round trip)",
         )
-        _p(
+        host.declare(
             "chunk.starvation_grace_s",
-            _d["chunk.starvation_grace_s"],
+            1.0,
             "How long the robot may hold, out of actions, before the run stops",
         )
         self._link = host.inference_link(declare_inference_node(host))
@@ -138,9 +128,14 @@ class ChunkPolicyRunner:
         """Play chunks until ``stop_event`` is set or the run fails."""
         self._halt.clear()
         self._published = 0
-        problem = check_model(self._link, self._contract, self._host.logger)
+        try:
+            caps = self._link.capabilities()
+        except TimeoutError as e:
+            return RunnerResult(False, str(e))
+        problem = check_model(caps, self._contract, self._host.logger)
         if problem:
             return RunnerResult(False, problem)
+        self._warn_if_refill_outlasts_a_chunk(caps.execution_steps)
         scheduler = self._make_scheduler(frames.clock)
         self._scheduler = scheduler
         run = _Run(self, scheduler, frames, task)
@@ -175,8 +170,9 @@ class ChunkPolicyRunner:
 
     def feedback(self) -> RunnerFeedback:
         scheduler = self._scheduler
-        depth = scheduler.qsize() if scheduler is not None else 0
-        return RunnerFeedback(depth, self._published)
+        if scheduler is None:
+            return RunnerFeedback(0, self._published)
+        return RunnerFeedback(scheduler.qsize(), self._published, scheduler.last_turnaround)
 
     # -------------------- Internals --------------------
 
@@ -185,6 +181,16 @@ class ChunkPolicyRunner:
 
     def _check(self, reply) -> str:
         return check_reply(reply, self._action_key, self._action_names)
+
+    def _warn_if_refill_outlasts_a_chunk(self, steps: int) -> None:
+        """A refill at or past a chunk's length (``steps`` ticks) asks for the next chunk as soon as one arrives."""
+        refill = self._host.get("chunk.refill_seconds")
+        if steps and refill >= steps / self._contract.fps:
+            self._host.logger.warning(
+                f"chunk.refill_seconds is {refill:g} s, and a chunk plays for {steps / self._contract.fps:g} s "
+                f"({steps} steps at {self._contract.fps} fps): every chunk is asked for as soon as the last "
+                "one arrives. Lower chunk.refill_seconds"
+            )
 
     def _make_scheduler(self, clock: RobotClock) -> ChunkScheduler:
         get = self._host.get

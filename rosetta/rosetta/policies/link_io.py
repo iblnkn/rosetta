@@ -67,17 +67,13 @@ def model_features(frame: dict, categories: dict[str, str]) -> dict[str, Any]:
     return features
 
 
-def check_model(link, contract, logger) -> str:
-    """Why the model behind ``link`` can't run on ``contract``, or empty; logs what it is.
+def check_model(caps, contract, logger) -> str:
+    """Why the model whose capabilities are ``caps`` can't run on ``contract``, or empty; logs what it is.
 
     A model that asks for more than one observation frame is refused (Rosetta
     sends one), and so is one trained on a contract that gives other frames
     (:func:`~rosetta.contract.sidecar.frame_digest`).
     """
-    try:
-        caps = link.capabilities()
-    except TimeoutError as e:
-        return str(e)
     logger.info(f"Running {caps.description or 'a model that describes nothing'}")
     if caps.observation_frames > 1:
         return f"The model asks for {caps.observation_frames} observation frames per request; Rosetta sends one"

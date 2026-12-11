@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..frames.protocols import FrameIO
     from .inference import InferenceLink, InferenceReply, InferenceRequest, ModelCapabilities
 
-__all__ = ["PolicyModel", "PolicyRunner", "RunnerFeedback", "RunnerHost", "RunnerResult"]
+__all__ = ["ModelHost", "PolicyModel", "PolicyRunner", "RunnerFeedback", "RunnerHost", "RunnerResult"]
 
 # =============================================================================
 # Runner value types
@@ -45,11 +45,14 @@ class RunnerFeedback:
 
     Keeps the host's feedback message separate from runner internals. The
     counters must stay non-negative: hosts may carry them as unsigned fields
-    (the ROS 2 host uses ``uint32``).
+    (the ROS 2 host uses ``uint32``). ``inference_s`` is how long the last
+    request to the model took to answer, in seconds, or 0 before the first
+    reply.
     """
 
     queue_depth: int = 0
     published_actions: int = 0
+    inference_s: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,15 +81,14 @@ class RunnerResult:
 # =============================================================================
 
 
-class RunnerHost(Protocol):
-    """What a :class:`PolicyRunner` gets from the process hosting it: configuration and a logger.
+class ModelHost(Protocol):
+    """What a :class:`PolicyModel` or a :class:`PolicyRunner` gets from the process hosting it: settings and a logger.
 
-    A runner declares each setting it reads, with a default, then reads it by
-    name. The host decides where values come from: the ROS 2 host
-    (``rosetta_ros``) maps them onto node parameters, so launch files and
-    params files set them. The host declares the settings it owns before
-    :meth:`PolicyRunner.setup`: ``contract_path`` and
-    ``pretrained_name_or_path``. A runner reads those and declares its own;
+    Each declares the settings it reads, with a default, then reads them by
+    name. The host decides where values come from: the ROS 2 hosts
+    (``rosetta_ros``) map them onto node parameters, so launch files and
+    params files set them. A host declares the settings it owns before
+    ``setup``, and the plugin reads those and declares its own.
     :meth:`declare` is a no-op for a name that exists, so a second setup
     after a cleanup is clean too. Deliberately not ``runtime_checkable``: it
     exists for type checking, not isinstance dispatch.
@@ -104,6 +106,14 @@ class RunnerHost(Protocol):
     def logger(self) -> Any:
         """A logger with ``debug``, ``info``, ``warning`` and ``error`` methods."""
         ...
+
+
+class RunnerHost(ModelHost, Protocol):
+    """What a :class:`PolicyRunner` gets from its host: a :class:`ModelHost` that also links to models.
+
+    ``policy_runner_node`` declares ``contract_path`` and
+    ``pretrained_name_or_path`` before :meth:`PolicyRunner.setup`.
+    """
 
     def inference_link(self, name: str) -> InferenceLink:
         """A link to the model the host knows as ``name``.
@@ -196,11 +206,11 @@ class PolicyModel(Protocol):
     first request of a new session.
     """
 
-    def setup(self, host: RunnerHost) -> None:
+    def setup(self, host: ModelHost) -> None:
         """Declare and read settings on ``host``, then load the model.
 
         May run again after a cleanup and configure cycle;
-        ``RunnerHost.declare`` is a no-op for names that exist.
+        ``ModelHost.declare`` is a no-op for names that exist.
         """
         ...
 
@@ -211,8 +221,8 @@ class PolicyModel(Protocol):
     def capabilities(self) -> ModelCapabilities:
         """What the loaded model is and takes. Valid after :meth:`setup`.
 
-        The host adds what it knows (the framework name, the checkpoint, the
-        frame digest of a contract stored with it); the model says the rest.
+        The host may add what it knows, such as the contract stored with the
+        checkpoint; the model says the rest.
         """
         ...
 

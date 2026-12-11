@@ -36,7 +36,6 @@ Frames are each episode's porter frames: unwindowed, every tick after warmup.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -46,6 +45,7 @@ import rerun as rr
 from rerun.experimental.dataloader import NoShuffle
 
 from rosetta.contract.schema import load_contract
+from rosetta.contract.sidecar import contract_digest
 from rosetta.data.stats import image_levels, merge_stats, sufficient_statistics
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.recording import EpisodePlan
@@ -62,8 +62,13 @@ if TYPE_CHECKING:
 
 
 def stats_layer_name(contract_text: str) -> str:
-    """The layer holding stats for the contract whose file text is ``contract_text``."""
-    return f"rosetta_stats_{hashlib.sha256(contract_text.encode()).hexdigest()[:12]}"
+    """The layer holding stats for the contract whose file text is ``contract_text``.
+
+    Named by :func:`~rosetta.contract.sidecar.contract_digest`, so an edit to
+    the contract's comments or layout reuses the layer and an edit to any
+    value computes a new one.
+    """
+    return f"rosetta_stats_{contract_digest(contract_text)[:12]}"
 
 
 def write_stats_layer(

@@ -286,7 +286,8 @@ class TopicBridge:
         ``_last_action_ns`` disarms the watchdog until a real frame arms it
         again, so this fires once per stall, not every tick.
 
-        Runs on the executor thread (called from the watchdog).
+        Called from the executor thread (the watchdog) and from a run's
+        thread (a runner holding, a run ending).
         """
         if self._node is None:
             return

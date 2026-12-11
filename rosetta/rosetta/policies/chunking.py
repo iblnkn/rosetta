@@ -27,6 +27,12 @@ robot: nothing plays, and the next request must carry an observation taken
 after the hold began, so the model plans from a robot that has stopped. A
 hold longer than the grace period fails the run.
 
+A hold costs more than the reply that was late. The request in flight when
+it began is dropped, since it was planned from a robot still moving, so the
+robot stands still for the rest of that round trip, then a whole new one.
+Its reply still counts as a round trip, which raises the refill threshold
+so the next chunk is asked for earlier.
+
 Two threads drive it. The tick thread pops an action, samples the robot
 and calls :meth:`ChunkScheduler.observe`. A worker thread asks
 :meth:`ChunkScheduler.wants_chunk`, opens a :meth:`ChunkScheduler.request`,
@@ -136,7 +142,14 @@ class ChunkScheduler:
     @property
     def turnaround(self) -> float:
         """The slowest recent request round trip, or 0 before any."""
-        return max(self._turnarounds, default=0.0)
+        with self.lock:
+            return max(self._turnarounds, default=0.0)
+
+    @property
+    def last_turnaround(self) -> float:
+        """The last request round trip, or 0 before any."""
+        with self.lock:
+            return self._turnarounds[-1] if self._turnarounds else 0.0
 
     def fail(self, reason: str) -> None:
         """Latch the first failure and drop the queue. Later calls do nothing."""
@@ -239,17 +252,20 @@ class ChunkScheduler:
         ``actions`` is ``(steps, action_dim)``; the first ``execution_steps``
         rows are the plan. The rows that played since the observation are
         dropped and the rest replaces the queue. A reply to a request no
-        longer in flight (one dropped by a hold) is
-        ignored, and so is a chunk entirely in the past. A chunk that is not
+        longer in flight (one dropped by a hold) is ignored but its round
+        trip is counted, and a chunk entirely in the past is ignored. A chunk that is not
         2-D, empty, non-finite, or whose ``execution_steps`` is out of range
         fails the run.
         """
         with self.lock:
             self._check_deadlines()
-            if self.failure is not None or request is not self._pending:
+            if self.failure is not None:
+                return False
+            # A reply a hold dropped still measured the model: it is often the slow one that caused the hold.
+            self._turnarounds.append(self.clock() - request.sent_at)
+            if request is not self._pending:
                 return False
             self._pending = None
-            self._turnarounds.append(self.clock() - request.sent_at)
             chunk = np.asarray(actions, dtype=np.float32)
             if not (
                 chunk.ndim == 2

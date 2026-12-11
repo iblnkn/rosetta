@@ -243,6 +243,21 @@ def test_a_reply_to_a_request_in_flight_when_the_hold_began_is_ignored():
     assert s.wants_chunk()
 
 
+def test_a_reply_a_hold_dropped_still_counts_its_round_trip():
+    """The slow reply that let the queue run dry is the one the refill threshold must learn from."""
+    clock = Clock()
+    s = scheduler(clock)
+    assert s.deliver(ask(s, clock), rows(2, 1), 2)
+    play(s, clock, 1)
+    request = ask(s, clock)
+    play(s, clock, 1)
+    assert s.pop() is None
+    clock.tick(0.7)  # the reply took 0.8 s
+
+    assert not s.deliver(request, rows(10, 2), 10)
+    assert s.turnaround == pytest.approx(0.8)
+
+
 def test_a_hold_that_outlasts_the_grace_fails_the_run():
     clock = Clock()
     s = scheduler(clock)

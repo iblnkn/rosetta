@@ -106,6 +106,29 @@ def test_execute_reports_a_failed_run_as_an_error(node):
     assert handle.calls == ["abort"]
 
 
+def _raise(_task):
+    raise RuntimeError("boom")
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        pytest.param(None, id="completed"),
+        pytest.param(lambda _t: RunnerResult(success=False, message="connect refused"), id="failed"),
+        pytest.param(_raise, id="crashed"),
+    ],
+)
+def test_the_safety_action_goes_out_when_a_run_ends_however_it_ends(node, run):
+    calls: list[str] = []
+    node._bridge = SimpleNamespace(send_safety_action=lambda: calls.append("safety"))
+    node._runner = FakeRunner(run=lambda t: (calls.append("run"), run(t) if run else RunnerResult(True))[1])
+    claim(node)
+
+    node._execute(_handle())
+
+    assert calls == ["run", "safety"]
+
+
 @pytest.mark.parametrize(
     ("signalled", "terminal"),
     [

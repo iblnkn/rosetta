@@ -27,6 +27,7 @@ in place of ``actions``.
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from typing import Optional
 
@@ -55,8 +56,8 @@ class ClassifierRunner:
         self._link = None
         self._reward_key = ""
         self._reward_names: list[str] = []
-        self._observations: dict[str, str] = {}
         self._published = 0
+        self._inference_s = 0.0
         self._halt = threading.Event()
 
     def setup(self, host, contract: Contract) -> None:
@@ -83,7 +84,12 @@ class ClassifierRunner:
         """Publish one reward per tick, each from the observation sampled that tick."""
         self._halt.clear()
         self._published = 0
-        problem = check_model(self._link, self._contract, self._host.logger)
+        self._inference_s = 0.0
+        try:
+            caps = self._link.capabilities()
+        except TimeoutError as e:
+            return RunnerResult(False, str(e))
+        problem = check_model(caps, self._contract, self._host.logger)
         if problem:
             return RunnerResult(False, problem)
         session = uuid.uuid4().hex
@@ -98,8 +104,10 @@ class ClassifierRunner:
                 tasks.update(frame["task"])
             features = model_features(frame, self._observations)
             request = InferenceRequest(session, uuid.uuid4().hex, tasks.task, features)
+            sent = time.monotonic()
             try:
                 reply = self._link.infer(request)
+                self._inference_s = time.monotonic() - sent
             except TimeoutError as e:
                 if stop_event.is_set() or self._halt.is_set():
                     break  # asked to stop while waiting: not a failure
@@ -121,5 +129,5 @@ class ClassifierRunner:
         self._halt.set()
 
     def feedback(self) -> RunnerFeedback:
-        """Rewards published this run. Nothing is queued."""
-        return RunnerFeedback(0, self._published)
+        """Rewards published this run, and the last reply's round trip. Nothing is queued."""
+        return RunnerFeedback(0, self._published, self._inference_s)
