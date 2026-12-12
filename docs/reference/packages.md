@@ -94,10 +94,10 @@ installed. `rosdep` has no key for LeRobot, so install it with `pip`. For
 the same reason the LeRobot packages are not released to the ROS buildfarm.
 
 `rerun_rosetta` needs `rosetta`, `torch` and
-`rerun-sdk[dataloader,catalog]>=0.41`, which `rosdep` has no key for either. It reads bags recorded with
+`rerun-sdk[dataloader,catalog]>=0.41,<0.42`, which `rosdep` has no key for either. It reads bags recorded with
 [`rosbag2_storage_rrd`](https://github.com/rerun-io/rosbag2_storage_rrd), not
 part of this repository.
 
 The repository's pixi environment installs LeRobot 0.6.1 from PyPI with the
 `dataset`, `async`, `training`, `peft` and `smolvla` extras, and
-`rerun-sdk[dataloader,catalog]>=0.41`.
+`rerun-sdk[dataloader,catalog]>=0.41,<0.42`.

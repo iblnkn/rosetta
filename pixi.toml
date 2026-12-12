@@ -97,7 +97,7 @@ train = { cmd = "lerobot-train", description = "Train a LeRobot policy (see lero
 # Rerun, the catalog server and dataloader rerun_rosetta reads from. It's
 # pip-only, so no package.xml key covers it.
 [feature.rerun.pypi-dependencies]
-rerun-sdk = { version = ">=0.41", extras = ["dataloader", "catalog"] }
+rerun-sdk = { version = ">=0.41,<0.42", extras = ["dataloader", "catalog"] }
 
 # The Sphinx site in docs/. No ROS needed.
 [feature.docs.dependencies]
