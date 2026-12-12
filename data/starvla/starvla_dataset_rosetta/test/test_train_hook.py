@@ -88,3 +88,21 @@ def test_starvlas_own_dataloader_reads_a_rosetta_port(tmp_path):
     assert sample["action"].shape == (8, width)
     assert len(sample["image"]) == len(modality["video"])
     assert (tmp_path / "run" / "rosetta_contract.yaml").is_file()
+
+
+def _port(root, robot_type, state_end):
+    (root / "meta").mkdir(parents=True)
+    (root / "meta" / "info.json").write_text(json.dumps({"robot_type": robot_type}))
+    modality = {"state": {"arm": {"start": 0, "end": state_end}}, "action": {}, "video": {}}
+    (root / "meta" / "modality.json").write_text(json.dumps(modality))
+    return root
+
+
+@pytest.mark.parametrize(("robot_type", "state_end"), [("arm", 3), ("other", 2)], ids=["layout", "robot-type"])
+def test_datasets_laid_out_otherwise_are_refused(tmp_path, robot_type, state_end):
+    # starVLA would merge their statistics under one tag, new_embodiment.
+    from starvla_dataset_rosetta.train import register
+
+    datasets = [_port(tmp_path / "a", "arm", 2), _port(tmp_path / "b", robot_type, state_end)]
+    with pytest.raises(SystemExit, match="ported with one contract"):
+        register(datasets, cfg=None)

@@ -74,13 +74,15 @@ def connect(server):
         model.teardown()
 
 
-def _request(**extra):
-    features = {
+def _request(imu=None, features=None, **extra):
+    base = {
         "observation.images.wrist": np.full((8, 8, 3), 1, np.uint8),
         "observation.images.static": np.full((8, 8, 3), 2, np.uint8),
         "observation.state": np.array([0.5, -0.5], np.float32),
     }
-    return InferenceRequest("s", "r1", "put the cube in the bowl", features, **extra)
+    if imu is not None:
+        base["observation.imu"] = imu
+    return InferenceRequest("s", "r1", "put the cube in the bowl", {**base, **(features or {})}, **extra)
 
 
 def test_the_model_is_a_policy_model():
@@ -89,8 +91,33 @@ def test_the_model_is_a_policy_model():
 
 def test_the_model_reports_the_servers_chunk_size(connect):
     caps = connect().capabilities()
-    assert (caps.observation_frames, caps.prediction_steps, caps.execution_steps) == (1, 4, 4)
+    assert (caps.observation_frames, caps.execution_steps, caps.contract) == (1, 4, "")
     assert "/ckpt/libero" in caps.description
+
+
+ROSETTA_METADATA = {
+    "action_chunk_size": 4,
+    "rosetta_contract": "fps: 10\n",
+    "rosetta_image_keys": ["observation.images.static", "observation.images.wrist"],
+    "rosetta_state_keys": ["observation.state", "observation.imu"],
+    "rosetta_state_dim": 3,
+}
+
+
+def test_a_rosetta_server_says_what_to_send_and_the_contract_to_check(connect, server):
+    server.metadata = ROSETTA_METADATA
+    model = connect()
+    assert model.capabilities().contract == "fps: 10\n"
+    model.predict(_request(imu=np.array([7.0], np.float32)))
+    (example,) = server.requests[0]["examples"]
+    assert [int(image[0, 0, 0]) for image in example["image"]] == [2, 1]
+    np.testing.assert_array_equal(example["state"], [[0.5, -0.5, 7.0]])
+
+
+def test_a_state_of_another_width_than_the_checkpoints_is_refused(connect, server):
+    server.metadata = {**ROSETTA_METADATA, "rosetta_state_keys": ["observation.state"]}
+    with pytest.raises(ValueError, match="observation.state give 2 values; the checkpoint takes a state of 3"):
+        connect().predict(_request())
 
 
 def test_a_request_goes_as_one_example_and_the_chunk_comes_back(connect, server):
@@ -109,7 +136,7 @@ def test_images_go_in_the_checkpoints_order_and_the_state_when_asked(connect, se
     model = connect(
         **{
             "model.image_keys": "observation.images.static, observation.images.wrist",
-            "model.state_key": "observation.state",
+            "model.state_keys": "observation.state",
         }
     )
     model.predict(_request())
@@ -150,6 +177,24 @@ def test_the_model_imports_neither_starvla_nor_torch_nor_ros():
     assert (
         subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip() == "[]"
     )
+
+
+def test_a_depth_image_is_refused(connect):
+    with pytest.raises(ValueError, match=r"starVLA takes RGB images, and observation.images.depth is float32"):
+        connect(**{"model.image_keys": "observation.images.depth"}).predict(
+            _request(features={"observation.images.depth": np.zeros((8, 8, 1), np.float32)})
+        )
+
+
+def test_a_server_that_closed_the_connection_is_asked_again_on_a_new_one(connect, server):
+    # starVLA's server closes the connection after a handler failure.
+    answers = iter(["Traceback (most recent call last): boom"])
+    server.reply = lambda request: next(answers, {"status": "ok", "data": {"actions": np.ones((1, 4, 2))}})
+    model = connect()
+    with pytest.raises(RuntimeError, match="handler failed"):
+        model.predict(_request())
+    model.predict(_request())
+    assert server.connections == 2
 
 
 def test_a_reply_that_comes_after_its_timeout_never_answers_the_next_request(connect, server):

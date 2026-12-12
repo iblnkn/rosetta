@@ -1,8 +1,10 @@
 # Copyright 2026 Isaac Blankenau
-# Portions copyright 2025 starVLA community (Jinhui Ye, HKUST), MIT License:
-# the msgpack-numpy packing and the websocket client follow starVLA's
-# deployment/model_server/tools/{msgpack_numpy,websocket_policy_client}.py,
-# whose msgpack_numpy is adapted from https://github.com/lebedov/msgpack-numpy.
+# Portions copyright (c) StarVLA Team, MIT License: the msgpack-numpy packing
+# and the websocket client follow starVLA's (commit 312fac8)
+# deployment/model_server/tools/msgpack_numpy.py and websocket_policy_client.py,
+# whose msgpack_numpy is adapted from msgpack-numpy (copyright (c) 2013-2022,
+# Lev E. Givon, BSD 3-Clause License). Both notices are in the repository's
+# NOTICE file.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -105,7 +107,13 @@ def connect(host: str, port: int, *, timeout: float) -> Connection:
         try:
             ws = held.enter_context(
                 websockets.sync.client.connect(
-                    uri, compression=None, max_size=None, open_timeout=max(left, 0.1), proxy=None
+                    uri,
+                    compression=None,
+                    max_size=None,
+                    open_timeout=max(left, 0.1),
+                    proxy=None,
+                    # The server answers no ping while it infers.
+                    ping_interval=None,
                 )
             )
             return Connection(ws, unpackb(ws.recv(timeout=max(deadline - time.monotonic(), 0.1))), held)

@@ -71,7 +71,7 @@ def test_groups_cover_state_and_action_in_frame_order_with_their_kinds():
     assert gripper["rosetta_normalization"] == "binary" and "rotation_type" not in gripper
     assert all(name.isidentifier() for name in [*state, *action])  # starVLA keys them as state.<name>
     assert meta["video"] == {"wrist": {"original_key": "observation.images.wrist"}}
-    assert meta["annotation"]["human"]["task_description"]["original_key"] == "task_index"
+    assert meta["annotation"] == {"human.action.task_description": {"original_key": "task_index"}}
 
 
 GROUPED = (
@@ -145,6 +145,22 @@ def test_a_contract_with_another_action_key_is_refused():
         modality(parse_contract(with_base))
 
 
+def test_a_depth_camera_is_refused():
+    # starVLA would decode its one channel as RGB video.
+    with_depth = CONTRACT.replace(
+        "observations:\n",
+        """observations:
+  observation.images.depth:
+    channel: {topic: /depth, type: sensor_msgs/msg/Image, dtype: depth}
+    align: {strategy: hold, timeline: receive}
+    range: [0.2, 4.0]
+    apply: [{resize: [16, 16]}]
+""",
+    )
+    with pytest.raises(ValueError, match="observation.images.depth is a depth image"):
+        modality(parse_contract(with_depth))
+
+
 def test_a_lerobot_port_gets_the_modality_of_its_embedded_contract(tmp_path):
     contract_path = tmp_path / "robot.yaml"
     contract_path.write_text(CONTRACT)
@@ -166,7 +182,10 @@ def test_a_lerobot_port_gets_the_modality_of_its_embedded_contract(tmp_path):
     writer.finalize()
 
     root = tmp_path / "out" / "arm"
+    # starVLA's step cache, built under an earlier modality, would outlive it.
+    (root / "meta" / "steps_data_index.pkl").write_bytes(b"stale")
     main([str(root)])
+    assert not (root / "meta" / "steps_data_index.pkl").exists()
     assert json.loads((root / MODALITY_PATH).read_text()) == modality(parse_contract(CONTRACT))
     info = json.loads((root / "meta" / "info.json").read_text())
     assert info["features"]["action"]["shape"] == [3]  # what the action groups slice

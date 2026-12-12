@@ -102,7 +102,7 @@ train = { cmd = "lerobot-train", description = "Train a LeRobot policy (see lero
 # starvla_rosetta's websocket client for starVLA's policy server.
 [feature.starvla.dependencies]
 msgpack-python = "*"
-websockets = "*"
+websockets = ">=15"
 
 # Rerun, the catalog server and dataloader rerun_rosetta reads from. It's
 # pip-only, so no package.xml key covers it.

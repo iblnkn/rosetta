@@ -45,6 +45,7 @@ setup(
         "console_scripts": [
             "rosetta-starvla-modality = starvla_dataset_rosetta.modality:main",
             "rosetta-starvla-train = starvla_dataset_rosetta.train:main",
+            "rosetta-starvla-serve = starvla_dataset_rosetta.serve:main",
         ],
     },
     extras_require={"test": ["pytest"]},
@@ -60,6 +61,9 @@ setup(
         "Topic :: Software Development",
         "Topic :: Scientific/Engineering",
     ],
-    description="Rosetta's starVLA data hooks: modality.json for a Rosetta port, and starVLA's trainer on it.",
+    description=(
+        "Experimental: Rosetta's starVLA hooks: modality.json for a Rosetta port, starVLA's trainer on it, "
+        "and starVLA's server for the checkpoint."
+    ),
     license="Apache-2.0",
 )

@@ -40,7 +40,7 @@ setup(
         "setuptools",
         "numpy",
         "msgpack",
-        "websockets",
+        "websockets>=15",
         "rosetta",  # the PolicyModel protocol and the inference request and reply types
     ],
     entry_points={
@@ -62,6 +62,6 @@ setup(
         "Topic :: Software Development",
         "Topic :: Scientific/Engineering",
     ],
-    description="Rosetta's starVLA policy model, run by inference_node.",
+    description="Experimental: Rosetta's starVLA policy model, run by inference_node.",
     license="Apache-2.0",
 )

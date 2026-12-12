@@ -25,10 +25,15 @@ METADATA = {"action_chunk_size": 4, "ckpt_path": "/ckpt/libero", "training_obs_i
 
 
 class FakeServer:
-    """Sends ``METADATA`` on connect, records each request, and answers with ``reply(request)``."""
+    """Sends ``metadata`` on connect, records each request, and answers with ``reply(request)``.
 
-    def __init__(self, reply=None, port=0):
+    A text answer (a traceback) closes the connection after it, as starVLA's server does.
+    """
+
+    def __init__(self, reply=None, port=0, metadata=None):
         self.requests = []
+        self.metadata = dict(METADATA if metadata is None else metadata)
+        self.connections = 0
         self.reply = reply or (lambda request: {"status": "ok", "data": {"actions": np.ones((1, 4, 2))}})
         self._server = serve(self._handle, "127.0.0.1", port)
         self.port = self._server.socket.getsockname()[1]
@@ -36,12 +41,16 @@ class FakeServer:
         self._thread.start()
 
     def _handle(self, ws):
-        ws.send(packb(METADATA))
+        self.connections += 1
+        ws.send(packb(self.metadata))
         for frame in ws:
             request = unpackb(frame)
             self.requests.append(request)
             answer = self.reply(request)
             ws.send(answer if isinstance(answer, str) else packb(answer))
+            if isinstance(answer, str):
+                ws.close()
+                return
 
     def close(self):
         self._server.shutdown()

@@ -29,9 +29,12 @@ them. starVLA then parses its own config and trains, unchanged: this wraps
 its ``build_dataloader`` and runs ``starVLA.training.train_starvla`` as
 ``__main__``. Every other argument is starVLA's.
 
-The run directory gets the dataset's contract, ``rosetta_contract.yaml``, so
-``inference_node`` checks the frames when it serves the checkpoint. The
-server's ``unnorm_key`` is the robot type, printed at start.
+The datasets share one robot type and one layout: starVLA keeps a new
+embodiment's statistics under one tag, ``new_embodiment``, so two layouts
+would be merged. The run directory gets the dataset's contract,
+``rosetta_contract.yaml``, and the layout, ``rosetta_modality.json``, which
+``rosetta-starvla-serve`` (:mod:`.serve`) registers again before it serves
+the checkpoint.
 """
 
 from __future__ import annotations
@@ -46,6 +49,11 @@ from pathlib import Path
 DATASET_FLAG = "--rosetta.dataset"
 MIXTURE = "rosetta"
 """The name the datasets are registered under in starVLA's ``DATASET_NAMED_MIXTURES``."""
+# rosetta.contract.sidecar.CONTRACT_SIDECAR_FILENAME: this module runs in
+# starVLA's environment and imports no rosetta.
+CONTRACT_FILENAME = "rosetta_contract.yaml"
+LAYOUT_FILENAME = "rosetta_modality.json"
+"""The run directory's record of the robot type and ``meta/modality.json`` it trained on."""
 
 
 def split_args(argv: list[str]) -> tuple[list[Path], list[str]]:
@@ -72,7 +80,8 @@ class RosettaDataConfig:
         self.video_keys = [f"video.{name}" for name in modality["video"]]
         self.state_keys = [f"state.{name}" for name in modality["state"]]
         self.action_keys = [f"action.{name}" for name in modality["action"]]
-        self.language_keys = ["annotation.human.task_description"]
+        # modality.TASK_ANNOTATION, whose module imports rosetta.
+        self.language_keys = ["annotation.human.action.task_description"]
         self.observation_indices = [0]
         self.action_indices = list(range(action_horizon))
         self.normalization = {
@@ -80,6 +89,10 @@ class RosettaDataConfig:
             for part in ("state", "action")
             for name, group in modality[part].items()
         }
+        # starVLA's server splits its flat statistics by these widths; without
+        # them it can only split evenly.
+        self.state_key_dims = {f"state.{n}": g["end"] - g["start"] for n, g in modality["state"].items()}
+        self.action_key_dims = {f"action.{n}": g["end"] - g["start"] for n, g in modality["action"].items()}
 
     def modality_config(self) -> dict:
         from starVLA.dataloader.gr00t_lerobot.datasets import ModalityConfig
@@ -104,26 +117,34 @@ class RosettaDataConfig:
         return ComposedModalityTransform(transforms=steps)
 
 
-def register(datasets: list[Path], cfg) -> None:
-    """Register ``datasets`` with starVLA's registries and point ``cfg`` at them."""
+def register_layout(robot_type: str, modality: dict, cfg, names: list[str]) -> None:
+    """Register one robot type's layout with starVLA's registries, as the mixture of the datasets ``names``."""
     from starVLA.dataloader.gr00t_lerobot import registry
 
+    registry.ROBOT_TYPE_CONFIG_MAP[robot_type] = RosettaDataConfig(
+        modality, int(cfg.framework.action_model.action_horizon)
+    )
+    registry.DATASET_NAMED_MIXTURES[MIXTURE] = [(name, 1.0, robot_type) for name in names]
+
+
+def register(datasets: list[Path], cfg) -> None:
+    """Register ``datasets`` with starVLA's registries, point ``cfg`` at them, and record the layout in the run."""
     datasets = [Path(d).resolve() for d in datasets]
     root = Path(os.path.commonpath([d.parent for d in datasets]))
-    horizon = int(cfg.framework.action_model.action_horizon)
-    layouts: dict[str, dict] = {}
-    mixture = []
+    robot_type, modality = None, None
     for dataset in datasets:
-        modality = json.loads((dataset / "meta" / "modality.json").read_text())
-        robot_type = json.loads((dataset / "meta" / "info.json").read_text())["robot_type"]
-        if layouts.setdefault(robot_type, modality) != modality:
+        this = json.loads((dataset / "meta" / "modality.json").read_text())
+        this_type = json.loads((dataset / "meta" / "info.json").read_text())["robot_type"]
+        if robot_type is None:
+            robot_type, modality = this_type, this
+        elif (this_type, this) != (robot_type, modality):
             raise SystemExit(
-                f"{dataset} is robot type {robot_type!r} with another state, action or camera layout than an "
-                "earlier dataset of that type. Port them with one contract, or give the contracts different robot_type"
+                f"{dataset} is robot type {this_type!r} with its state, action and cameras laid out "
+                f"{'otherwise than' if this_type == robot_type else 'apart from'} {datasets[0]} ({robot_type!r}). "
+                "starVLA keeps every Rosetta dataset's statistics under one tag, new_embodiment, so a run trains "
+                "on datasets ported with one contract"
             )
-        registry.ROBOT_TYPE_CONFIG_MAP[robot_type] = RosettaDataConfig(modality, horizon)
-        mixture.append((str(dataset.relative_to(root)), 1.0, robot_type))
-    registry.DATASET_NAMED_MIXTURES[MIXTURE] = mixture
+    register_layout(robot_type, modality, cfg, [str(d.relative_to(root)) for d in datasets])
 
     vla = cfg.datasets.vla_data
     vla.data_root_dir = str(root)
@@ -132,8 +153,11 @@ def register(datasets: list[Path], cfg) -> None:
     vla.lerobot_version = "v3.0"
     output_dir = Path(cfg.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(datasets[0] / "meta" / "rosetta_contract.yaml", output_dir / "rosetta_contract.yaml")
-    print(f"rosetta: training on {[str(d) for d in datasets]}; serve with unnorm_key in {sorted(layouts)}")
+    shutil.copy(datasets[0] / "meta" / CONTRACT_FILENAME, output_dir / CONTRACT_FILENAME)
+    (output_dir / LAYOUT_FILENAME).write_text(
+        json.dumps({"robot_type": robot_type, "modality": modality}, indent=2) + "\n"
+    )
+    print(f"rosetta: training on {[str(d) for d in datasets]}; serve it with rosetta-starvla-serve")
 
 
 def main(argv: list[str] | None = None) -> None:

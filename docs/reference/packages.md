@@ -28,7 +28,7 @@ interface in this sense.
 
 ## Packages in this repository
 
-All nine are at version 0.2.0.
+All eleven are at version 0.2.0.
 
 | Package | Path | Build type | Contains |
 |---|---|---|---|
@@ -41,6 +41,9 @@ All nine are at version 0.2.0.
 | [`lerobot_robot_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/lerobot/lerobot_robot_rosetta) | `policies/lerobot/lerobot_robot_rosetta/` | `ament_python` | A LeRobot `Robot` plugin, `--robot.type=rosetta` in LeRobot's own command-line tools. |
 | [`lerobot_teleoperator_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/lerobot/lerobot_teleoperator_rosetta) | `policies/lerobot/lerobot_teleoperator_rosetta/` | `ament_python` | A LeRobot `Teleoperator` plugin, `--teleop.type=rosetta_teleop`. Experimental. |
 | [`rerun_rosetta`](https://github.com/iblnkn/rosetta/tree/main/data/rerun/rerun_rosetta) | `data/rerun/rerun_rosetta/` | `ament_python` | The frame reader `rerun`: contract frames from `.rrd` bags on a Rerun catalog server, through Rerun's dataloader. It ships the recording layout for `ros2` bags written by rosbag2_storage_rrd, and reads others registered under `rerun_rosetta.layouts`. Experimental. |
+
+| [`starvla_dataset_rosetta`](https://github.com/iblnkn/rosetta/tree/main/data/starvla/starvla_dataset_rosetta) | `data/starvla/starvla_dataset_rosetta/` | `ament_python` | The console scripts `rosetta-starvla-modality`, which writes starVLA's `meta/modality.json` into a LeRobot port from its contract, and `rosetta-starvla-train` and `rosetta-starvla-serve`, which run starVLA's own trainer and policy server in starVLA's environment. Experimental. |
+| [`starvla_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/starvla/starvla_rosetta) | `policies/starvla/starvla_rosetta/` | `ament_python` | The starVLA policy model, registered as `starvla` under `rosetta.policy_models`, for `inference_node`: a client of a starVLA policy server. Experimental. |
 
 The two LeRobot plugin packages are named for LeRobot's plugin discovery,
 which imports installed packages whose names start with `lerobot_robot_` or

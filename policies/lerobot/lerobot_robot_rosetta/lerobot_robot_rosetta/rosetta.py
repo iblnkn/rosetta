@@ -41,6 +41,7 @@ from lerobot.robots.robot import Robot
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
 from rosetta.arrays import to_host
+from rosetta.contract.naming import IMAGE_KEY_PREFIX
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.pacing import Ticks
 from rosetta.frames.protocols import Connection, RobotClock
@@ -145,7 +146,7 @@ class Rosetta(Robot):
     def _obs_image_keys(self) -> dict[str, str]:
         """Image observation full key -> LeRobot short key."""
         return {
-            key: key.removeprefix("observation.images.")
+            key: key.removeprefix(IMAGE_KEY_PREFIX)
             for key in self._obs_layout.keys
             if self._obs_layout[key].category == "image"
         }
