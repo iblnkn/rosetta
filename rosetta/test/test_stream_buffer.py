@@ -125,6 +125,19 @@ def test_a_timed_message_serves_the_row_in_force_at_each_tick():
     assert [float(buf.sample(t)[0]) for t in (1200, 1250)] == [7.0, 8.0]
 
 
+@pytest.mark.parametrize(
+    ("end_ns", "fps", "expected"),
+    [
+        (200_000_000, 20, [1.0, 1.0, 2.0, 2.0]),  # each row until it is due, the last until the end
+        (200_000_000, 10, [1.0, 2.0]),
+        (0, 20, [1.0, 1.0, 2.0]),  # no end: the last row is due a tick after it starts
+    ],
+)
+def test_a_timed_schedule_on_ticks_is_the_row_in_force_at_each_tick(end_ns, fps, expected):
+    timed = Timed(np.array([0, 100_000_000]), np.array([[1.0], [2.0]]), end_ns)
+    assert timed.on_ticks(fps).ravel().tolist() == expected
+
+
 def test_a_timed_row_is_as_fresh_as_its_own_time():
     buf = StreamBuffer(ResamplePolicy.DROP.value, STEP)
     buf.push(1000, Timed(np.array([0, STEP]), np.array([[1.0], [2.0]])))

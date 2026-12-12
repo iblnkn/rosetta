@@ -114,3 +114,44 @@ def test_teleop_onto_a_shared_topic_is_rejected_and_cleaned_up(tmp_path):
     with pytest.raises(ValueError, match="exactly one"):
         CommandForwarder(node, contract, "/hil/policy", Controls())
     assert node.destroyed == 2  # the /cmd publisher and the /hil/policy/cmd subscription it had made
+
+
+TRAJECTORIES = """\
+robot_type: t
+robot_interface: ros2
+fps: 20
+observations:
+  observation.state:
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.a]
+actions:
+  action:
+    channel: {topic: /arm_traj, type: trajectory_msgs/msg/JointTrajectory}
+    align: {strategy: hold, timeline: header}
+    select: [position.a]
+teleop:
+  input:
+    - target: /arm_traj
+      channel: {topic: /leader_traj, type: trajectory_msgs/msg/JointTrajectory}
+      align: {strategy: hold, timeline: header}
+      select: [position.a]
+"""
+
+
+def test_a_teleop_trajectory_reaches_the_controller_on_the_action_tick_grid_and_ends_when_it_did(tmp_path):
+    # Points due at 0.1 s and 0.2 s, at 20 fps: each point holds until it is due.
+    from builtin_interfaces.msg import Duration
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+    node, control = forwarder(_load(tmp_path, TRAJECTORIES))
+    control.now = Control.TELEOP
+    points = [
+        JointTrajectoryPoint(positions=[1.0], time_from_start=Duration(nanosec=100_000_000)),
+        JointTrajectoryPoint(positions=[2.0], time_from_start=Duration(nanosec=200_000_000)),
+    ]
+    node.deliver("/leader_traj", JointTrajectory(joint_names=["a"], points=points))
+
+    (sent,) = node.published["/arm_traj"]
+    assert [p.positions[0] for p in sent.points] == [1.0, 1.0, 2.0, 2.0]
+    assert [p.time_from_start.nanosec for p in sent.points] == [50_000_000, 100_000_000, 150_000_000, 200_000_000]

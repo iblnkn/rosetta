@@ -69,9 +69,12 @@ one-value rule fail the encode, not the load.
 
 `JointTrajectory` is the one type that takes several actions. The chunk
 runner hands over the action playing now and the rest of its chunk each
-tick. A `JointTrajectory` channel publishes them as one trajectory when the
-plan changes (a new chunk arrives) and nothing while the controller plays
-it, so the controller keeps time and each tick's jitter never reaches it.
+tick. A `JointTrajectory` channel publishes them as one trajectory every
+tick. While the rows continue the plan it sent, each one is stamped with
+the plan's first stamp plus the ticks played since, so the controller gets
+the same schedule each time and each tick's jitter never reaches it. A
+controller that starts late, or gets the arm back from a teleop mid-chunk,
+has the rest of the chunk within a tick. A new chunk starts a new plan.
 Every other type publishes the action playing now, every tick. Teleop and the safety action publish one point. The
 first point is due one tick after the stamp because
 `joint_trajectory_controller` rejects a stamped trajectory that has already
@@ -140,7 +143,7 @@ playing now.
 
 | Function | Signature | Returns |
 |---|---|---|
-| Decoder | `fn(msg, spec)` | A numpy array as wide as the source, or a `str`. A message that carries values in time returns `rosetta.codecs.Timed(offsets_ns, rows)`: row `i` is the value from `offsets_ns[i]` after the message's stamp, and each tick gets the latest row whose time has come. `None` is an error. |
+| Decoder | `fn(msg, spec)` | A numpy array as wide as the source, or a `str`. A message that carries values in time returns `rosetta.codecs.Timed(offsets_ns, rows, end_ns=0)`: row `i` is the value from `offsets_ns[i]` after the message's stamp, and each tick gets the latest row whose time has come. `end_ns` is when the last row is due, 0 when unknown. `None` is an error. |
 | Encoder | `fn(values, spec, stamp_ns=None)` | A message. `values` is a float64 array that already ran the inverse `apply` pipeline and passed the width and finiteness checks, `(n, dim)` for an encoder registered with `rows=True`. |
 
 `spec.names` is the `select` list as a tuple, empty without `select`.

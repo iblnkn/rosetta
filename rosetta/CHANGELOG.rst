@@ -47,7 +47,8 @@ Forthcoming
   ``rows=True`` gets every row, so a trajectory controller plays the chunk on
   its own clock; every other encoder gets the action playing now. A decoder
   may return ``rosetta.codecs.Timed`` for a message that carries values in
-  time, and ``StreamBuffer`` serves each tick the row in force, so such a
+  time (``Timed.on_ticks`` puts its schedule on the tick grid an encoder
+  writes), and ``StreamBuffer`` serves each tick the row in force, so such a
   recording ports to the action playing at each tick.
 * **The chunk runner is core's.** ``rosetta.policies.chunk_runner.ChunkPolicyRunner``,
   registered as ``chunk``, plays action chunks from a model behind an

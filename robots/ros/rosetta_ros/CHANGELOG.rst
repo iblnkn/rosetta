@@ -62,11 +62,13 @@ Forthcoming
   ends in the past (in the SO-ARM101 sim, about 40% of commands). The first
   point is now due one tick (``1/fps``) after the stamp.
 * A ``JointTrajectory`` action carries the rest of the chunk: one point per
-  action, one tick apart, sent when the plan changes, so
-  ``joint_trajectory_controller`` plays the chunk on its own clock instead of
-  one point per tick from the runner. The decoder
+  action, one tick apart, sent every tick on the schedule the chunk started
+  with, so ``joint_trajectory_controller`` plays the chunk on its own clock
+  instead of one point per tick from the runner, and a controller that starts
+  late or gets the arm back from a teleop has it within a tick. The decoder
   reads every point, so a recording of such a run ports to the action
-  playing at each tick. ``safety: hold`` holds the action that was playing.
+  playing at each tick. ``safety: hold`` holds the action that was playing;
+  ``safety: none`` leaves the last trajectory playing.
 * ``policy_runner_node`` takes questions for its model on ``~/query``
   (``PolicyQuery``) and answers on ``~/answer`` (``PolicyAnswer``), both
   reliable and volatile: topics, since the answer arrives on the node's one

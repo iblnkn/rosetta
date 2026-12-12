@@ -535,7 +535,7 @@ def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray | Timed:
     if len(rows) == 1:
         return rows[0]
     due = [point.time_from_start.sec * 1_000_000_000 + point.time_from_start.nanosec for point in msg.points]
-    return Timed(np.array([0, *due[:-1]], np.int64), np.stack(rows))
+    return Timed(np.array([0, *due[:-1]], np.int64), np.stack(rows), due[-1])
 
 
 # =============================================================================

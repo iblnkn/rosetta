@@ -164,7 +164,7 @@ def decode_value(msg, spec: "ObservationStreamSpec | ActionStreamSpec") -> Any:
     if isinstance(val, Timed):
         # Each row is one value in time: the same pipeline and gate, row by row.
         rows = np.stack([_finish_decode(row, spec) for row in val.rows])
-        return Timed(np.asarray(val.offsets_ns, np.int64), rows)
+        return Timed(np.asarray(val.offsets_ns, np.int64), rows, val.end_ns)
     return _finish_decode(val, spec)
 
 
@@ -265,8 +265,6 @@ def encode_value(
             no encoder is found for the message type
 
     """
-    if isinstance(action_vec, Timed):
-        action_vec = action_vec.rows  # a decoded trajectory passed straight through (a teleop forward)
     action_vec = np.asarray(action_vec, dtype=np.float64)
     if action_vec.ndim == 2:
         if takes_rows(spec):

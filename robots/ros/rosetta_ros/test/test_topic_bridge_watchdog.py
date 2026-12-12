@@ -99,10 +99,7 @@ def test_hold_after_a_trajectory_holds_the_action_that_was_playing():
     # A trajectory channel gets the rows planned ahead; holding them would keep the arm moving.
     from trajectory_msgs.msg import JointTrajectory
 
-    spec = act_spec("action", ["position.j1", "position.j2"], "/arm_traj", SafetyBehavior.HOLD)
-    spec = dataclasses.replace(
-        spec, source=dataclasses.replace(spec.source, channel=dataclasses.replace(spec.source.channel, type=TRAJECTORY))
-    )
+    spec = _trajectory_spec("action", ["position.j1", "position.j2"], "/arm_traj")
     with bridge_on_graph("wd_traj_hold", [], [spec]) as (bridge, _node, fixture_node, executor):
         received = []
         fixture_node.create_subscription(
@@ -118,21 +115,33 @@ def test_hold_after_a_trajectory_holds_the_action_that_was_playing():
         assert received == [[[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0]]]
 
 
-def test_a_trajectory_is_sent_once_while_it_plays_and_again_when_the_plan_changes():
-    # Resending it every tick would restamp it with each tick's jitter. A
-    # channel that carries one action still gets every tick.
+def _trajectory_spec(name, names, topic):
+    spec = act_spec(name, names, topic, SafetyBehavior.HOLD)
+    return dataclasses.replace(
+        spec, source=dataclasses.replace(spec.source, channel=dataclasses.replace(spec.source.channel, type=TRAJECTORY))
+    )
+
+
+def _stamp_ns(msg):
+    return msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+
+
+def _due_ns(msg):
+    """When each point is due, on the clock its stamp is on."""
+    return [_stamp_ns(msg) + p.time_from_start.sec * 1_000_000_000 + p.time_from_start.nanosec for p in msg.points]
+
+
+def test_a_trajectory_resends_the_rest_of_its_plan_each_tick_on_the_plans_schedule():
+    # Each resend is the same schedule, so tick jitter never reaches the
+    # controller. A new chunk starts a new plan. A channel that carries one
+    # action gets row 0 every tick.
     from trajectory_msgs.msg import JointTrajectory
 
-    traj = act_spec("action", ["position.j1"], "/arm_traj", SafetyBehavior.HOLD)
-    traj = dataclasses.replace(
-        traj, source=dataclasses.replace(traj.source, channel=dataclasses.replace(traj.source.channel, type=TRAJECTORY))
-    )
+    traj = _trajectory_spec("action", ["position.j1"], "/arm_traj")
     grip = act_spec("action", ["position.g"], "/grip_cmd", SafetyBehavior.HOLD)
-    with bridge_on_graph("traj_once", [], [traj, grip]) as (bridge, _node, fixture_node, executor):
+    with bridge_on_graph("traj_resend", [], [traj, grip]) as (bridge, _node, fixture_node, executor):
         sent = []
-        fixture_node.create_subscription(
-            JointTrajectory, "/arm_traj", lambda m: sent.append([p.positions[0] for p in m.points]), 10
-        )
+        fixture_node.create_subscription(JointTrajectory, "/arm_traj", sent.append, 10)
         ticks = []
         fixture_node.create_subscription(JointState, "/grip_cmd", lambda m: ticks.append(m.position[0]), 10)
         assert spin_until(executor, lambda: all(pub.get_subscription_count() > 0 for _, pub in bridge._act_publishers))
@@ -142,9 +151,36 @@ def test_a_trajectory_is_sent_once_while_it_plays_and_again_when_the_plan_change
             bridge.publish_frame({"action": plan[k:]})  # the runner plays one row per tick
         bridge.publish_frame({"action": np.array([[7.0, 70.0], [8.0, 80.0]])})  # a new chunk arrived
 
-        assert spin_until(executor, lambda: len(ticks) == 4 and len(sent) >= 2), (ticks, sent)
-        assert sent == [[1.0, 2.0, 3.0], [7.0, 8.0]]
+        assert spin_until(executor, lambda: len(ticks) == 4 and len(sent) == 4), (ticks, sent)
+        assert [[p.positions[0] for p in m.points] for m in sent] == [[1.0, 2.0, 3.0], [2.0, 3.0], [3.0], [7.0, 8.0]]
         assert ticks == [10.0, 20.0, 30.0, 70.0]
+        first = _due_ns(sent[0])  # each resend is the same schedule, to the 1 ns of tick rounding
+        assert all(abs(a - b) <= 1 for a, b in zip(_due_ns(sent[1]), first[1:], strict=True))
+        assert all(abs(a - b) <= 1 for a, b in zip(_due_ns(sent[2]), first[2:], strict=True))
+        assert _stamp_ns(sent[3]) > _stamp_ns(sent[0])
+
+
+def test_a_controller_that_subscribes_mid_chunk_gets_the_rest_of_it_within_a_tick():
+    # A controller started late, or one a HIL forward hands back mid-chunk,
+    # never saw the trajectory the plan began with.
+    from trajectory_msgs.msg import JointTrajectory
+
+    with bridge_on_graph("traj_late", [], [_trajectory_spec("action", ["position.j1"], "/arm_traj")]) as (
+        bridge,
+        _node,
+        fixture_node,
+        executor,
+    ):
+        plan = np.array([[1.0], [2.0], [3.0], [4.0]])
+        bridge.publish_frame({"action": plan})  # nobody listening yet
+
+        sent = []
+        fixture_node.create_subscription(JointTrajectory, "/arm_traj", sent.append, 10)
+        assert spin_until(executor, lambda: bridge._act_publishers[0][1].get_subscription_count() > 0)
+        bridge.publish_frame({"action": plan[1:]})
+
+        assert spin_until(executor, lambda: len(sent) == 1), sent
+        assert [p.positions[0] for p in sent[0].points] == [2.0, 3.0, 4.0]
 
 
 def test_watchdog_never_armed_never_fires():

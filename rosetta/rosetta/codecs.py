@@ -77,11 +77,27 @@ class Timed:
     trajectory. A frame source serves, at each tick, the latest row whose
     time has come (the first while all are ahead), so a recorded trajectory
     ports to the row that was playing at each tick. ``offsets_ns`` rise from
-    0; ``rows`` is ``(n, dim)``.
+    0; ``rows`` is ``(n, dim)``. ``end_ns`` is when the last row is due (a
+    trajectory's last point), 0 when the message doesn't say.
     """
 
     offsets_ns: np.ndarray
     rows: np.ndarray
+    end_ns: int = 0
+
+    def on_ticks(self, fps: int) -> np.ndarray:
+        """The schedule as ``(m, dim)`` rows one tick apart at ``fps``, as a ``rows=True`` encoder writes them.
+
+        Row ``k`` is due ``k + 1`` ticks after the stamp and is the row in
+        force at tick ``k``, so a trajectory forwarded to a trajectory channel
+        keeps its timing to within a tick and ends when it did. Without
+        ``end_ns`` it ends one tick after its last row starts.
+        """
+        offsets = np.asarray(self.offsets_ns, np.int64)
+        end_ns = max(int(self.end_ns), int(offsets[-1]) + 1)
+        ticks = -(-end_ns * fps // 1_000_000_000)  # the last row is due at or after end_ns
+        times = np.arange(ticks, dtype=np.int64) * 1_000_000_000 // fps
+        return np.asarray(self.rows)[np.searchsorted(offsets, times, side="right") - 1]
 
 
 # =============================================================================

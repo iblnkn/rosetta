@@ -198,6 +198,20 @@ def test_a_recorded_trajectory_ports_to_the_row_playing_at_each_tick(tmp_path):
     np.testing.assert_allclose(served, rows[[0, 1, 2, 2, 2]], atol=1e-9)  # then the last point holds
 
 
+def test_a_trajectory_re_encoded_at_the_same_fps_is_the_trajectory_it_was(tmp_path):
+    # A HIL teleop forward decodes a trajectory and encodes it again: its rows,
+    # their due times and its end must survive.
+    require_message("trajectory_msgs/msg/JointTrajectory")
+    action_spec, obs_spec = _specs(tmp_path, "trajectory_msgs/msg/JointTrajectory", ["position.j1"], "[]")
+    rows = np.array([[0.1], [0.2], [0.3]])
+    sent = encode_value(rows, action_spec, stamp_ns=7_000_000_000)
+
+    again = encode_value(decode_value(sent, obs_spec).on_ticks(action_spec.fps), action_spec, stamp_ns=7_000_000_000)
+
+    assert [list(p.positions) for p in again.points] == [list(p.positions) for p in sent.points]
+    assert [p.time_from_start for p in again.points] == [p.time_from_start for p in sent.points]
+
+
 def test_multidof_identical_sets_align(tmp_path):
     require_message("control_msgs/msg/MultiDOFCommand")
     spec = _action_spec(

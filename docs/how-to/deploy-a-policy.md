@@ -215,9 +215,11 @@ actions:
     select: [position.shoulder_pan_joint, position.shoulder_lift_joint, position.elbow_flex_joint]
 ```
 
-Each chunk goes to the controller as one trajectory, one point per tick, when
-it arrives. The controller plays it on its own clock, so a late tick in the
-runner doesn't reach the arm. Between
+Each tick, the rest of the chunk goes to the controller as one trajectory,
+one point per tick, on the schedule the chunk started with. The controller
+plays it on its own clock, so a late tick in the runner doesn't reach the
+arm. With `safety: none` the arm keeps playing the last trajectory after the
+policy stops; `hold` stops it at the action that was playing. Between
 points it interpolates linearly, which only shows when the controller's
 `update_rate` is above the contract's `fps`. Rolling's controller can also
 upsample positions-only points into a smooth spline
