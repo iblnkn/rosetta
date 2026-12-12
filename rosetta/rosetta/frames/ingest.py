@@ -121,7 +121,7 @@ class StreamIngest:
 
         value = self.decode(msg, spec, index)
         if value is not None:
-            buffer.push(ts_ns, value)
+            buffer.push(ts_ns, value, received_ns=receive_ns)
 
     def decode(self, msg: Any, spec: StreamSpec, index: int) -> Any | None:
         """Decode one message through ``spec``, or None when it fails.

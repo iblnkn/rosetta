@@ -300,6 +300,20 @@ class TopicBridge:
         """True once every observation stream has delivered at least one message (core's warmup gate)."""
         return self._node is not None and warmed_up(buffer for _, buffer in self._obs_buffers)
 
+    def observation_receipts(self) -> dict[tuple[str, str], int | None]:
+        """When each observation stream last received a message, in nanoseconds on the node clock.
+
+        Keyed by (frame key, topic). None before the first message. Latched
+        (``transient_local``) streams are left out: they publish once by
+        design, so their age says nothing about the robot. The node's
+        observation watchdog reads this; it never crosses to a policy runner.
+        """
+        return {
+            (spec.key, spec.source.channel.topic): buffer.last_received
+            for spec, buffer in self._obs_buffers
+            if not _is_latched(spec)
+        }
+
     @property
     def clock(self) -> RosClock:
         """Host node clock (sim-time aware). Valid only after setup()."""

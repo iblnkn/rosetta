@@ -76,7 +76,7 @@ from rosetta_ros.goals import (
 from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 from rosetta_ros.runner_host import RosRunnerHost
-from rosetta_ros.topic_bridge import TopicBridge
+from rosetta_ros.topic_bridge import WATCHDOG_PERIODS, TopicBridge
 
 QUERY_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
 """``~/query`` and ``~/answer``: reliable, so no question or answer is lost, and volatile,
@@ -151,6 +151,16 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 "Read at each run start, and used only when the goal does not set max_duration_s."
             ),
         )
+        self.declare_parameter(
+            "observation_timeout_s",
+            5.0,
+            ParameterDescriptor(
+                description="Seconds an observation stream may go without a new message during a run before "
+                "the run ends with termination_reason 'error'. Counted from the run start or the stream's last "
+                "message, whichever is later, on the node clock. Latched streams are exempt. 0 or negative "
+                "disables it. Read at each run start."
+            ),
+        )
 
         # State (resources created in setup)
         self._contract = None
@@ -165,6 +175,10 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self._result_pub = None
         self._answer_pub = None
         self._query_sub = None
+        self._observation_watchdog = None
+        # Set at each run start; read by the observation watchdog on the executor thread.
+        self._run_started_ns = 0
+        self._observation_timeout_s = 0.0
 
         self.get_logger().info("Node created (unconfigured)")
 
@@ -210,6 +224,10 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             task_channels=[t.channel for t in self._contract.tasks],
         )
         self._bridge.setup(self)
+        # The mirror of the bridge's action watchdog: same period, same clock.
+        self._observation_watchdog = self.create_timer(
+            WATCHDOG_PERIODS / self._contract.fps, self._on_observation_watchdog
+        )
 
         # Assign self._runner before calling setup() on it: a setup() that
         # raises partway leaves a half-initialized runner that on_error's
@@ -274,6 +292,9 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             self.destroy_subscription(self._query_sub)
             self._query_sub = None
         self._teardown_runner()
+        if self._observation_watchdog is not None:
+            self.destroy_timer(self._observation_watchdog)
+            self._observation_watchdog = None
         if self._bridge is not None:
             self._bridge.teardown()
             self._bridge = None
@@ -384,6 +405,8 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self.get_logger().info(f"Starting ({source}): task={task!r} runner={self.get_parameter('runner').value}")
 
         with self.goal_work(goal_handle) as stop_event:
+            self._observation_timeout_s = float(self.get_parameter("observation_timeout_s").value)
+            self._run_started_ns = self.get_clock().now().nanoseconds
             # A run starts from fresh observations, an empty hold cache and a
             # disarmed action watchdog, as a ported episode starts after warmup.
             self._bridge.reset_state()
@@ -410,8 +433,10 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                     # asked for or the control loop finishing on its own is the
                     # node's to say -- the runner only knows it was told to
                     # stop, not by whom. Its message ("Stopped", "Completed")
-                    # only restates that, so it does not travel.
+                    # only restates that, so it does not travel; the detail the
+                    # stop recorded (a silent stream) does.
                     result.termination_reason = self.stop_reason or TERMINATION_COMPLETED
+                    result.message = self.stop_detail
                 else:
                     result.termination_reason = TERMINATION_ERROR
                     result.message = run_result.message
@@ -432,6 +457,31 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 finish_goal(goal_handle, result)
             self.get_logger().info(f"Finished ({result.termination_reason}): {result.message}")
             return result
+
+    def _on_observation_watchdog(self) -> None:
+        """End the run when an observation stream has gone silent for ``observation_timeout_s``.
+
+        Runs on the executor thread at the action watchdog's period. A stream
+        counts as silent from the run start or its last message, whichever is
+        later, so a stream that was already quiet before the run gets the
+        same grace as one that stops during it. The first silent stream
+        names the reason; the action watchdog then secures the robot once
+        the runner stops publishing.
+        """
+        timeout = self._observation_timeout_s
+        if timeout <= 0.0 or self._bridge is None or not self.busy or self.stop_reason is not None:
+            return
+        now_ns = self.get_clock().now().nanoseconds
+        started_ns = self._run_started_ns
+        for (key, topic), received_ns in self._bridge.observation_receipts().items():
+            age = (now_ns - max(received_ns or 0, started_ns)) / 1e9
+            if age > timeout:
+                self.signal_stop(
+                    TERMINATION_ERROR,
+                    f"Observation {key} ({topic}) has had no new data for {age:.1f} s; "
+                    f"observation_timeout_s is {timeout:g} s",
+                )
+                return
 
     def _feedback_loop(self, goal_handle, stop_event: threading.Event) -> None:
         """Publish ``~/status`` at the configured rate, and action feedback when there is a goal."""

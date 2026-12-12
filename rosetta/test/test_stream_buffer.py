@@ -114,6 +114,27 @@ def test_reset_tolerance_floor_scales_with_step():
     assert buf.sample(10 * SEC) is None
 
 
+def test_a_value_remembers_when_it_was_received_not_its_header_stamp():
+    # The header is on the sensor's clock (here, far behind); receipt is ours,
+    # and it is what a watchdog for a silent stream reads.
+    buf = StreamBuffer(ResamplePolicy.HOLD.value, STEP)
+    assert buf.last_received is None
+    buf.push(5, 1.0, received_ns=4900)
+    assert buf.last_received == 4900
+    buf.push(6, 1.0)  # a receive timeline: the stamp is the receipt
+    assert buf.last_received == 6
+
+
+def test_a_message_stamped_earlier_still_counts_as_received():
+    # A sensor that restarts, or a simulator that resets, stamps earlier than
+    # before. Its value isn't served, but the stream isn't silent either.
+    buf = StreamBuffer(ResamplePolicy.HOLD.value, STEP)
+    buf.push(5_000, 1.0, received_ns=10_000)
+    buf.push(1_000, 2.0, received_ns=11_000)
+    assert buf.last_received == 11_000
+    assert buf.sample(5_000) == 1.0
+
+
 def test_a_timed_message_serves_the_row_in_force_at_each_tick():
     # A trajectory: row i holds from its offset after the stamp, so a ported
     # recording gets the row that was playing at each tick.

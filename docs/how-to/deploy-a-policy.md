@@ -56,6 +56,13 @@ Ctrl+C on `ros2 action send_goal` cancels the run. The client may print
 runner, which stops and publishes each action channel's `safety` value (see
 [Set the action's safety](write-a-contract.md#set-the-actions-safety)).
 
+A run also ends, with `termination_reason: error`, when the inference node
+stops answering or an observation stream stops delivering. The `message` says
+which. The inference limits are under
+[Chunk runner parameters](../reference/nodes.md#chunk-runner-parameters), and
+the stream limit is the node's `observation_timeout_s`, under
+[policy_runner_node](../reference/nodes.md#policy_runner_node).
+
 ## Use the contract from training
 
 `rosetta_port` copies the contract into the dataset as

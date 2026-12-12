@@ -17,7 +17,7 @@
 reset_state() clears episode data but keeps latched streams and re-arms the
 ingest warn-once state; missing-stream logs are edge-triggered per stream,
 not per key; warmed_up gates on every observation stream. The decode guard
-itself is StreamIngest's (test_ingest_timeline.py); the bridge only forwards.
+itself is core's StreamIngest's (test_ingest_timeline.py); the bridge only forwards.
 """
 
 from bridge_helpers import FakeNode, obs_spec
@@ -120,3 +120,33 @@ def test_warmed_up_mirrors_bag_warmup_predicate():
 
     bridge._on_observation(_good_msg(), spec=spec_b, buffer=buf_b, index=1)
     assert bridge.warmed_up
+
+
+def test_observation_receipts_say_when_each_stream_last_received_a_message():
+    # /js arrived 0.25 s before the node clock's 1 s; /env never did. Header
+    # stamps are on the robot's own clock and don't date anything here.
+    specs = [
+        obs_spec("observation.state", ["position.j1"], "/js"),
+        obs_spec("observation.env", ["position.j1"], "/env"),
+    ]
+    bridge, _, (state, _env) = _bridge_with_buffers(specs)
+    state.push(42, 0.5, received_ns=750_000_000)
+
+    assert bridge.observation_receipts() == {
+        ("observation.state", "/js"): 750_000_000,
+        ("observation.env", "/env"): None,
+    }
+
+
+def test_a_latched_stream_reports_no_receipt():
+    # A transient_local topic publishes once, so its age says nothing about
+    # the robot: the node's watchdog must never time out on it.
+    specs = [
+        obs_spec("observation.state", ["position.j1"], "/js"),
+        obs_spec("observation.map", ["position.j1"], "/map", qos={"durability": "transient_local", "depth": 1}),
+    ]
+    bridge, _, (state, latched) = _bridge_with_buffers(specs)
+    state.push(1, 0.5, received_ns=1)
+    latched.push(1, 0.5, received_ns=1)
+
+    assert set(bridge.observation_receipts()) == {("observation.state", "/js")}

@@ -202,7 +202,7 @@ needs rosidl buffer backends, and is future work.
 Scheduling is the robot side's job, and the robot side imports no
 framework. The runner, core's `ChunkPolicyRunner`, decides when to ask for
 the next chunk, where a chunk joins the queue, and when a run has to stop
-because replies are too late. Those rules are Rosetta's
+because replies or observations are too late. Those rules are Rosetta's
 own and fit in a few hundred lines of numpy: a chunk is planned from an
 observation some ticks old, so its first rows are dropped and the rest
 replaces the plan, and a queue that runs dry holds the robot until a chunk
