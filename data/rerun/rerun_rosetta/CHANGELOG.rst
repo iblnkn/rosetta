@@ -6,8 +6,9 @@ Forthcoming
 -----------
 * Requires ``rerun-sdk>=0.41,<0.42``. ``rerun-sdk`` 0.46 no longer exports
   ``rerun.experimental.dataloader.Manifest``, which the reader imports.
-* ``RerunReader.read`` and ``ContractFrames.read`` take ``keys=`` and fetch
-  only those keys' fields.
+* ``RerunReader.read`` and ``ContractFrames.read`` take ``keys=`` (keyword
+  only) and fetch only those keys' fields. A key the contract doesn't give
+  raises ``ValueError``.
 * Breaking: the package ``__init__`` imports nothing. Import from the
   modules: ``rerun_rosetta.dataset`` (``contract_dataset``,
   ``ContractFrames``), ``rerun_rosetta.reader`` (``RerunReader``),

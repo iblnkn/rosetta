@@ -377,26 +377,44 @@ RELATIVE_STATS_BATCH = 1024
 def _relative_action_stats(reader: FrameReader, windows: Windows, policy_cfg: Any, features, info: ReaderInfo):
     """``action`` stats relative to the state, from every frame, by LeRobot's ``compute_relative_action_stats``.
 
-    Reads only ``action`` and ``observation.state``, and of each sample the
-    frame itself (offset 0 of a windowed key).
+    Reads only ``action`` and ``observation.state``. LeRobot's function wants
+    each episode's frames in order, so they are rebuilt from the samples'
+    window rows by frame number, padded rows left out. A reader that trims
+    windows (``pads`` False) serves fewer sample starts than frames, and the
+    last frames of an episode come from the windows reaching them.
     """
-
-    def at_offset_0(sample, key):
-        value = np.asarray(sample[key], dtype=np.float32)
-        return value[list(windows[key]).index(0)] if key in windows else value
-
-    actions, states, episodes = [], [], []
+    runs: dict[int, dict[str, dict[int, np.ndarray]]] = {}
     for first in range(0, info.num_frames, RELATIVE_STATS_BATCH):
         batch = reader.read(range(first, min(first + RELATIVE_STATS_BATCH, info.num_frames)), keys=[ACTION, OBS_STATE])
         for sample in batch:
-            actions.append(at_offset_0(sample, ACTION))
-            states.append(at_offset_0(sample, OBS_STATE))
-            episodes.append(sample["episode_index"])
+            run = runs.setdefault(int(sample["episode_index"]), {ACTION: {}, OBS_STATE: {}})
+            frame = int(sample["frame_index"])
+            for key in (ACTION, OBS_STATE):
+                value = np.asarray(sample[key], dtype=np.float32)
+                if key not in windows:
+                    run[key][frame] = value
+                    continue
+                pads = sample.get(f"{key}_is_pad", np.zeros(len(windows[key]), dtype=bool))
+                for offset, row, pad in zip(windows[key], value, pads, strict=True):
+                    if not pad:
+                        run[key].setdefault(frame + int(offset), row)
     chunk = int(policy_cfg.chunk_size)
+    actions, states, episodes = [], [], []
+    for episode, run in sorted(runs.items()):
+        # A chunk starts at a frame with a state and takes that frame's action
+        # and the next chunk - 1. The frames after the last state only finish
+        # chunks, so they carry its state, which no chunk reads.
+        first, last = min(run[OBS_STATE]), max(run[OBS_STATE])
+        end = min(max(run[ACTION]), last + chunk - 1)
+        frames = range(first, end + 1)
+        missing = [f for f in frames if f not in run[ACTION] or (f <= last and f not in run[OBS_STATE])]
+        if missing:
+            raise ValueError(f"Episode {episode}: the reader's samples don't give frames {missing[:5]}")
+        actions += [run[ACTION][f] for f in frames]
+        states += [run[OBS_STATE][min(f, last)] for f in frames]
+        episodes += [episode] * len(frames)
     exclude = list(getattr(policy_cfg, "relative_exclude_joints", None) or [])
-    logging.info(
-        f"Relative action stats from {info.num_frames} frames, chunks of {chunk}, absolute: {exclude or 'none'}"
-    )
+    logging.info(f"Relative action stats from {len(episodes)} frames, chunks of {chunk}, absolute: {exclude or 'none'}")
     stats = compute_relative_action_stats(
         {ACTION: np.stack(actions), OBS_STATE: np.stack(states), "episode_index": np.asarray(episodes)},
         features,

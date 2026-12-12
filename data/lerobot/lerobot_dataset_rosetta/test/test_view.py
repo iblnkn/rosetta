@@ -106,10 +106,12 @@ def test_metadata_and_stats(episodes):
     np.testing.assert_allclose(meta.stats["observation.state"]["mean"].numpy(), states.mean(axis=0), rtol=1e-6)
 
 
+@pytest.mark.parametrize("pads", [True, False], ids=["padding", "trimming"])
 @pytest.mark.parametrize("exclude_second", [False, True], ids=["all-relative", "second-absolute"])
-def test_a_relative_action_policy_gets_relative_action_stats_as_lerobot_computes_them(episodes, exclude_second):
+def test_a_relative_action_policy_gets_relative_action_stats_as_lerobot_computes_them(episodes, exclude_second, pads):
     # No ported dataset to run lerobot-edit-dataset on, so the view computes them with LeRobot's own function.
-    reader = MemoryReader(episodes)
+    # A trimming reader serves no sample at an episode's last frames; their actions still count.
+    reader = MemoryReader(episodes, pads=pads)
     names = reader.features()["action"]["names"]
     cfg = _act()
     cfg.use_relative_actions = True

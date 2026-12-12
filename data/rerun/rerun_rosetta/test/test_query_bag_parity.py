@@ -510,6 +510,8 @@ def test_rerun_reader_reads_only_the_keys_asked_for(tasked_dataset, contract_pat
         )
         for key in ("action", "observation.state"):
             np.testing.assert_array_equal(part[key], whole[key])
+    with pytest.raises(ValueError, match="gives no \\['observation.wrist'\\]"):
+        reader.read(indices, keys=["action", "observation.wrist"])
 
 
 def test_rerun_reader_refuses_task_topics(tmp_path):

@@ -98,7 +98,7 @@ picks the order:
 | `prepare(windows)` | Does the one-time work for `windows`: indexing, counting, stats. `windows` maps a frame key to tick offsets, such as `{"action": range(50)}`. |
 | `info()` | Returns a `ReaderInfo`: `fps`, `robot_type`, `episode_lengths` (sample starts per episode), `episode_tasks` (each episode's first task), `tasks` and `pads`, plus `num_episodes` and `num_frames` derived from `episode_lengths`. With `pads` false the reader trims windows at episode edges instead of padding them, and `episode_lengths` count the sample starts left. |
 | `stats()` | Returns exact stats per key, as `rosetta.data.stats.frame_stats` gives them. |
-| `read(indices, *, keys=None)` | Returns the samples at `indices`, in that order. Indices run from 0 to `num_frames - 1`, episode by episode. A trainer reads a batch in one call. `keys` restricts each sample to those contract keys plus its numbers and task, for a caller that needs a few keys of every frame. |
+| `read(indices, *, keys=None)` | Returns the samples at `indices`, in that order. Indices run from 0 to `num_frames - 1`, episode by episode. A trainer reads a batch in one call. `keys` restricts each sample to those contract keys plus what every sample keeps (`<key>_is_pad`, `task`, `task_index`, `episode_index`, `frame_index`, `index`, `timestamp`), for a caller that needs a few keys of every frame. A key the contract doesn't give raises `ValueError`. |
 
 Each sample holds the policy stream keys, a `[len(offsets), ...]` stack and
 `<key>_is_pad` for each windowed key, `task`, `task_index`,

@@ -169,13 +169,12 @@ class ContractFrames(torch.utils.data.IterableDataset):
         if not self._manifest.num_rows:
             raise NoSamplesError("No sample has data for every observation stream; nothing to train on.")
         self._seed = seed
-        self._map: RerunMapDataset | None = None
         # Shared memory, inherited by DataLoader workers when they spawn, so
         # persistent workers see every set_epoch.
         self._epoch = RawValue("q", 0)
 
         self._assembly = self._assembly_of(tuple(self._layout.keys))
-        # read(keys=...) projections: the keys, Rerun's map dataset over just their fields, and their assembly.
+        # read() projections, by the keys read: Rerun's map dataset over just their fields, and their assembly.
         self._projections: dict[tuple[str, ...], tuple[RerunMapDataset, Any]] = {}
 
     def _assembly_of(self, keys: tuple[str, ...]):
@@ -227,20 +226,25 @@ class ContractFrames(torch.utils.data.IterableDataset):
         table = self._manifest.to_arrow()
         return list(zip(table.column("segment_id").to_pylist(), table.column("anchor").to_pylist(), strict=True))
 
-    def read(self, rows: Sequence[int], keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
+    def read(self, rows: Sequence[int], *, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """The samples at manifest ``rows``, in that order, fetched in one catalog query.
 
         Rerun's map-style dataset over this manifest's samples, so a sampler
         that isn't Rerun's picks them. The shuffle strategy and epoch don't
         apply. ``keys`` restricts each sample to those contract keys, and
         only their fields are fetched.
+
+        Raises:
+            ValueError: A key in ``keys`` the contract doesn't give.
+
         """
-        rows = [int(r) for r in rows]
         if keys is None:
-            if self._map is None:
-                self._map = RerunMapDataset.from_manifest(self._manifest, self._live_source(), self._query.fields)
-            return [self._assemble(sample, self._assembly) for sample in self._map.__getitems__(rows)]
-        wanted = tuple(key for key in self._layout.keys if key in set(keys))
+            wanted = tuple(self._layout.keys)
+        else:
+            unknown = sorted(set(keys) - set(self._layout.keys))
+            if unknown:
+                raise ValueError(f"The contract gives no {unknown}; it gives {list(self._layout.keys)}")
+            wanted = tuple(key for key in self._layout.keys if key in set(keys))
         if wanted not in self._projections:
             fields = {
                 name: field
@@ -250,7 +254,7 @@ class ContractFrames(torch.utils.data.IterableDataset):
             source = RerunMapDataset.from_manifest(self._manifest, self._live_source(), fields)
             self._projections[wanted] = (source, self._assembly_of(wanted))
         source, assembly = self._projections[wanted]
-        return [self._assemble(sample, assembly) for sample in source.__getitems__(rows)]
+        return [self._assemble(sample, assembly) for sample in source.__getitems__([int(r) for r in rows])]
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
         manifest = self._manifest.shuffle(self._shuffle_strategy, seed=self._seed + self._epoch.value)
@@ -260,7 +264,6 @@ class ContractFrames(torch.utils.data.IterableDataset):
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         state["_source"] = None
-        state["_map"] = None
         state["_projections"] = {}
         state["_manifest_dir"] = None  # only the parent removes the temporary manifest
         return state

@@ -4,6 +4,11 @@ Changelog for package lerobot_dataset_rosetta
 
 Forthcoming
 -----------
+* A relative-action policy (``use_relative_actions``) trains on
+  relative-action stats from LeRobot's ``compute_relative_action_stats``,
+  as ``lerobot-edit-dataset`` gives a port. The view rebuilds each episode's
+  frames from the samples' windows, so a reader that trims windows still
+  counts the last frames of each episode.
 * ``rosetta-lerobot-train`` copies the contract beside the EMA weights too
   (``pretrained_model_ema/``), so either set deploys with
   ``policy_runner_node``, and copies it on the main process only.

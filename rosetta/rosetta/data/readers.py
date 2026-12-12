@@ -125,10 +125,12 @@ class FrameReader(Protocol):
     def read(self, indices: Sequence[int], *, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """The samples at ``indices``, in that order. A trainer reads a batch in one call.
 
-        ``keys`` restricts each sample to those contract keys, plus its
-        numbers and task (``episode_index``, ``frame_index``, ``index``,
-        ``timestamp``, ``task``): a projection of the same samples, for a
-        caller that needs a few keys of every frame, such as stats.
+        ``keys`` restricts each sample to those contract keys, plus what
+        every sample keeps: ``<key>_is_pad`` for each of them that is
+        windowed, ``task``, ``task_index``, ``episode_index``,
+        ``frame_index``, ``index`` and ``timestamp``. A projection of the same
+        samples, for a caller that needs a few keys of every frame, such as
+        stats. A key the contract doesn't give raises ``ValueError``.
         """
         ...
 

@@ -167,10 +167,10 @@ def main(argv: list[str] | None = None) -> None:
         if not is_main_process():
             return
         checkpoint_dir = Path(kwargs["checkpoint_dir"] if "checkpoint_dir" in kwargs else args[0])
-        # Beside every set of weights the checkpoint holds: an EMA run adds the averaged ones.
-        for weights in (PRETRAINED_MODEL_DIR, PRETRAINED_MODEL_EMA_DIR):
-            if (checkpoint_dir / weights).is_dir():
-                shutil.copy(contract, checkpoint_dir / weights / CONTRACT_SIDECAR_FILENAME)
+        shutil.copy(contract, checkpoint_dir / PRETRAINED_MODEL_DIR / CONTRACT_SIDECAR_FILENAME)
+        # An EMA run also saves the averaged weights, which deploy as a checkpoint of their own.
+        if (checkpoint_dir / PRETRAINED_MODEL_EMA_DIR).is_dir():
+            shutil.copy(contract, checkpoint_dir / PRETRAINED_MODEL_EMA_DIR / CONTRACT_SIDECAR_FILENAME)
 
     originals = {name: getattr(lerobot_train, name) for name in PATCHED}
     lerobot_train.make_train_eval_datasets = make_train_eval_datasets
