@@ -24,13 +24,17 @@ contract ──► compile_contract ──► one Field per stream ──► Man
                                           Arrow row ─► layout.message ─► decode_value(msg, spec)
 ```
 
-The layout belongs to the robot interface. Each interface registers a
-`RecordingLayout` under the `rerun_rosetta.layouts` entry-point group, named
-like the interface. It names the column holding each channel, the Rerun
-timeline holding receive times, and how one recorded message becomes the input
-the interface's decoders take. `ros2`'s, `Rosbag2RrdLayout` in `rosetta_ros`,
+A layout describes one robot interface's recordings in Rerun. It names the
+column holding each channel, the Rerun timeline holding receive times, and how
+one recorded message becomes the input the interface's decoders take. Layouts
+register under the `rerun_rosetta.layouts` entry-point group, named like the
+interface. This package ships the `ros2` one, `Rosbag2RrdLayout` in
+`rerun_rosetta.ros2_layout`, for bags written by
+[rosbag2_storage_rrd](https://github.com/rerun-io/rosbag2_storage_rrd). It
 serves each reflected message (a struct mirroring the message definition) as a
-read-only attribute view.
+read-only attribute view. Other readers of a rosbag2 bag go through rosbag2,
+whose storage plugin hides the format. This package reads the `.rrd` files
+directly, so it knows their layout.
 
 Decoding is Rosetta's. Each message goes through `decode_value` with the
 codecs the contract's robot interface registered, so select, apply and width
@@ -69,7 +73,7 @@ as the porter skips them.
 ```python
 from rerun.catalog import CatalogClient
 import torch
-from rerun_rosetta import contract_dataset
+from rerun_rosetta.dataset import contract_dataset
 
 client = CatalogClient("rerun+http://127.0.0.1:51234")
 client.create_dataset("my_task", exist_ok=True).register_prefix("file:///abs/path/bags").wait()
@@ -164,7 +168,7 @@ layer.
 - With `ros2` recordings, record without `--max-bag-size`: each file of a
   split bag gets its own recording id and registers as its own episode.
 - `ContractFrames` samples carry no episode markers or `task` strings.
-  `RerunReader` adds the task recorded with each episode, and refuses
+  `RerunReader` adds the task each episode was recorded with, and refuses
   a contract with a `tasks` section: per-frame task topics aren't read yet.
 - The sample grid adds a fixed whole-nanosecond step, so at a frame rate whose
   period isn't a whole number of nanoseconds it drifts from the porter's exact

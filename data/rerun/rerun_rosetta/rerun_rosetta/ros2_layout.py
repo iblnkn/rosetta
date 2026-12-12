@@ -14,15 +14,21 @@
 
 """How a ros2 recording made with rosbag2_storage_rrd is laid out in Rerun.
 
-Registered under ``rerun_rosetta.layouts`` as ``ros2``, so rerun_rosetta can
-train on ``storage_id: rrd`` bags without knowing ROS. The plugin writes one
-entity per topic. A message's ``reflected`` form, an Arrow struct whose field
-names mirror the message definition, sits under ``<pkg.msg.Type>:message``,
-and its receive time on the ``recv_timestamp`` timeline.
+The built-in layout for the ``ros2`` robot interface, registered under
+``rerun_rosetta.layouts`` by this package. Every other reader of a rosbag2
+bag goes through rosbag2, whose storage plugin hides the file format. This
+package reads ``.rrd`` bags straight from a Rerun catalog instead, so it
+knows the format rosbag2_storage_rrd writes. It imports nothing from ROS.
 
-The decoders this interface registers are duck-typed on the message: they read
+rosbag2_storage_rrd writes one entity per topic. A message's ``reflected`` form, an Arrow struct whose field
+names mirror the message definition, sits under ``<pkg.msg.Type>:message``,
+and its receive time on the ``recv_timestamp`` timeline. The bag's
+``metadata.yaml`` body travels as a text document property, which is where
+the recorder's task (``rosetta.task`` in ``custom_data``) is read from.
+
+The decoders the ``ros2`` interface registers are duck-typed on the message: they read
 attributes, index sequences and take buffers. So a :class:`MessageView` over
-the reflected struct is all they need, and nothing here imports ROS.
+the reflected struct is all they need.
 """
 
 from __future__ import annotations
@@ -30,9 +36,12 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    import pyarrow as pa
+import pyarrow as pa
+import yaml
 
+from rosetta.frames.recording import recording_task
+
+if TYPE_CHECKING:
     from rosetta.contract.schema import Channel
 
 __all__ = [
@@ -49,6 +58,16 @@ class Rosbag2RrdLayout:
 
     receive_timeline = "receive"
     index = "recv_timestamp"
+    task_column = "property:rosbag2:TextDocument:text"
+
+    def task(self, cell: Any) -> str:
+        """The task the recorder stored in the bag's ``custom_data``, read by core's rule."""
+        text = cell[0] if isinstance(cell, list) and cell else cell
+        if not isinstance(text, str) or not text:
+            return ""
+        info = yaml.safe_load(text)
+        custom = info.get("custom_data") if isinstance(info, dict) else None
+        return recording_task(custom) if isinstance(custom, dict) else ""
 
     def column(self, channel: Channel, columns: Collection[str]) -> str | None:
         """The channel's reflected column, or None when the topic wasn't recorded.
@@ -85,8 +104,6 @@ class MessageView:
     __slots__ = ("_fields", "_row")
 
     def __init__(self, row: pa.StructScalar) -> None:
-        import pyarrow as pa  # imported here so rosetta_ros loads without Rerun's dependencies
-
         if not pa.types.is_struct(row.type):
             raise TypeError(f"MessageView needs a struct row, got Arrow type {row.type}")
         self._row = row
@@ -109,8 +126,6 @@ class MessageView:
 
 
 def _convert(value: pa.Scalar) -> Any:
-    import pyarrow as pa
-
     if not value.is_valid:
         return None
     if pa.types.is_struct(value.type):

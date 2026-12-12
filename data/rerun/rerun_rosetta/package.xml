@@ -9,6 +9,7 @@
 
   <depend>rosetta</depend>
   <depend>python3-numpy</depend>
+  <depend>python3-yaml</depend>
   <!-- rerun-sdk/torch have no rosdep keys; provided by the workspace pixi env
        and declared in setup.py install_requires. -->
 

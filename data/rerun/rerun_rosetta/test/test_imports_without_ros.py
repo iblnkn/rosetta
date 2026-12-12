@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The adapter imports no robot middleware: the robot side reaches it only through the contract's codecs."""
+"""rerun_rosetta imports no robot middleware: the robot side reaches it only through the contract's codecs."""
 
 import subprocess
 import sys
@@ -25,7 +25,14 @@ BLOCKED = ("rclpy", "rosidl_runtime_py", "rosidl_parser", "rosetta_ros")
 
 
 @pytest.mark.parametrize(
-    "module", ["rerun_rosetta", "rerun_rosetta.dataset", "rerun_rosetta.decoders", "rerun_rosetta.layout"]
+    "module",
+    [
+        "rerun_rosetta",
+        "rerun_rosetta.dataset",
+        "rerun_rosetta.decoders",
+        "rerun_rosetta.layout",
+        "rerun_rosetta.ros2_layout",
+    ],
 )
 def test_imports_with_ros_unavailable(module):
     # A None entry in sys.modules makes any import of that name raise ImportError.

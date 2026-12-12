@@ -23,7 +23,7 @@ from rosetta.contract.schema import Channel
 
 pa = pytest.importorskip("pyarrow")
 
-from rosetta_ros.offline.rrd_layout import RAW_COMPONENT, MessageView, Rosbag2RrdLayout  # noqa: E402
+from rerun_rosetta.ros2_layout import RAW_COMPONENT, MessageView, Rosbag2RrdLayout  # noqa: E402
 
 JS = Channel(topic="/js", type="sensor_msgs/msg/JointState")
 
@@ -103,3 +103,20 @@ def test_raw_only_topic_raises_with_the_fix():
 def test_receive_time_is_on_recv_timestamp():
     layout = Rosbag2RrdLayout()
     assert (layout.receive_timeline, layout.index) == ("receive", "recv_timestamp")
+
+
+@pytest.mark.parametrize(
+    ("custom_data", "expected"),
+    [({"rosetta.task": "fold"}, "fold"), ({}, "")],
+    ids=["stored", "none"],
+)
+def test_the_task_is_the_one_the_recorder_stored(custom_data, expected):
+    layout = Rosbag2RrdLayout()
+    cell = [f"custom_data: {custom_data!r}\n"]  # the metadata body, as the rrd plugin logs it
+    assert layout.task_column == "property:rosbag2:TextDocument:text"
+    assert layout.task(cell) == expected
+
+
+def test_a_recording_without_metadata_has_no_task():
+    assert Rosbag2RrdLayout().task(None) == ""
+    assert Rosbag2RrdLayout().task([]) == ""

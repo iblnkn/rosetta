@@ -31,7 +31,7 @@ package_name = "rerun_rosetta"
 setup(
     name=package_name,
     version="0.2.0",
-    packages=find_packages(),
+    packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         (os.path.join("share", package_name), ["package.xml"]),
@@ -39,6 +39,7 @@ setup(
     install_requires=[
         "setuptools",
         "numpy",
+        "pyyaml",  # the ros2 layout reads the bag metadata
         "rosetta",  # contract/specs/frames machinery; parity comes from reusing it
         "rerun-sdk[dataloader,catalog]>=0.41,<0.42",
         "torch",  # ContractFrames is a torch IterableDataset
@@ -46,6 +47,11 @@ setup(
     entry_points={
         "rosetta.frame_readers": [
             "rerun = rerun_rosetta.reader:RerunReader",
+        ],
+        # The built-in layout for rosbag2_storage_rrd bags. Another robot
+        # interface registers its own under the same group.
+        "rerun_rosetta.layouts": [
+            "ros2 = rerun_rosetta.ros2_layout:Rosbag2RrdLayout",
         ],
     },
     extras_require={"test": ["pytest"]},

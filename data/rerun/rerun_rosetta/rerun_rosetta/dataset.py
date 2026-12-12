@@ -52,6 +52,8 @@ from rosetta.frames.layout import FrameLayout
 from .layout import load_layout
 from .query import POSITION_FIELD, CompiledQuery, compile_contract, field_key, sampling_step_ns
 
+__all__ = ["ContractFrames", "contract_dataset"]
+
 if TYPE_CHECKING:
     from rerun.catalog import DatasetEntry
 

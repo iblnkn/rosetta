@@ -15,38 +15,22 @@
 """Rerun dataset backend for Rosetta.
 
 Train directly from ``.rrd`` recordings registered to a Rerun catalog server.
-The contract compiles into a dataloader query (:func:`compile_contract`)
+The contract compiles into a dataloader query (:func:`.query.compile_contract`)
 whose decoders reuse rosetta's own ``decode_value``, so frames match the
 offline porter and the live bridge by construction. The contract's robot
-interface supplies the recording's layout (:class:`RecordingLayout`); this
+interface supplies the recording's layout (:class:`.layout.RecordingLayout`); this
 package knows no robot middleware.
 
 Registration is Rerun's own catalog API::
 
     from rerun.catalog import CatalogClient
-    from rerun_rosetta import contract_dataset
+    from rerun_rosetta.dataset import contract_dataset
 
     client = CatalogClient("rerun+http://127.0.0.1:51234")
     client.create_dataset("my_task", exist_ok=True).register_prefix("file:///abs/path/bags").wait()
     frames = contract_dataset("rerun+http://127.0.0.1:51234", "my_task", "contract.yaml")
     loader = torch.utils.data.DataLoader(frames, batch_size=8)
+
+This ``__init__`` imports nothing (importing it does not load the Rerun SDK);
+import from the modules directly.
 """
-
-from .dataset import ContractFrames, contract_dataset
-from .layout import RecordingLayout, load_layout
-from .query import CompiledQuery, compile_contract
-from .reader import RerunReader
-from .stats import load_stats, stats_layer_name, write_stats_layer
-
-__all__ = [
-    "CompiledQuery",
-    "ContractFrames",
-    "RecordingLayout",
-    "RerunReader",
-    "compile_contract",
-    "contract_dataset",
-    "load_layout",
-    "load_stats",
-    "stats_layer_name",
-    "write_stats_layer",
-]

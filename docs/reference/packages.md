@@ -38,7 +38,7 @@ All nine are at version 0.2.0.
 | [`lerobot_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/lerobot/lerobot_rosetta) | `policies/lerobot/lerobot_rosetta/` | `ament_python` | The LeRobot policy runner, registered as `lerobot`. Also installs `rosetta_policy_server` and `rosetta_classifier_server` as plain console scripts, not `ros2 run` executables. |
 | [`lerobot_robot_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/lerobot/lerobot_robot_rosetta) | `policies/lerobot/lerobot_robot_rosetta/` | `ament_python` | A LeRobot `Robot` plugin, `--robot.type=rosetta` in LeRobot's own command-line tools. |
 | [`lerobot_teleoperator_rosetta`](https://github.com/iblnkn/rosetta/tree/main/policies/lerobot/lerobot_teleoperator_rosetta) | `policies/lerobot/lerobot_teleoperator_rosetta/` | `ament_python` | A LeRobot `Teleoperator` plugin, `--teleop.type=rosetta_teleop`. Experimental. |
-| [`rerun_rosetta`](https://github.com/iblnkn/rosetta/tree/main/data/rerun/rerun_rosetta) | `data/rerun/rerun_rosetta/` | `ament_python` | The frame reader `rerun`: contract frames from `.rrd` bags on a Rerun catalog server, through Rerun's dataloader. It reads the recording layout each robot interface registers under `rerun_rosetta.layouts`. Experimental. |
+| [`rerun_rosetta`](https://github.com/iblnkn/rosetta/tree/main/data/rerun/rerun_rosetta) | `data/rerun/rerun_rosetta/` | `ament_python` | The frame reader `rerun`: contract frames from `.rrd` bags on a Rerun catalog server, through Rerun's dataloader. It ships the recording layout for `ros2` bags written by rosbag2_storage_rrd, and reads others registered under `rerun_rosetta.layouts`. Experimental. |
 
 The two LeRobot plugin packages are named for LeRobot's plugin discovery,
 which imports installed packages whose names start with `lerobot_robot_` or
@@ -65,7 +65,7 @@ register the same entry points. Nothing in Rosetta changes.
 | `rosetta.dataset_writers` | A class implementing `DatasetWriter` | `rosetta_port --format` | `lerobot` by `lerobot_dataset_rosetta` |
 | `rosetta.frame_readers` | A class implementing `FrameReader`, built with keyword options | `rosetta-lerobot-train --rosetta.reader` | `rerun` by `rerun_rosetta` |
 | `rosetta.policy_runners` | A class implementing `PolicyRunner` | `policy_runner_node` parameter `framework` | `lerobot` by `lerobot_rosetta` |
-| `rerun_rosetta.layouts` | A class implementing `RecordingLayout`, named after a contract's `robot_interface` value | `rerun_rosetta.contract_dataset`, the `rerun` frame reader | `ros2` by `rosetta_ros` |
+| `rerun_rosetta.layouts` | A class implementing `RecordingLayout`, named after a contract's `robot_interface` value | `rerun_rosetta.dataset.contract_dataset`, the `rerun` frame reader | `ros2` by `rerun_rosetta` |
 
 Each class is instantiated with no arguments, except a frame reader, which
 takes keyword options. A codec plugin that fails to

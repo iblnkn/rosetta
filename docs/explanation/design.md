@@ -124,9 +124,9 @@ LeRobot's own command-line tools do with the LeRobot `Robot` plugin, the
 plugin opens the robot through the contract's robot interface
 (`RobotInterface.connect`) and gets the same `FrameIO` a ROS host would hand
 a policy runner. When a reader decodes recordings itself, as `rerun_rosetta`
-does, the robot interface tells it how its recordings are laid out (a
-`rerun_rosetta.layouts` entry point) and the reader decodes them with the
-codecs that interface registered. Running a `ros2` contract still needs
+does, it knows how each interface's recordings are laid out (a
+`rerun_rosetta.layouts` entry point, with `ros2`'s built in) and decodes
+them with the codecs that interface registered. Running a `ros2` contract still needs
 `rosetta_ros` installed, because loading the contract asks it.
 
 Inside core the same rule holds as layers. Base modules (errors, plugin
