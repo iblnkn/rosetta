@@ -27,7 +27,7 @@ import numpy as np
 
 from ..arrays import to_host
 from ..contract.schema import parse_contract
-from ..contract.sidecar import frame_digest
+from ..contract.sidecar import frame_digest, frame_name_changes
 from ..errors import ContractValidationError
 
 __all__ = [
@@ -75,7 +75,12 @@ def check_model(caps, contract, logger) -> str:
 
     A model that asks for more than one observation frame is refused (Rosetta
     sends one), and so is one trained on a contract that gives other frames
-    (:func:`~rosetta.contract.sidecar.frame_digest`).
+    (:func:`~rosetta.contract.sidecar.frame_digest`). A model trained on a
+    contract that names the values otherwise runs, with a warning per key
+    (:func:`~rosetta.contract.sidecar.frame_name_changes`): another robot's
+    joints are named otherwise, but so is an effort where the model learned a
+    position. A model whose capabilities don't arrive in the link's timeout
+    is refused with the link's reason.
     """
     logger.info(f"Running {caps.description or 'a model that describes nothing'}")
     if caps.observation_frames > 1:
@@ -92,6 +97,8 @@ def check_model(caps, contract, logger) -> str:
             "The model was trained on a contract that gives it other frames than this one: the fps, or a "
             "stream's key, dtype, shape or apply differs"
         )
+    for change in frame_name_changes(trained, contract):
+        logger.warning(change)
     return ""
 
 

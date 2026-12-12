@@ -27,6 +27,7 @@ from rosetta.contract.sidecar import (
     checkpoint_contract,
     contract_digest,
     frame_digest,
+    frame_name_changes,
 )
 
 
@@ -103,6 +104,9 @@ actions:
             id="channels-and-names-free",
         ),
         pytest.param(TRAINED.replace("strategy: hold", "strategy: drop", 1), True, id="align-free"),
+        pytest.param(
+            TRAINED.replace("    select: [j1, j2]\n", "    group: arm\n    select: [j1, j2]\n"), True, id="group-free"
+        ),
         pytest.param(TRAINED.replace("fps: 30", "fps: 15"), False, id="fps"),
         pytest.param(TRAINED.replace("    apply: [rad2deg]\n", ""), False, id="apply"),
         pytest.param(TRAINED.replace("select: [j1, j2]\n    apply", "select: [j1]\n    apply"), False, id="width"),
@@ -110,3 +114,65 @@ actions:
 )
 def test_the_frame_digest_covers_what_the_policy_sees(fake_interface, deployed, same):
     assert (frame_digest(parse_contract(deployed)) == frame_digest(parse_contract(TRAINED))) is same
+
+
+@pytest.mark.parametrize(
+    ("deployed", "changes"),
+    [
+        pytest.param(TRAINED.replace("/cmd", "/arm/cmd"), [], id="same-names"),
+        # A group is part of each name in it, so naming or renaming a part shows.
+        pytest.param(
+            TRAINED.replace("    select: [j1, j2]\n", "    group: arm\n    select: [j1, j2]\n"),
+            [
+                "observation.state was trained on other values than this contract gives: j1 -> arm.j1, j2 -> arm.j2",
+                "action was trained on other values than this contract gives: j1 -> arm.j1, j2 -> arm.j2",
+            ],
+            id="group-named",
+        ),
+        # A model trained on positions, on a contract that gives efforts.
+        pytest.param(
+            TRAINED.replace("select: [j1, j2]\n    apply", "select: [effort.j1, effort.j2]\n    apply"),
+            [
+                "observation.state was trained on other values than this contract gives: "
+                "j1 -> effort.j1, j2 -> effort.j2"
+            ],
+            id="quantity",
+        ),
+    ],
+)
+def test_frame_name_changes_name_each_value_that_differs(fake_interface, deployed, changes):
+    assert frame_name_changes(parse_contract(TRAINED), parse_contract(deployed)) == changes
+
+
+def test_frame_name_changes_list_a_few_and_count_the_rest(fake_interface):
+    wide = TRAINED.replace("select: [j1, j2]\n    apply", "select: [j1, j2, j3, j4, j5]\n    apply")
+    renamed = wide.replace("[j1, j2, j3, j4, j5]", "[a1, a2, a3, a4, a5]")
+    (change,) = frame_name_changes(parse_contract(wide), parse_contract(renamed))
+    assert change.endswith("j1 -> a1, j2 -> a2, j3 -> a3 and 2 more")
+
+
+def test_frame_name_changes_show_two_groups_swapped(fake_interface):
+    grouped = TRAINED.replace(
+        """    channel: {topic: /joint_states, type: fake/Vector}
+    align: {strategy: hold, timeline: arrival}
+    select: [j1, j2]
+    apply: [rad2deg]
+""",
+        """    - group: arm
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j1]
+    - group: hand
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j2]
+""",
+    )
+    swapped = (
+        grouped.replace("group: arm", "group: tmp")
+        .replace("group: hand", "group: arm")
+        .replace("group: tmp", "group: hand")
+    )
+    assert frame_name_changes(parse_contract(grouped), parse_contract(swapped)) == [
+        "observation.state was trained on other values than this contract gives: arm.j1 -> hand.j1, hand.j2 -> arm.j2"
+    ]

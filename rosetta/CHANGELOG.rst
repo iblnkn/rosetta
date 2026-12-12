@@ -110,6 +110,19 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
   gives every key's parts as ``Group(name, start, end, kind, names)``, each
   name an identifier: the declared group, else the derived namespace, else
   the key's last segment.
+* ``rosetta.frames.layout.key_correspondence`` says whether one key's values
+  are another's quantities in the same units, as a relative-action policy
+  pairs action with state. Grouped keys pair by group: each group of the
+  second key with the first key's group of the same name, which must have
+  its width, units and dtype; a group of the first key with no namesake is
+  fine. Names that differ within a pair are a warning, so a position facing
+  an effort shows. ``by_position=True`` is for a consumer that subtracts by
+  index: a pair must then also sit at one offset. Ungrouped keys pair
+  position by position. Units are the pair's ``apply``, and the messages
+  say so. ``relative_action_correspondence(layout, absolute=, by_position=)``
+  runs it on a contract's ``action`` against its ``observation.state``,
+  leaving out the positions a framework keeps absolute, and names either key
+  when the contract lacks it.
 * ``FrameReader.read`` takes ``keys=`` to read only some keys of each
   sample. Breaking: a frame reader must accept ``keys``.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
@@ -123,6 +136,12 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
   is parsed without importing its inline codecs
   (``parse_contract(..., import_codecs=False)``), since it comes from the
   model's side. Breaking: a policy model must implement ``capabilities()``.
+* **A model trained on other values shows.** ``check_model`` logs where the
+  running contract names the values otherwise than the trained one:
+  ``frame_name_changes(trained, running)`` in ``rosetta.contract.sidecar``,
+  one line per key, so a model trained on positions shows on a contract that
+  gives efforts. Names carry their group or derived prefix, so a part
+  renamed or two parts swapped show too.
 * ``rosetta.policies.protocols.ModelHost`` is what a policy model gets from
   its host: ``declare``, ``get`` and ``logger``. ``RunnerHost`` is a
   ``ModelHost`` with ``inference_link``. ``PolicyModel.setup`` takes a

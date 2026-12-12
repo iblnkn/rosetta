@@ -60,6 +60,12 @@ Some LeRobot policies read what a dimension is from its name. A source's
   (`camera_key_mapping`) take a list of their own. Check your policy's
   configuration before training.
 
+LeRobot trains on `observation.state` and `action` alone. Another `action.*`
+key is dropped before a policy sees it, so `rosetta-lerobot-train` refuses
+a contract with one, and it names any other numeric observation key, which
+no LeRobot policy reads. To train on such a stream, give its source to
+`observation.state` or `action` as a group.
+
 ## Find the checkpoint
 
 Each save writes a numbered directory under `outputs/train/my_policy/checkpoints/`,

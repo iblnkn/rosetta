@@ -66,7 +66,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 import numpy as np
 
@@ -81,12 +81,15 @@ from ..contract.specs import (
     spec_category,
     validate_key_groups,
 )
+from ..operators import Invertibility
 
 __all__ = [
     "FrameLayout",
     "Group",
     "KeyLayout",
     "SpecSlice",
+    "key_correspondence",
+    "relative_action_correspondence",
 ]
 
 
@@ -419,3 +422,151 @@ class FrameLayout:
                 "names": list(layout.names) or None,
             }
         return feats
+
+
+def key_correspondence(
+    a: KeyLayout, b: KeyLayout, *, exclude_dims: Sequence[int] = (), by_position: bool = False
+) -> tuple[list[str], list[str]]:
+    """Whether each value of ``b`` is the same quantity, in the same units, as its counterpart in ``a``.
+
+    What a policy that predicts actions relative to the state needs: it
+    subtracts each state value from its action value. Returns problems,
+    which make the pairing unusable, and warnings, which the caller should
+    show.
+
+    When both keys declare groups, a value's counterpart is the value at
+    the same place in ``a``'s group of the same name: groups are the
+    author's statement that two slices are one part. Each group of ``b``
+    needs a namesake in ``a`` of its width, units and dtype (a group of
+    ``a`` with no namesake is fine: state often says more than the action),
+    and names that differ within a pair are a warning, so a position facing
+    an effort is shown. ``by_position`` is for a consumer that subtracts
+    ``a[i]`` from ``b[i]``: a pair must then also sit at one offset.
+
+    Without groups on both keys, a value's counterpart is the one at its
+    position, and only names can tell whether they are one quantity, so
+    names that differ are warnings.
+
+    Units are the ``apply`` operators that change values one to one
+    (``BIJECTIVE``, such as ``rad2deg``); one that only bounds them
+    (``BIDIRECTIONAL``, such as ``clamp``) leaves the units alone.
+    ``exclude_dims`` are positions of ``b`` the caller doesn't pair (a
+    policy keeps them absolute).
+    """
+    problems: list[str] = []
+    warnings: list[str] = []
+    for layout in (a, b):
+        if layout.category != "numeric":
+            problems.append(f"{layout.key} is {layout.category}, not numeric")
+    if problems:
+        return problems, warnings
+    if a.dtype != b.dtype:
+        problems.append(f"{a.key} is {a.dtype} but {b.key} is {b.dtype}")
+    excluded = set(exclude_dims)
+    if a.grouped and b.grouped:
+        _correspond_by_group(a, b, excluded, by_position, problems, warnings)
+        return problems, warnings
+    if b.dim > a.dim:
+        problems.append(f"{b.key} has {b.dim} values but {a.key} only {a.dim}")
+    for i in range(min(a.dim, b.dim)):
+        if i in excluded:
+            continue
+        name_a, name_b = _name_at(a, i), _name_at(b, i)
+        units_a, units_b = _units_at(a, i), _units_at(b, i)
+        if units_a != units_b:
+            problems.append(
+                f"{b.key}[{i}] ({name_b}) has {_say_apply(units_b)} but {a.key}[{i}] ({name_a}) has "
+                f"{_say_apply(units_a)}"
+            )
+        if name_a != name_b:
+            warnings.append(f"{b.key}[{i}] is {name_b} and {a.key}[{i}] is {name_a}: make sure they are one quantity")
+    return problems, warnings
+
+
+STATE_KEY = "observation.state"
+ACTION_KEY = "action"
+
+
+def relative_action_correspondence(
+    layout: FrameLayout,
+    *,
+    absolute: Callable[[KeyLayout], Iterable[int]] | None = None,
+    by_position: bool = False,
+) -> tuple[list[str], list[str]]:
+    """:func:`key_correspondence` of ``layout``'s ``action`` against its ``observation.state``.
+
+    What a policy that predicts actions relative to the state needs.
+    ``absolute`` gives the positions of ``action`` the policy keeps absolute,
+    by the framework's own rule (LeRobot's ``relative_exclude_joints``), and
+    ``by_position`` is for a framework that subtracts ``state[i]`` from
+    ``action[i]``. A layout without either key is a problem that names it.
+    """
+    missing = [key for key in (STATE_KEY, ACTION_KEY) if key not in layout.keys]
+    if missing:
+        return [f"the contract gives no {' or '.join(missing)}, which relative actions pair"], []
+    action = layout[ACTION_KEY]
+    return key_correspondence(
+        layout[STATE_KEY],
+        action,
+        exclude_dims=list(absolute(action)) if absolute is not None else (),
+        by_position=by_position,
+    )
+
+
+def _correspond_by_group(
+    a: KeyLayout, b: KeyLayout, excluded: set[int], by_position: bool, problems: list[str], warnings: list[str]
+) -> None:
+    """:func:`key_correspondence` for two grouped keys: each of ``b``'s groups against ``a``'s namesake."""
+    namesakes = {group.name: group for group in a.groups()}
+    for group in b.groups():
+        paired = [k for k in range(group.end - group.start) if group.start + k not in excluded]
+        if not paired:
+            continue
+        where_b = f"{b.key}[{group.start}:{group.end}]"
+        namesake = namesakes.get(group.name)
+        if namesake is None:
+            problems.append(f"{b.key} group {group.name} has no namesake in {a.key}")
+            continue
+        where_a = f"{a.key}[{namesake.start}:{namesake.end}]"
+        if namesake.end - namesake.start != group.end - group.start:
+            problems.append(f"group {group.name} is {where_b} but {where_a}: they differ in width")
+            continue
+        if by_position and namesake.start != group.start:
+            problems.append(f"group {group.name} is at {where_b} but {where_a}")
+        units_a, units_b = _units_at(a, namesake.start), _units_at(b, group.start)
+        if units_a != units_b:
+            problems.append(
+                f"group {group.name} has {_say_apply(units_b)} in {b.key} but {_say_apply(units_a)} in {a.key}"
+            )
+        names_a = [namesake.names[k] for k in paired]
+        names_b = [group.names[k] for k in paired]
+        if names_a != names_b:
+            warnings.append(
+                f"group {group.name} is {', '.join(names_b)} in {b.key} and {', '.join(names_a)} in {a.key}: "
+                "make sure they are one quantity"
+            )
+
+
+def _slice_at(layout: KeyLayout, i: int) -> SpecSlice:
+    return next(sl for sl in layout.slices if sl.start <= i < sl.end)
+
+
+def _name_at(layout: KeyLayout, i: int) -> str:
+    sl = _slice_at(layout, i)
+    names = sl.spec.namespaced_names
+    return names[i - sl.start] if names else f"{sl.spec.source.channel.topic}[{i - sl.start}]"
+
+
+def _units_at(layout: KeyLayout, i: int) -> tuple:
+    """The value-changing operators of the ``apply`` that produced value ``i``, as declared."""
+    spec = _slice_at(layout, i).spec
+    return tuple(
+        (name, repr(args))
+        for (name, args), operator in zip(spec.source.apply, spec.operators, strict=True)
+        if operator.kind is Invertibility.BIJECTIVE
+    )
+
+
+def _say_apply(units: tuple) -> str:
+    """How a value's ``apply`` changes it, as the contract author wrote it."""
+    return "no apply that changes values" if not units else "apply " + ", ".join(name for name, _ in units)

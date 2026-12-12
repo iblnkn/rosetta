@@ -71,6 +71,7 @@ PUBLIC_API = {
         "checkpoint_contract",
         "contract_digest",
         "frame_digest",
+        "frame_name_changes",
     },
     "rosetta.contract.specs": {
         "ActionStreamSpec",
@@ -104,7 +105,14 @@ PUBLIC_API = {
         "host_only_reason",
     },
     "rosetta.frames.ingest": {"StreamIngest", "TimestampExtractor"},
-    "rosetta.frames.layout": {"FrameLayout", "Group", "KeyLayout", "SpecSlice"},
+    "rosetta.frames.layout": {
+        "FrameLayout",
+        "Group",
+        "KeyLayout",
+        "SpecSlice",
+        "key_correspondence",
+        "relative_action_correspondence",
+    },
     "rosetta.frames.pacing": {"Ticks"},
     "rosetta.contract.naming": {"IMAGE_KEY_PREFIX"},
     "rosetta.frames.protocols": {"Connection", "FrameIO", "RobotClock"},
