@@ -20,8 +20,8 @@ import numpy as np
 from test_dataset_writer import CONTRACT_YAML
 
 from rosetta.contract.schema import load_contract, parse_contract
-from rosetta.contract.specs import iter_observation_specs, iter_policy_specs, iter_specs
-from rosetta.data import ReaderInfo
+from rosetta.contract.specs import iter_policy_specs
+from rosetta.data.readers import ReaderInfo
 from rosetta.data.stats import frame_stats
 from rosetta.frames.layout import FrameLayout
 
@@ -85,14 +85,14 @@ class PortedFramesReader(MemoryReader):
     """
 
     def __init__(self, contract, raw_dir, **_options):
+        from rosetta.frames.recording import EpisodePlan
         from rosetta_ros.offline.bag_frames import find_bag_dirs, iter_bag_frames
 
         parsed = load_contract(contract)
-        specs = list(iter_specs(parsed))
-        warmup_keys = {s.key for s in iter_observation_specs(parsed)}
+        plan = EpisodePlan.from_contract(parsed)
         episodes = []
         for bag_dir in find_bag_dirs(Path(raw_dir)):
-            frames = list(iter_bag_frames(bag_dir, specs, warmup_keys=warmup_keys))
+            frames = list(iter_bag_frames(bag_dir, plan))
             for frame in frames:
                 for marker in _MARKERS:
                     del frame[marker]

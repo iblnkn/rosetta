@@ -15,7 +15,7 @@
 """
 The data seam: writing contract frames into a framework's dataset format.
 
-A dataset writer, to Rosetta, implements :class:`DatasetWriter`: it consumes
+A dataset writer, to Rosetta, implements :class:`~.protocols.DatasetWriter`: it consumes
 frame dicts offline and writes training data. ``rosetta_port`` replays
 recordings into frames and hands them to the writer it names.
 
@@ -33,7 +33,7 @@ itself like so::
         ],
     }
 
-A :class:`FrameReader` is the other schedule: it applies the contract at
+A :class:`~.readers.FrameReader` is the other schedule: it applies the contract at
 training time, serving frames from recordings straight to a framework's
 trainer, so a contract change needs no new port. Readers register under
 ``rosetta.frame_readers`` and take keyword options (see :mod:`.readers`).
@@ -44,34 +44,6 @@ This seam imports only lower layers of core (:mod:`rosetta.contract`,
 
 Modules: :mod:`.protocols` and :mod:`.readers` are what writers and readers
 *implement*; :mod:`.registry` resolves either by name; :mod:`.stats` is
-shared by readers.
+shared by readers. This ``__init__`` imports nothing; import from the
+modules directly.
 """
-
-from __future__ import annotations
-
-from .protocols import DatasetWriter
-from .readers import FrameReader, ReaderInfo, StreamingFrameReader, Windows
-from .registry import (
-    DATASET_WRITER_GROUP,
-    FRAME_READER_GROUP,
-    available_dataset_writers,
-    available_frame_readers,
-    frame_reader_class,
-    load_dataset_writer,
-    load_frame_reader,
-)
-
-__all__ = [
-    "DATASET_WRITER_GROUP",
-    "FRAME_READER_GROUP",
-    "DatasetWriter",
-    "FrameReader",
-    "ReaderInfo",
-    "StreamingFrameReader",
-    "Windows",
-    "available_dataset_writers",
-    "available_frame_readers",
-    "frame_reader_class",
-    "load_dataset_writer",
-    "load_frame_reader",
-]

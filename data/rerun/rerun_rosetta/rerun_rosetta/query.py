@@ -40,9 +40,11 @@ from typing import TYPE_CHECKING
 from rerun.experimental.dataloader import Field, FixedRateSampling
 
 from rosetta.contract.schema import ResamplePolicy
-from rosetta.contract.specs import iter_observation_specs, iter_policy_specs
+from rosetta.frames.recording import EpisodePlan
 
 from .decoders import ContractDecoder, PositionDecoder
+
+__all__ = ["CompiledQuery", "compile_contract"]
 
 if TYPE_CHECKING:
     from rosetta.contract.schema import Contract
@@ -64,7 +66,7 @@ class CompiledQuery:
     index: str
     sampling: FixedRateSampling
     fields: dict[str, Field]
-    required: tuple[str, ...]  # observation fields: a sample needs all of them (the porter's warmup gate)
+    required: tuple[str, ...]  # the plan's warmup streams: a sample needs all of them (core's warmup gate)
     windows: dict[str, tuple[int, int]]  # contract key -> inclusive (start, end) grid offsets
 
 
@@ -74,6 +76,16 @@ POSITION_FIELD = "position"
 
 def field_key(position: int) -> str:
     return f"f{position}"
+
+
+def sampling_step_ns(fps: float) -> int:
+    """The step of Rerun's ``FixedRateSampling`` at ``fps``, in whole nanoseconds.
+
+    Every tick this package numbers sits on it. It is Rerun's grid, not core's
+    (:func:`rosetta.frames.resample.step_ns`, the porter's): the two steps
+    differ by a nanosecond where ``1e9 / fps`` isn't whole, at 15 or 60 fps.
+    """
+    return round(1e9 / fps)
 
 
 def compile_contract(
@@ -97,12 +109,14 @@ def compile_contract(
     With ``positions``, a field named :data:`POSITION_FIELD` reports each
     sample's ``(segment_id, index_ns)``.
 
-    Each stream reads the column the layout names. A missing observation topic
-    raises, since its frames would be all zeros; any other missing topic warns
-    and zero-fills, as in the porter.
+    Each stream reads the column the layout names. A topic the episode plan
+    refuses to go without (an observation) raises, since its frames would be
+    all zeros; any other missing topic warns and zero-fills. The rule is
+    :meth:`rosetta.frames.recording.EpisodePlan.absent`, the porter's too.
     """
     windows = dict(windows or {})
-    specs = tuple(iter_policy_specs(contract))
+    plan = EpisodePlan.from_contract(contract)
+    specs = plan.policy_specs
     if not specs:
         raise ValueError("Contract has no policy streams to compile")
 
@@ -131,8 +145,7 @@ def compile_contract(
         )
 
     columns = set(columns)
-    observation_keys = {s.key for s in iter_observation_specs(contract)}
-    step_ns = round(1e9 / contract.fps)  # FixedRateSampling's step at this rate
+    step_ns = sampling_step_ns(contract.fps)
     fields: dict[str, Field] = {}
     required: list[str] = []
     missing: list[str] = []
@@ -140,7 +153,7 @@ def compile_contract(
         channel = spec.source.channel
         path = layout.column(channel, columns)
         if path is None:
-            if spec.key in observation_keys:
+            if plan.absent(spec.key) == "refuse":
                 missing.append(f"{spec.key} ({channel.topic} as {channel.type})")
             else:
                 logging.warning("Topic %s not in dataset, %s will be zero-filled", channel.topic, spec.key)
@@ -148,7 +161,7 @@ def compile_contract(
 
         key = field_key(position)
         window = windows.get(spec.key)
-        # Offsets in seconds on Rerun's own step, round(1e9 / fps), not k / fps.
+        # Offsets in seconds on Rerun's own step (sampling_step_ns), not k / fps.
         # The dataloader rounds them to nanoseconds for its trim and lookups,
         # and only whole steps keep every sample on its tick: at 15 fps, 2 / fps
         # rounds to a nanosecond short of two steps.
@@ -161,7 +174,7 @@ def compile_contract(
             decode=ContractDecoder(spec, layout.message, window_ns=window_ns, step_ns=step_ns),
             window=offsets,
         )
-        if spec.key in observation_keys:
+        if spec.key in plan.warmup_keys:
             required.append(key)
 
     if missing:

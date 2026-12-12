@@ -16,6 +16,8 @@ Forthcoming
     ``prefixed_topic``) and ``lifecycle`` (``lifecycle_state_label``,
     ``require_transition_success``).
   - ``node_host.NodeHost``: ``embedded_node.EmbeddedNode``.
+  - ``ingest``: core's ``rosetta.frames.ingest``, with this interface's
+    ``get_message_timestamp_ns``.
 
 * Breaking: a declared public Python API. The names in each public module's
   ``__all__`` are pinned by ``test/test_public_api.py``; every other module
@@ -45,12 +47,9 @@ Forthcoming
 * Breaking: ``episode_keyboard_node``'s ``default_prompt`` parameter and
   launch argument is ``default_task``. A launch or params file that still
   sets ``default_prompt`` is ignored and episodes start with an empty task.
-* Breaking: the recorder stores a bag's task under ``rosetta.task`` in
-  ``metadata.yaml`` (``lerobot.operator_prompt`` before), and
-  ``rosetta_port`` and ``RerunReader`` read only that key, so a bag recorded
-  before has an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
-  ``BAG_TASK_KEY`` and ``provenance_entries`` and ``write_provenance`` take
-  ``task`` instead of ``prompt``.
+* Recordings carry their provenance: the ``RecordEpisode`` goal's UUID is
+  ``rosetta.goal_id`` in the bag's ``metadata.yaml``, beside the task and
+  the contract text.
 * Depth images decode. On a ``dtype: depth`` key, ``sensor_msgs/Image``
   ``16UC1`` (millimetres) and ``32FC1`` (metres) decode to ``(h, w, 1)``
   float32 metres, on the host. A ``sensor_msgs/CompressedImage`` on a depth
@@ -64,6 +63,20 @@ Forthcoming
   decodes to the same metres, and one shorter than it declares raises
   naming its size. ``32FC``, which is not a ``sensor_msgs`` encoding, is no
   longer taken for a depth map.
+* Breaking: ``iter_bag_frames(bag_dir, plan)`` takes an
+  ``rosetta.frames.recording.EpisodePlan`` in place of ``specs``,
+  ``warmup_keys``, ``task_topics`` and ``warn_empty_keys``; ``rosetta_port``
+  builds it from the contract. Frames, markers, the warmup gate and the task
+  fallback are unchanged; core now defines them.
+* Breaking: the episode's language goal is ``task`` everywhere, as in
+  LeRobot: the ``task`` goal and service field, ``default_task`` on every
+  node, the ``t`` key's task editor in ``episode_keyboard_node``, and the bag
+  key ``rosetta.task``, beside ``rosetta.contract_yaml`` and
+  ``rosetta.goal_id``. ``rosetta_port`` reads only ``rosetta.task`` (core's
+  ``recording_task``); a bag recorded under ``lerobot.operator_prompt`` ports
+  with an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
+  ``BAG_TASK_KEY``, and ``provenance_entries`` and ``write_provenance`` take
+  ``task`` instead of ``prompt``.
 * The launch files' autostart activates a node only after it configures, so
   ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when

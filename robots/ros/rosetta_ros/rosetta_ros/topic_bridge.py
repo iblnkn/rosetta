@@ -45,11 +45,14 @@ from rosidl_runtime_py.utilities import get_message
 from rosetta.contract.schema import SafetyBehavior
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
 from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason
+from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
+from rosetta.frames.recording import warmed_up
 from rosetta.frames.resample import StreamBuffer
+from rosetta.frames.safety import safety_command
 from rosetta_ros.buffers import device_memory_unavailable
-from rosetta_ros.ingest import StreamIngest
 from rosetta_ros.lifecycle import lifecycle_state_label
+from rosetta_ros.timelines import get_message_timestamp_ns
 from rosetta_ros.topics import qos_profile_from_dict
 
 __all__ = [
@@ -146,6 +149,7 @@ class TopicBridge:
         self._ingest = StreamIngest(
             warn=lambda m: self._node.get_logger().warning(m),
             info=lambda m: self._node.get_logger().info(m),
+            stamp=get_message_timestamp_ns,
         )
 
         # Watchdog state shared across threads. publish_frame writes both fields
@@ -261,8 +265,8 @@ class TopicBridge:
 
     @property
     def warmed_up(self) -> bool:
-        """True once every observation stream has delivered at least one message."""
-        return self._node is not None and all(buffer.last_ts is not None for _, buffer in self._obs_buffers)
+        """True once every observation stream has delivered at least one message (core's warmup gate)."""
+        return self._node is not None and warmed_up(buffer for _, buffer in self._obs_buffers)
 
     @property
     def clock(self) -> RosClock:
@@ -274,9 +278,11 @@ class TopicBridge:
     def send_safety_action(self) -> None:
         """Publish each active stream's declared safety command, then disarm.
 
-        Zeros for ``safety: zeros``, the last sent vector for ``safety: hold``
-        (zeros when nothing was sent since setup or the last ``reset_state``),
-        nothing for ``safety: none``. Inactive publishers are skipped. Clearing
+        What each stream publishes is core's rule
+        (:func:`rosetta.frames.safety.safety_command`): zeros for ``zeros``,
+        the last sent vector for ``hold`` (zeros when nothing was sent since
+        setup or the last ``reset_state``), nothing for ``none``. Inactive
+        publishers are skipped. Clearing
         ``_last_action_ns`` disarms the watchdog until a real frame arms it
         again, so this fires once per stall, not every tick.
 
@@ -287,12 +293,11 @@ class TopicBridge:
         stamp_ns = self._node.get_clock().now().nanoseconds
         to_publish = []
         for i, (spec, pub) in enumerate(self._act_publishers):
-            if not pub.is_activated or spec.source.channel.safety == SafetyBehavior.NONE:
+            if not pub.is_activated:
                 continue
-            if spec.source.channel.safety == SafetyBehavior.HOLD and self._last_sent[i] is not None:
-                arr = self._last_sent[i]
-            else:
-                arr = np.zeros(spec.dim)
+            arr = safety_command(spec, self._last_sent[i])
+            if arr is None:
+                continue
             to_publish.append((pub, encode_value(arr, spec, stamp_ns)))
         for pub, msg in to_publish:
             pub.publish(msg)

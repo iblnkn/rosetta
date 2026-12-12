@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Any
 
 from rosetta.contract.sidecar import CONTRACT_SIDECAR_FILENAME
-from rosetta.data import frame_reader_class, load_frame_reader
+from rosetta.data.registry import frame_reader_class, load_frame_reader
 
 from .sidecar import READER_DATASET_NAMESPACE
 

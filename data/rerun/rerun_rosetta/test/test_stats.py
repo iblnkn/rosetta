@@ -20,7 +20,6 @@ import pytest
 pytest.importorskip("rerun")
 
 from rerun_rosetta.stats import _write_layer, load_stats, stats_layer_name
-
 from rosetta.contract.schema import load_contract
 from rosetta.contract.specs import iter_policy_specs
 from rosetta.data.stats import sufficient_statistics, value_stats

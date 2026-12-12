@@ -20,6 +20,7 @@ pytest.importorskip("rerun")
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+
 from rerun_rosetta.dataset import _record_segments, _saved_segments, _segment_change
 
 

@@ -12,11 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""port()'s wiring: what the contract declares must reach iter_bag_frames.
+"""port()'s wiring: the contract's episode plan must reach iter_bag_frames.
 
-port() must pass task_topics to its episode iterators; otherwise the
-contract's ``tasks:`` section (per-frame task labels) silently never fires in a
-real port, even though iter_bag_frames handles it correctly on its own.
+port() builds one EpisodePlan from the contract and hands it to every episode
+iterator; otherwise the contract's ``tasks:`` section (per-frame task labels)
+silently never fires in a real port.
 """
 
 from pathlib import Path
@@ -51,10 +51,10 @@ def test_port_passes_task_topics_warmup_and_action_keys(tmp_path, monkeypatch):
     contract_path.write_text(CONTRACT)
     seen = {}
 
-    def _fake_iter(bag_dir, specs, *, warmup_keys, task_topics=None, warn_empty_keys=None):
-        seen["warmup_keys"] = warmup_keys
-        seen["task_topics"] = task_topics
-        seen["warn_empty_keys"] = warn_empty_keys
+    def _fake_iter(bag_dir, plan):
+        seen["warmup_keys"] = plan.warmup_keys
+        seen["task_topics"] = plan.task_topics
+        seen["warn_empty_keys"] = plan.warn_empty_keys
         return iter([])
 
     monkeypatch.setattr(port_mod, "find_bag_dirs", lambda raw_dir, **_kw: [Path("ep1")])

@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Shared message-ingest policy for the live bridge and the bag porter.
+"""The message-ingest policy: timeline, decode, push, shared by every frame source.
 
-Everything between "a serialized message arrived" and "a value sits in the
-stream buffer" lives here: timeline extraction, decode, and push. The live
-bridge and the bag porter both call this one implementation, so recorded and
-live frames agree by construction instead of by parallel copies.
+Everything between "a message arrived" and "a value sits in the stream
+buffer" lives here: timeline extraction, decode, and push. The live bridge,
+the bag porter and a catalog reader all call this one implementation, so
+recorded and live frames agree by construction instead of by parallel copies.
+The timestamp extractor is the robot interface's, injected: it knows its
+messages' timelines, core does not.
 
 Pipeline-order note: the contract reads channel, align, select, apply, where
 align chooses the timeline at sample time. Select and apply are pure
@@ -48,17 +50,34 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from rosetta.contract.specs import StreamSpec
-from rosetta.frames.codecs import decode_value
-from rosetta.frames.resample import StreamBuffer
-from rosetta_ros.timelines import get_message_timestamp_ns
+
+from .codecs import decode_value
+from .resample import StreamBuffer
+
+__all__ = ["StreamIngest", "TimestampExtractor"]
+
+TimestampExtractor = Callable[[Any, StreamSpec, int], "int | None"]
+"""``(msg, spec, receive_ns)`` to the message's time on ``spec``'s timeline, or None when it lacks it."""
 
 
 class StreamIngest:
-    """Per-session ingest state: warn-once bookkeeping over stream indices."""
+    """Per-session ingest state: warn-once bookkeeping over stream indices.
 
-    def __init__(self, warn: Callable[[str], None], info: Callable[[str], None]):
+    ``stamp`` is the interface's timestamp extractor. A source that only
+    decodes (a catalog reader with the receive time already in hand) leaves
+    it out and calls :meth:`decode` alone.
+    """
+
+    def __init__(
+        self,
+        warn: Callable[[str], None],
+        info: Callable[[str], None],
+        *,
+        stamp: TimestampExtractor | None = None,
+    ):
         self._warn = warn
         self._info = info
+        self._stamp = stamp
         self._timeline_dropped: set[int] = set()
         self._decode_warned: set[int] = set()
 
@@ -83,7 +102,9 @@ class StreamIngest:
         message arrived, not the same instant, so only 'header'-timeline
         streams replay bit-exactly offline.
         """
-        ts_ns = get_message_timestamp_ns(msg, spec, receive_ns)
+        if self._stamp is None:
+            raise RuntimeError("StreamIngest.ingest needs the interface's timestamp extractor (stamp=)")
+        ts_ns = self._stamp(msg, spec, receive_ns)
         if ts_ns is None:
             if index not in self._timeline_dropped:
                 self._warn(
@@ -98,6 +119,15 @@ class StreamIngest:
             )
             self._timeline_dropped.discard(index)
 
+        value = self.decode(msg, spec, index)
+        if value is not None:
+            buffer.push(ts_ns, value)
+
+    def decode(self, msg: Any, spec: StreamSpec, index: int) -> Any | None:
+        """Decode one message through ``spec``, or None when it fails.
+
+        A failure is warned about once per stream, and the recovery noticed.
+        """
         try:
             value = decode_value(msg, spec)
         except Exception as e:
@@ -107,9 +137,8 @@ class StreamIngest:
                     f"({type(e).__name__}: {e}); dropping message"
                 )
                 self._decode_warned.add(index)
-            return
+            return None
         if index in self._decode_warned:
             self._info(f"Decode recovered for '{spec.key}' ({spec.source.channel.topic})")
             self._decode_warned.discard(index)
-
-        buffer.push(ts_ns, value)
+        return value

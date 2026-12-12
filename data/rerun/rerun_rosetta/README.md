@@ -39,7 +39,9 @@ decoded once per fetch block, however many action windows include it.
 
 Sampling is Rerun's. The server's latest-at fill is the contract's `hold`
 alignment. The fixed-rate grid, windows, shuffling and worker/rank sharding
-are the dataloader's.
+are the dataloader's. The rules of an episode are core's
+(`rosetta.frames.recording`): which streams gate warmup, what an unrecorded
+stream does, and where the first frame falls once warmup ends.
 
 Rerun's grid steps by a whole number of nanoseconds, `round(1e9 / fps)`,
 while the porter places tick `k` at `floor(k * 1e9 / fps)`. The grids match

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The seam a dataset reader implements: recordings served as frames, at training time.
+"""The protocols a dataset reader implements: recordings served as frames, at training time.
 
 A dataset writer applies the contract once, at port time, and writes a
 dataset a framework's trainer reads. A :class:`FrameReader` applies it at
@@ -34,9 +34,10 @@ Each sample is a dict:
   ``<key>_is_pad`` (a bool array) beside it.
 - ``task`` (str), ``task_index``, ``episode_index``, ``frame_index``,
   ``index`` (ints) and ``timestamp`` (float seconds). ``frame_index`` counts
-  ticks from the episode's first frame after warmup, as the port numbers a
-  ported dataset's frames. ``timestamp`` is ``frame_index / fps``. ``index``
-  is the sample's own index.
+  ticks from the episode's first frame after warmup, where
+  :func:`rosetta.frames.recording.warmed_up` places it, as a ported dataset
+  numbers its frames. ``timestamp`` is ``frame_index / fps``. ``index`` is
+  the sample's own index.
 
 Values are in the contract's units: numeric keys as numpy arrays, images as
 ``(height, width, channels)`` uint8.

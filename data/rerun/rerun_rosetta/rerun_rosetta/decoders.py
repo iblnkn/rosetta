@@ -23,6 +23,7 @@ the porter and the live bridge. The server's latest-at fill is the contract's
 
 from __future__ import annotations
 
+import logging
 from collections import OrderedDict
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -30,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from rerun.experimental.dataloader import ColumnDecoder
 
-from rosetta.frames.codecs import decode_value
+from rosetta.frames.ingest import StreamIngest
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -88,6 +89,10 @@ class ContractDecoder(ColumnDecoder[Any]):
         self._cache_bytes = cache_bytes if len(window_ns) > 1 else 0
         self._cache: OrderedDict[tuple[str, int], Any] = OrderedDict()
         self._cached_bytes = 0
+        # Core's decode policy: a message that fails to decode is dropped with a
+        # warning once per stream, as the porter drops it, instead of ending the
+        # epoch. The index is the receive time already, so it takes no timestamp extractor.
+        self._ingest = StreamIngest(warn=logging.warning, info=logging.info)
 
     def decode(self, batch: FieldBatch, requests: Sequence[DecodeRequest]) -> list[Any]:
         # Decode each recorded message once per block. Overlapping windows share
@@ -146,13 +151,14 @@ class ContractDecoder(ColumnDecoder[Any]):
         # DataLoader workers each start with an empty cache.
         state = self.__dict__.copy()
         state["_cache"], state["_cached_bytes"] = OrderedDict(), 0
+        state["_ingest"] = StreamIngest(warn=logging.warning, info=logging.info)
         return state
 
     def _decode_cell(self, row: pa.Scalar) -> Any:
         # Component columns are List<...> with one cell per logged row.
         if not row.is_valid or not len(row.values):
             return None
-        return decode_value(self._message(row.values[0]), self._spec)
+        return self._ingest.decode(self._message(row.values[0]), self._spec, 0)
 
     def __repr__(self) -> str:
         return f"ContractDecoder({self._spec.key!r}, {self._spec.source.channel.topic!r})"

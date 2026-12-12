@@ -39,6 +39,7 @@ from typing import Callable, Optional
 from lerobot.async_inference.configs import RobotClientConfig
 from lerobot.async_inference.robot_client import RobotClient
 from lerobot.configs.policies import PreTrainedConfig
+
 from lerobot_dataset_rosetta.sidecar import find_contract_for_pretrained
 
 # Submodule import, not the package root: pulling lerobot_robot_rosetta/__init__

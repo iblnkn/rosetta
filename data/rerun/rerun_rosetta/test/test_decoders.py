@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import pickle
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,7 +27,9 @@ import pytest
 pytest.importorskip("rerun")
 
 from rerun.experimental.dataloader import DecodeRequest, FieldBatch
+
 from rerun_rosetta import decoders
+from rosetta.frames import ingest as ingest_mod
 
 
 @pytest.fixture
@@ -37,7 +40,8 @@ def decode_calls(monkeypatch):
         calls.append(msg)
         return np.full(3, msg, dtype=np.uint8)
 
-    monkeypatch.setattr(decoders, "decode_value", fake_decode_value)
+    # The decoder decodes through core's StreamIngest, which calls decode_value by name.
+    monkeypatch.setattr(ingest_mod, "decode_value", fake_decode_value)
     return calls
 
 
@@ -147,3 +151,21 @@ def test_a_grid_offset_by_half_a_step_keeps_ticks_apart(decode_calls):
     for k in range(0, 8, 2):
         decoder.decode(_batch([k + 1, k + 2], windowed=True), [_request(0, (0, 1), anchor=50 + k * step)])
     assert decode_calls == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
+def _first_byte(cell):
+    return cell["data"].as_py()[0]
+
+
+def test_a_decoder_pickles_into_a_dataloader_worker(decode_calls):
+    # A spawned DataLoader worker gets the dataset by pickle, decoders and all.
+    # Runs without a catalog, unlike the spawned-worker parity test.
+    spec = SimpleNamespace(key="k", source=SimpleNamespace(channel=SimpleNamespace(topic="/t")))
+    decoder = decoders.ContractDecoder(spec, _first_byte, window_ns=(0, 1))
+    decoder.decode(_batch([1, 2], windowed=True), [_request(0, (0, 1))])  # something in the cache
+
+    worker = pickle.loads(pickle.dumps(decoder))
+
+    assert not worker._cache  # each worker starts with an empty cache
+    (window,) = worker.decode(_batch([3, 4], windowed=True), [_request(0, (0, 1))])
+    np.testing.assert_array_equal(window[1], np.full(3, 4, dtype=np.uint8))

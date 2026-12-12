@@ -22,7 +22,8 @@ import types
 
 import pytest
 
-from rosetta.data import (
+from rosetta.data import registry as data_registry
+from rosetta.data.registry import (
     DATASET_WRITER_GROUP,
     FRAME_READER_GROUP,
     available_dataset_writers,
@@ -30,7 +31,6 @@ from rosetta.data import (
     load_dataset_writer,
     load_frame_reader,
 )
-from rosetta.data import registry as data_registry
 from rosetta.policies import POLICY_RUNNER_GROUP, available_policy_runners, load_policy_runner
 from rosetta.policies import registry as policies_registry
 

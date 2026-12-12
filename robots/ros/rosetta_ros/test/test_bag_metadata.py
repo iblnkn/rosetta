@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The recorder/porter metadata seam: one custom_data shape."""
+"""The bag metadata the recorder writes and the porter reads: one custom_data shape."""
 
 import pytest
 import yaml

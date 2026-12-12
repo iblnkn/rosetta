@@ -50,7 +50,7 @@ from rerun.experimental.dataloader import (
 from rosetta.frames.layout import FrameLayout
 
 from .layout import load_layout
-from .query import POSITION_FIELD, CompiledQuery, compile_contract, field_key
+from .query import POSITION_FIELD, CompiledQuery, compile_contract, field_key, sampling_step_ns
 
 if TYPE_CHECKING:
     from rerun.catalog import DatasetEntry
@@ -313,8 +313,7 @@ def _check_manifest(
     expected = {
         "dataset": (meta.dataset_id, str(entry.id)),
         "timeline": (meta.index_name, query.index),
-        # Rerun's own rate-to-step conversion (FixedRateSampling): the contract's fps.
-        "fps": (meta.ns_per_sample, round(1e9 / query.sampling.rate_hz)),
+        "fps": (meta.ns_per_sample, sampling_step_ns(query.sampling.rate_hz)),
         "streams and windows": (meta.recipe, {key: field.to_recipe() for key, field in query.fields.items()}),
         "required streams": (meta.required_fields, sorted(query.required)),
         "num_workers": (meta.num_workers_per_rank, num_workers_per_rank),

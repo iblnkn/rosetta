@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""StreamIngest policy: timeline enforcement, decode guarding, warn-once state.
+"""StreamIngest with this interface's timestamp extractor: timeline enforcement, decode guarding, warn-once state.
 
 The contract chose a timeline per source (validated at load); a message that
 still arrives without it must be dropped — never ingested on a fabricated
@@ -29,8 +29,9 @@ import pytest
 
 from rosetta.contract.schema import Align, Channel, Source
 from rosetta.contract.specs import ObservationStreamSpec
+from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.resample import StreamBuffer
-from rosetta_ros.ingest import StreamIngest
+from rosetta_ros.timelines import get_message_timestamp_ns
 
 
 def _obs(align):
@@ -60,7 +61,7 @@ def _joint_state(stamp_ns=None, joint="j1"):
 
 def _ingest():
     warns, infos = [], []
-    return StreamIngest(warn=warns.append, info=infos.append), warns, infos
+    return StreamIngest(warn=warns.append, info=infos.append, stamp=get_message_timestamp_ns), warns, infos
 
 
 # -------------------- Timeline enforcement --------------------

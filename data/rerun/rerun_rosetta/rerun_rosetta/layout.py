@@ -32,8 +32,10 @@ from collections.abc import Collection
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from rosetta.contract.specs import iter_observation_specs
+from rosetta.frames.recording import EpisodePlan
 from rosetta.plugins import instantiate_entry_point
+
+__all__ = ["RecordingLayout", "load_layout"]
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -85,11 +87,12 @@ def load_layout(robot_interface: str) -> RecordingLayout:
 
 
 def observation_starts(entry: DatasetEntry, contract: Contract, segments: list[str] | None = None) -> dict[str, int]:
-    """Each segment holding every observation stream, with the index value at which the last of them starts.
+    """Each segment holding every warmup stream, with the index value at which the last of them starts.
 
-    That is where the porter's warmup ends: its first frame is the first tick
-    at or after it. The porter skips an episode missing an observation topic,
-    and so does this reader, warning about each one left out. Rerun's manifest
+    That is where warmup ends (:func:`rosetta.frames.recording.warmed_up`,
+    the porter's gate too): the first frame is the first tick at or after it.
+    The porter skips an episode missing an observation topic, and so does this
+    reader, warning about each one left out. Rerun's manifest
     scan would instead fail on it outright, so the segments are checked first:
     one query per stream's entity, for each segment's first index value with
     any of its rows. A missing action stream is left to zero-fill, as the
@@ -103,7 +106,7 @@ def observation_starts(entry: DatasetEntry, contract: Contract, segments: list[s
     columns = entry.schema().column_names()
     candidates = sorted(segments if segments is not None else entry.segment_ids())
     entities: dict[str, str] = {}
-    for spec in iter_observation_specs(contract):
+    for spec in EpisodePlan.from_contract(contract).warmup_specs:
         try:
             column = layout.column(spec.source.channel, columns)
         except ValueError:

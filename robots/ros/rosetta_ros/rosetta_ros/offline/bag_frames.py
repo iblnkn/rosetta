@@ -13,17 +13,15 @@
 # limitations under the License.
 
 """
-Bag frame source: framework-neutral frame production from rosbag2 recordings.
+Bag frame source: frame production from rosbag2 recordings.
 
-The offline counterpart to the live TopicBridge. It reads rosbag2 files,
-decodes and resamples them through the contract (the same StreamBuffer used by
-live inference, for train/inference parity), and yields frame dicts
-({contract_key: np.ndarray | str, "is_first"/"is_last"/"is_terminal": (1,) bool,
-"task": str}) for a DatasetWriter to consume. No dependency on any policy
-framework.
-
-Frame assembly is shared with the live TopicBridge via
-rosetta.frames.layout.FrameLayout.
+The offline counterpart to the live TopicBridge. It reads rosbag2 files and
+feeds them through core: ``StreamIngest`` to decode on the contract's
+timeline, ``StreamBuffer`` to pick each tick's sample, and the rules of an
+episode in :mod:`rosetta.frames.recording` (the plan, the warmup gate, the
+grid, the frame with its markers and task). What is left here is the bag:
+reading it, routing its topics, and interleaving its messages with the ticks.
+No dependency on any policy framework.
 """
 
 from __future__ import annotations
@@ -33,24 +31,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
-import numpy as np
 import rosbag2_py
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
 from rosetta.codecs import has_decoder
 from rosetta.contract.specs import StreamSpec
+from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
-from rosetta.frames.resample import StreamBuffer, num_ticks, step_ns
-from rosetta.frames.resample import tick_ns as grid_tick_ns
+from rosetta.frames.recording import EpisodePlan, TaskSource, TickGrid, episode_frame, warmed_up
+from rosetta.frames.resample import StreamBuffer
 from rosetta_ros.bag_metadata import (
     BAG_CONTRACT_KEY,
     BAG_METADATA_KEY,
-    BAG_TASK_KEY,
     read_bag_metadata,
     read_custom_field,
+    read_task,
 )
-from rosetta_ros.ingest import StreamIngest
+from rosetta_ros.timelines import get_message_timestamp_ns
 
 # ---------- Bag discovery ----------
 
@@ -93,22 +91,21 @@ def _get_topic_types(reader: rosbag2_py.SequentialReader) -> dict[str, str]:
 
 
 def _build_buffers(
-    specs: list[StreamSpec],
+    plan: EpisodePlan,
     topic_types: dict[str, str],
     bag_name: str = "",
 ) -> tuple[list[tuple[StreamSpec, StreamBuffer]], dict[str, list[int]]]:
     """
     Create per-spec StreamBuffers plus a topic routing table.
 
-    Every spec gets a buffer, in spec order — including specs whose topic is
-    missing from the bag (warned; their buffers never fill, so they zero-fill
-    at sample time, matching the live bridge and the declared feature shapes).
-    Absent *observation* topics are additionally rejected by iter_bag_frames'
-    warmup gate — only non-warmup streams (actions, rewards, signals) may
-    legitimately be absent. ``routing`` maps each bag topic to the indices of
-    all entries reading it (several specs may read one topic with different
-    selectors). Raises ValueError if specs routed to one topic declare
-    different msg_types (the message is deserialized once per topic).
+    Every spec gets a buffer, in spec order, including specs whose topic is
+    missing from the bag: a stream the plan zero-fills is warned about here
+    (its buffer never fills, so it zero-fills at sample time, matching the
+    live bridge and the declared feature shapes), and one the plan refuses is
+    rejected by :func:`_open_and_validate`. ``routing`` maps each bag topic to
+    the indices of all entries reading it (several specs may read one topic
+    with different selectors). Raises ValueError if specs routed to one topic
+    declare different msg_types (the message is deserialized once per topic).
 
     Returns
     -------
@@ -120,13 +117,14 @@ def _build_buffers(
     routing: dict[str, list[int]] = {}
     found_any = False
 
-    for i, spec in enumerate(specs):
+    for i, spec in enumerate(plan.specs):
         entries.append((spec, StreamBuffer.from_spec(spec)))
 
         if spec.source.channel.topic not in topic_types:
-            logging.warning(
-                "%s: topic %s not in bag, %s will be zero-filled", bag_name, spec.source.channel.topic, spec.key
-            )
+            if plan.absent(spec.key) == "zero_fill":
+                logging.warning(
+                    "%s: topic %s not in bag, %s will be zero-filled", bag_name, spec.source.channel.topic, spec.key
+                )
             continue
         found_any = True
         routing.setdefault(spec.source.channel.topic, []).append(i)
@@ -157,20 +155,6 @@ def _get_bag_time_bounds_ns(reader: rosbag2_py.SequentialReader) -> tuple[int, i
     return start_ns, start_ns + duration_ns
 
 
-def _sample_frame(
-    tick_ns: int,
-    entries: list[tuple[StreamSpec, StreamBuffer]],
-    layout: FrameLayout,
-) -> dict[str, Any]:
-    """
-    Sample a single frame from buffers at the given tick time.
-
-    Samples every buffer in spec order and passes the values to
-    layout.assemble, the by-key aggregation shared with the live bridge.
-    """
-    return layout.assemble([buffer.sample(tick_ns) for _, buffer in entries])
-
-
 # A completed warmup is always logged once. It escalates from info to warning
 # when the skipped tick count exceeds the larger of WARMUP_WARN_SECONDS worth of
 # frames or WARMUP_WARN_FRACTION of the whole bag. A long warmup points at a late
@@ -180,7 +164,7 @@ WARMUP_WARN_FRACTION = 0.1
 
 
 @dataclass(frozen=True)
-class _BagPlan:
+class _OpenBag:
     """An opened, validated bag plus the tick grid to sample it on."""
 
     reader: rosbag2_py.SequentialReader
@@ -189,13 +173,10 @@ class _BagPlan:
     layout: FrameLayout
     warmup_idxs: list[int]
     task: str
-    fps: int
-    step: int
-    start_ns: int
-    n_ticks: int
+    grid: TickGrid
 
 
-def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[str]) -> _BagPlan:
+def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
     """Open a bag, route its topics to per-spec buffers, and refuse bad ports.
 
     Split out of :func:`iter_bag_frames` so these checks read (and fail) on
@@ -207,8 +188,8 @@ def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[
     an absent observation topic both end up as silent all-zero columns.
 
     Raises:
-        RuntimeError: a contract stream cannot be decoded, or a warmup
-            (observation) topic is absent from the bag.
+        RuntimeError: a contract stream cannot be decoded, or a topic the
+            plan refuses to go without (an observation) is absent from the bag.
 
     """
     meta = read_bag_metadata(bag_dir)
@@ -225,7 +206,7 @@ def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[
     )
     try:
         topic_types = _get_topic_types(reader)
-        entries, routing = _build_buffers(specs, topic_types, bag_dir.name)
+        entries, routing = _build_buffers(plan, topic_types, bag_dir.name)
 
         # Encode-only channel types are valid for live serving (actions are
         # never decoded there), but porting *records* every spec, so an
@@ -244,13 +225,13 @@ def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[
                 f"the channel."
             )
 
-        # Warmup (observation) topics absent from the bag: their buffers could
-        # never fill, so every frame would silently carry fabricated zeros for
-        # them. Non-warmup streams keep the warn + zero-fill behavior.
+        # Topics the plan refuses to go without (the observations): their
+        # buffers could never fill, so every frame would silently carry
+        # fabricated zeros for them. The rest were warned about and zero-fill.
         absent = sorted(
             f"{spec.key} ({spec.source.channel.topic})"
             for spec, _ in entries
-            if spec.key in warmup_keys and spec.source.channel.topic not in topic_types
+            if plan.absent(spec.key) == "refuse" and spec.source.channel.topic not in topic_types
         )
         if absent:
             raise RuntimeError(
@@ -258,87 +239,62 @@ def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[
                 f"Check the contract topic names against the recording."
             )
 
-        fps = specs[0].fps  # contract-root value, copied verbatim into every spec
-        step = step_ns(fps)
         start_ns, end_ns = _get_bag_time_bounds_ns(reader)
-        return _BagPlan(
+        return _OpenBag(
             reader=reader,
             entries=entries,
             routing=routing,
-            layout=FrameLayout(specs),
-            warmup_idxs=sorted({i for idxs in routing.values() for i in idxs if entries[i][0].key in warmup_keys}),
-            task=read_custom_field(meta, BAG_TASK_KEY),
-            fps=fps,
-            step=step,
-            start_ns=start_ns,
-            n_ticks=num_ticks(end_ns - start_ns, fps),
+            layout=FrameLayout(list(plan.specs)),
+            warmup_idxs=sorted({i for idxs in routing.values() for i in idxs if entries[i][0].key in plan.warmup_keys}),
+            task=read_task(meta),
+            grid=TickGrid.from_span(start_ns, end_ns, plan.fps),
         )
     except Exception:
         reader.close()  # a refused port must not leak the bag's file handles
         raise
 
 
-def iter_bag_frames(
-    bag_dir: Path,
-    specs: list[StreamSpec],
-    *,
-    warmup_keys: set[str],
-    task_topics: dict[str, str] | None = None,
-    warn_empty_keys: set[str] | None = None,
-) -> Iterator[dict[str, Any]]:
+def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]]:
     """
-    Yield resampled frame dicts from a single bag.
+    Yield resampled frame dicts from a single bag, by ``plan``'s rules.
 
-    Uses StreamBuffer for resampling, identical to live inference:
+    Uses StreamBuffer for resampling, identical to live inference: a message
+    received exactly at a tick is included in that tick's frame (offline tick
+    t covers receive times <= t, matching the live ``StreamBuffer.sample``
+    semantics). The rules of the episode are core's
+    (:mod:`rosetta.frames.recording`): ticks are skipped until every warmup
+    stream has a sample, the grid stays anchored at the bag start, each frame
+    carries the markers and the task, and the task is the latest string on a
+    task topic, else the task recorded in the bag's metadata.
 
-    - A message received exactly at a tick is included in that tick's frame
-      (offline tick t covers receive times <= t, matching the live
-      ``StreamBuffer.sample`` semantics).
-    - Ticks are skipped ("warmup") until every stream whose key is in
-      ``warmup_keys`` has at least one sample, so the first emitted frame never
-      carries zero-filled observations the way a cold live bridge never serves
-      frames before its subscriptions deliver. The tick grid stays anchored at
-      the bag start; skipped ticks reduce the emitted count.
-
-    Each frame carries the contract data keys plus is_first/is_last/is_terminal
-    boundary markers (is_first marks the first *emitted* frame) and a per-frame
-    ``task`` string. When ``task_topics`` (topic -> msg type, from the
-    contract's ``tasks`` section) is given, each frame's task is the latest
-    string received on a task topic at or before that tick (hold semantics, so
-    the task may change mid-episode); frames before the first task message —
-    or whole bags with none — fall back to the task recorded in the
-    bag metadata. Raises RuntimeError if a warmup stream's topic is absent from
-    the bag entirely (fail-fast: a wrong topic name in the contract would
-    otherwise train on 100% fabricated zeros) or if warmup never completes
-    (a present topic produced no samples).
-
-    A stream in ``warn_empty_keys`` whose topic is in the bag but delivered no
-    message is warned about once the bag has been read: every frame carries
-    zeros for it. The porter passes the action keys, because a port with an
-    all-zero action trains a policy that does nothing.
+    Raises RuntimeError if a topic the plan refuses to go without is absent
+    from the bag (a wrong topic name in the contract would otherwise train on
+    fabricated zeros) or if warmup never completes (a present topic produced
+    no samples). A stream in ``plan.warn_empty_keys`` whose topic is in the bag
+    but delivered no message is warned about once the bag has been read.
     """
-    plan = _open_and_validate(bag_dir, specs, warmup_keys)
-    reader, entries, routing, layout = plan.reader, plan.entries, plan.routing, plan.layout
+    bag = _open_and_validate(bag_dir, plan)
+    reader, entries, routing, layout, grid = bag.reader, bag.entries, bag.routing, bag.layout, bag.grid
     # Messages routed to each entry, for warn_empty_keys. A buffer's last_ts
     # can't stand in: a clock reset clears it, and a dropped message never sets it.
     received = [0] * len(entries)
     routed = {i for idxs in routing.values() for i in idxs}
-    warn_empty = [i for i in sorted(routed) if entries[i][0].key in (warn_empty_keys or ())]
-    warmup_idxs, recorded_task, fps = plan.warmup_idxs, plan.task, plan.fps
-    step, start_ns, n_ticks = plan.step, plan.start_ns, plan.n_ticks
+    warn_empty = [i for i in sorted(routed) if entries[i][0].key in plan.warn_empty_keys]
+    warmup_idxs = bag.warmup_idxs
+    warmup_buffers = [entries[i][1] for i in warmup_idxs]
+    fps, step, start_ns, n_ticks = plan.fps, grid.step_ns, grid.start_ns, grid.n_ticks
 
     tick_idx = 0
     tick_ns = start_ns
-    warmed_up = not warmup_idxs  # no routed warmup streams -> emit from tick 0
+    warm = warmed_up(warmup_buffers)  # no routed warmup streams: emit from tick 0
     skipped = 0
     emitted = 0
     # Same timestamp/decode/push policy as the live bridge (parity by
     # construction): decode failures drop the message with a warn-once.
-    ingest = StreamIngest(warn=logging.warning, info=logging.info)
+    ingest = StreamIngest(warn=logging.warning, info=logging.info, stamp=get_message_timestamp_ns)
 
-    # Per-frame task: topic value preferred, recorded task fallback (hold semantics).
-    task_topics = task_topics or {}
-    current_task: str | None = None
+    task_topics = plan.task_topics
+    task = TaskSource(bag.task)
     task_warned = False
 
     def _log_warmup() -> None:
@@ -359,20 +315,16 @@ def iter_bag_frames(
 
     def _try_emit() -> dict[str, Any] | None:
         """Emit the frame for the current tick, or None while warming up."""
-        nonlocal warmed_up, skipped, emitted
-        if not warmed_up:
-            warmed_up = all(entries[i][1].last_ts is not None for i in warmup_idxs)
-            if warmed_up and skipped:
+        nonlocal warm, skipped, emitted
+        if not warm:
+            warm = warmed_up(warmup_buffers)
+            if warm and skipped:
                 _log_warmup()
-        if not warmed_up:
+        if not warm:
             skipped += 1
             return None
-        frame = _sample_frame(tick_ns, entries, layout)
-        frame["is_first"] = np.array([emitted == 0], dtype=bool)
-        is_last = tick_idx == n_ticks - 1
-        frame["is_last"] = np.array([is_last], dtype=bool)
-        frame["is_terminal"] = np.array([is_last], dtype=bool)
-        frame["task"] = recorded_task if current_task is None else current_task
+        values = [buffer.sample(tick_ns) for _, buffer in entries]
+        frame = episode_frame(values, layout, first=emitted == 0, last=tick_idx == n_ticks - 1, task=task.task)
         emitted += 1
         return frame
 
@@ -390,14 +342,11 @@ def iter_bag_frames(
                 if frame is not None:
                     yield frame
                 tick_idx += 1
-                tick_ns = grid_tick_ns(start_ns, tick_idx, fps)
+                tick_ns = grid.tick(tick_idx)
 
             if topic in task_topics:
                 msg = deserialize_message(data, get_message(task_topics[topic]))
-                text = getattr(msg, "data", None)
-                if isinstance(text, str):
-                    current_task = text
-                elif not task_warned:
+                if not task.update(getattr(msg, "data", None)) and not task_warned:
                     logging.warning(
                         "%s: task topic %s (%s) has no string 'data' field; ignoring",
                         bag_dir.name,
@@ -423,7 +372,7 @@ def iter_bag_frames(
             if frame is not None:
                 yield frame
             tick_idx += 1
-            tick_ns = grid_tick_ns(start_ns, tick_idx, fps)
+            tick_ns = grid.tick(tick_idx)
 
         if emitted == 0:
             stale = [entries[i][0].key for i in warmup_idxs if entries[i][1].last_ts is None]
