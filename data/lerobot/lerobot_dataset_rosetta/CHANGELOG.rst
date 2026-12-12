@@ -18,11 +18,12 @@ Forthcoming
   option the writer doesn't take is refused by name. The
   default Hub tag is ``rosetta`` alone: the writer doesn't know where the
   frames came from.
-* ``find_contract_for_pretrained`` never fetches the dataset's ``root`` from
-  the Hub. A relative root such as ``lerobot/gz_reach`` was sent to the Hub as
-  a repo id and warned about the connection. When no link finds the contract,
-  one warning lists each attempt, and a link that does find it leaves no
-  warning from earlier misses.
+* Breaking: ``find_contract_for_pretrained`` and ``resolve_repo_file`` are
+  removed. ``policy_runner_node`` reads a checkpoint's contract from the
+  checkpoint directory only, which ``rosetta-lerobot-train`` fills; a
+  ``lerobot-train`` checkpoint takes a copy by hand or ``contract_path``.
+  ``sidecar`` keeps ``LEROBOT_CONTRACT_SIDECAR_PATH`` and
+  ``READER_DATASET_NAMESPACE``.
 * ``LeRobotView`` serves any ``rosetta.data.readers.FrameReader`` as a LeRobot
   training dataset: each policy's windows, ``<key>_is_pad``, task and index
   columns, and metadata with the reader's stats. It is read by index, as a

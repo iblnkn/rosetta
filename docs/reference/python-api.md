@@ -15,7 +15,7 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.contract.specs` | `StreamSpec`, `ObservationStreamSpec`, `ActionStreamSpec`, `iter_specs`, `iter_policy_specs`, `iter_observation_specs`, `iter_action_specs`, `iter_reward_as_action_specs`, `iter_teleop_input_specs`, `iter_teleop_feedback_specs` | Runtime stream specs resolved from a `Contract`. `iter_specs` yields every recorded stream. `iter_policy_specs` yields observations, then actions. |
 | `rosetta.errors` | `ContractValidationError` | Raised for any invalid contract. |
 | `rosetta.plugins` | `load_entry_point_plugins`, `resolve_entry_point`, `instantiate_entry_point`, `protocol_problems` | Entry-point loading shared by every registry. `instantiate_entry_point` resolves one class by name, constructs it with no arguments and checks it against a protocol, naming each missing or non-callable member. |
-| `rosetta.contract.sidecar` | `CONTRACT_SIDECAR_FILENAME`, `scan_inline_codec_paths` | The contract file stored with a dataset, `rosetta_contract.yaml`. `scan_inline_codec_paths` lists the inline codec paths a contract file names, without importing them. |
+| `rosetta.contract.sidecar` | `CONTRACT_SIDECAR_FILENAME`, `checkpoint_contract`, `contract_digest` | The contract file stored with a dataset or a checkpoint, `rosetta_contract.yaml`. `checkpoint_contract(pretrained)` returns the one in a local checkpoint directory, or `None`. `contract_digest(text)` is the same for two contract files with the same values. |
 | `rosetta.operators` | `Operator`, `OperatorContext`, `Invertibility`, `register_operator`, `OPERATOR_ENTRY_POINT_GROUP` | Operator plugins for `apply`. |
 | `rosetta.codecs` | `register_decoder`, `register_encoder`, `load_codec_plugins`, `DecoderFn`, `EncoderFn`, `SUPPORTED_NUMERIC_DTYPES`, `CODEC_ENTRY_POINT_GROUP` | The codec registry, keyed by message type, and codec plugins. |
 | `rosetta.frames.codecs` | `decode_value`, `encode_value`, `host_only_reason`, `NonFiniteActionError` | The message to array boundary. `encode_value` raises `NonFiniteActionError` for a NaN or Inf action value. |
@@ -109,7 +109,6 @@ faster that way:
 
 | Member | Behavior |
 |---|---|
-| `find_contract(pretrained, *, warn)` | Returns the path of the contract the checkpoint `pretrained` was trained with, or `None`. Called at configure, before `setup`, only when the node has no `contract_path`. Reports each missing link through `warn` instead of raising. |
 | `setup(host, contract)` | Declares and reads settings on `host`. Called at configure, and again after a cleanup and configure. |
 | `run(frames, *, task, stop_event)` | Blocks until `stop_event` is set or the policy finishes. Returns a `RunnerResult`. |
 | `feedback()` | Returns a `RunnerFeedback`. Called from another thread while `run` blocks. |
@@ -172,7 +171,7 @@ These are the names each module exports. No test pins them.
 |---|---|
 | `lerobot_dataset_rosetta.dataset_writer` | `LeRobotDatasetWriter`, `build_lerobot_features` |
 | `lerobot_dataset_rosetta.view` | `LeRobotView`, `LeRobotStreamView`, `policy_windows`, `split_episodes` |
-| `lerobot_dataset_rosetta.sidecar` | `LEROBOT_CONTRACT_SIDECAR_PATH`, `READER_DATASET_NAMESPACE`, `find_contract_for_pretrained`, `resolve_repo_file` |
+| `lerobot_dataset_rosetta.sidecar` | `LEROBOT_CONTRACT_SIDECAR_PATH`, `READER_DATASET_NAMESPACE` |
 | `lerobot_dataset_rosetta.train` | `main`, `split_rosetta_args` |
 | `lerobot_rosetta.policy_runner` | `LeRobotPolicyRunner` |
 | `lerobot_robot_rosetta` | `Rosetta`, `RosettaConfig` |

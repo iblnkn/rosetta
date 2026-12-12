@@ -268,20 +268,11 @@ The run ends with `termination_reason`:
 
 ### Contract fallback
 
-With an empty `contract_path`, configure asks the `framework`'s policy
-runner where `pretrained_name_or_path` keeps its contract. The `lerobot`
-runner follows the checkpoint to its `train_config.json`, then to the
-training dataset's `root`, then to `meta/rosetta_contract.yaml` there. When
-`root` has no contract, as on a robot that isn't the training machine, it
-tries the dataset's `repo_id` instead.
-`root` is a local directory. A relative `root` resolves against the current
-directory, as it was typed at training, and `root` is never fetched from the
-Hub. A `repo_id` that names an existing local directory is read from it, and
-is fetched from the Hub otherwise. When no link finds a contract, one warning
-lists each attempt, such as `dataset.root 'lerobot/gz_reach' (relative) is not
-a directory under <cwd>`, and configure fails. Each inline `decoder:` or
-`encoder:` in a contract found this way logs a warning before the contract
-loads, because loading it imports that code. A non-empty `contract_path` is
+With an empty `contract_path`, configure reads `rosetta_contract.yaml` from the
+`pretrained_name_or_path` directory. `rosetta-lerobot-train` copies the
+contract there, and a copy placed by hand works the same. Only a local
+checkpoint directory is looked in: a Hub repo ID never is. With no such file,
+configure fails with `contract_path parameter required`. A non-empty `contract_path` is
 used as given and never compared with the checkpoint's contract.
 
 ### LeRobot adapter parameters

@@ -12,56 +12,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""scan_inline_codec_paths: the pre-load audit of a hub-resolved contract must
-surface every inline decoder/encoder WITHOUT importing anything -- it exists
-precisely because load_contract's parse already imports those paths."""
+"""checkpoint_contract: the contract a checkpoint directory carries, and nothing further away.
 
-import sys
+policy_runner_node started without contract_path runs on it. A Hub repo id
+is never fetched and a dataset is never looked up, so a miss is None and
+the node asks for contract_path.
+"""
 
 import pytest
 
 from rosetta.contract.sidecar import (
+    CONTRACT_SIDECAR_FILENAME,
+    checkpoint_contract,
     contract_digest,
-    scan_inline_codec_paths,
 )
 
 
-def test_scan_finds_nested_inline_codecs_and_ignores_blanks(tmp_path):
-    contract = tmp_path / "contract.yaml"
-    contract.write_text(
-        "robot_interface: ros2\n"
-        "fps: 30\n"
-        "observations:\n"
-        "  observation.state:\n"
-        "    channel:\n"
-        "      topic: /joint_states\n"
-        "      decoder: 'my_pkg.codecs:decode_state'\n"
-        "actions:\n"
-        "  action:\n"
-        "    - channel:\n"
-        "        topic: /cmd_a\n"
-        "        encoder: 'my_pkg.codecs:encode_a'\n"
-        "    - channel:\n"
-        "        topic: /cmd_b\n"
-        "        encoder: '   '\n"  # whitespace-only: treated as absent, like the schema does
-    )
-
-    assert sorted(scan_inline_codec_paths(contract)) == [
-        ("decoder", "my_pkg.codecs:decode_state"),
-        ("encoder", "my_pkg.codecs:encode_a"),
-    ]
+def test_the_sidecar_in_a_checkpoint_directory_is_found(tmp_path):
+    sidecar = tmp_path / CONTRACT_SIDECAR_FILENAME
+    sidecar.write_text("robot_type: x\n")
+    assert checkpoint_contract(str(tmp_path)) == sidecar
 
 
-def test_scan_imports_nothing(tmp_path):
-    """The whole point: the audit must run before any import happens."""
-    module_name = "definitely_not_installed_codec_module_xyz"
-    contract = tmp_path / "contract.yaml"
-    contract.write_text(f"observations:\n  s:\n    channel:\n      decoder: '{module_name}:fn'\n")
-
-    paths = scan_inline_codec_paths(contract)
-
-    assert paths == [("decoder", f"{module_name}:fn")]
-    assert module_name not in sys.modules
+@pytest.mark.parametrize(
+    "pretrained",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("org/model", id="hub-repo-id"),
+        pytest.param("{tmp}", id="directory-without-sidecar"),
+        pytest.param("{tmp}/weights.safetensors", id="a-file"),
+    ],
+)
+def test_anything_but_a_directory_holding_the_sidecar_is_none(tmp_path, pretrained):
+    (tmp_path / "weights.safetensors").write_text("")
+    assert checkpoint_contract(pretrained.format(tmp=tmp_path)) is None
 
 
 BASE = """\

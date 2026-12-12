@@ -49,15 +49,17 @@ Forthcoming
     ``available_robot_interfaces`` are in ``rosetta.contract.robot_interface``.
   - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``
   - ``rosetta.frames.layout.build_feature``: removed
-  - ``LEROBOT_CONTRACT_SIDECAR_PATH`` and ``find_contract_for_pretrained`` from
-    ``rosetta.contract.sidecar``: ``lerobot_dataset_rosetta.sidecar``
+  - ``LEROBOT_CONTRACT_SIDECAR_PATH`` from ``rosetta.contract.sidecar``:
+    ``lerobot_dataset_rosetta.sidecar``.
+    ``find_contract_for_pretrained``, ``resolve_repo_file`` and
+    ``scan_inline_codec_paths`` are removed with their Hub lookups:
+    ``rosetta.contract.sidecar.checkpoint_contract(pretrained)`` returns the
+    ``rosetta_contract.yaml`` in a local checkpoint directory, or ``None``.
   - ``write_dataset``, from the bag porter: ``rosetta.data.porting``. It
     drives a ``DatasetWriter`` over episodes of frames from any source, with
     per-episode failure isolation.
 
-  ``PolicyRunner`` gains ``find_contract(pretrained, *, warn)``, which
-  ``policy_runner_node`` calls when it has no ``contract_path``; a runner
-  without it no longer loads. Registry lookups such as ``has_decoder`` no
+  Registry lookups such as ``has_decoder`` no
   longer run codec discovery; loading a contract still does. ``frames.resample``
   is public. A missing writer or runner now reads ``No dataset writer 'x'`` or
   ``No policy runner 'x'`` instead of ``No framework 'x'``.

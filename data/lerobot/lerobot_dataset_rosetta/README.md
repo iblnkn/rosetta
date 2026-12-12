@@ -31,7 +31,7 @@ rosetta-lerobot-train --rosetta.reader=rerun --rosetta.contract=robot.yaml \
 LeRobot 0.6.1 has no hook for another dataset, so `rosetta-lerobot-train`
 replaces `make_train_eval_datasets` and `save_checkpoint` in
 `lerobot.scripts.lerobot_train`. It copies the contract into each checkpoint,
-where the LeRobot policy runner finds it at deployment.
+where `policy_runner_node` finds it at deployment.
 
 This package is the data half of Rosetta's LeRobot support. The policy runner
 and inference servers are in

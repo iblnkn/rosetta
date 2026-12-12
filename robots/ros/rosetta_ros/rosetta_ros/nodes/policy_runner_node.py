@@ -50,7 +50,7 @@ from rclpy.action import ActionServer
 from std_srvs.srv import Trigger
 
 from rosetta.contract.schema import load_contract
-from rosetta.contract.sidecar import scan_inline_codec_paths
+from rosetta.contract.sidecar import CONTRACT_SIDECAR_FILENAME, checkpoint_contract
 from rosetta.contract.specs import (
     iter_action_specs,
     iter_observation_specs,
@@ -173,35 +173,19 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         """
         contract_path = self.get_parameter("contract_path").value
         pretrained = self.get_parameter("pretrained_name_or_path").value
-        if not contract_path and not pretrained:
+        if not contract_path:
             # Before loading the runner, whose import can be heavy (LeRobot's is torch).
-            raise ValueError("contract_path parameter required")
+            found = checkpoint_contract(pretrained)
+            if found is None:
+                where = (
+                    f": no {CONTRACT_SIDECAR_FILENAME} in pretrained_name_or_path={pretrained!r}" if pretrained else ""
+                )
+                raise ValueError(f"contract_path parameter required{where}")
+            contract_path = str(found)
+            self.get_logger().info(f"Using the contract found in the checkpoint: {contract_path}")
 
-        # The runner is loaded first: with no contract_path, it is the one that
-        # knows where its checkpoints keep their contract.
         framework = self.get_parameter("framework").value
         runner = load_policy_runner(framework)
-
-        if not contract_path:
-            fallback = runner.find_contract(pretrained, warn=self.get_logger().warning)
-            if fallback is None:
-                raise ValueError(
-                    f"contract_path parameter required: policy runner '{framework}' found no contract "
-                    f"for pretrained_name_or_path={pretrained!r} (see warnings above)"
-                )
-            contract_path = str(fallback)
-            self.get_logger().info(
-                f"Using the contract policy runner '{framework}' found for the checkpoint: {contract_path}"
-            )
-            # A contract found through a checkpoint may be third-party config,
-            # and loading it imports the code its inline codec paths name.
-            # Surface each one BEFORE load_contract runs those imports.
-            for role, path in scan_inline_codec_paths(contract_path):
-                self.get_logger().warning(
-                    f"The contract found for the checkpoint declares an inline {role} '{path}': loading "
-                    f"it imports and executes that installed code. Pass an explicit contract_path to use "
-                    f"a locally reviewed contract."
-                )
 
         self._contract = load_contract(contract_path)
 

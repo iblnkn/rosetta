@@ -70,11 +70,10 @@ class DatasetWriter(Protocol):
         When ``embed_contract`` is true and ``contract_path`` is given, the
         writer must copy that contract YAML into its output, named
         :data:`rosetta.contract.sidecar.CONTRACT_SIDECAR_FILENAME`, so the
-        framework's :meth:`rosetta.policies.PolicyRunner.find_contract` can
-        recover it from a checkpoint later. The location is the format's own
-        (LeRobot-layout datasets use ``meta/rosetta_contract.yaml``). Framework-specific options arrive
-        via ``**opts``. A writer refuses an option it doesn't take, so a mistyped
-        one fails instead of being ignored.
+        contract a dataset was built with travels with it. The location is the
+        format's own (LeRobot-layout datasets use ``meta/rosetta_contract.yaml``).
+        Framework-specific options arrive via ``**opts``. A writer refuses an
+        option it doesn't take, so a mistyped one fails instead of being ignored.
         """
         ...
 
