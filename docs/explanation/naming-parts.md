@@ -233,6 +233,17 @@ training and deploy side passes `by_position`.
 [Train a policy](../how-to/train.md#name-the-parts-for-lerobot) lists the
 rules a contract author meets.
 
+The starVLA hook writes one modality group per contract group, named as the
+author named it, with `rotation_type` from `kind` and `binary`
+normalization for `kind: binary`. State groups come from every numeric
+observation key, each group pointing at its own column through
+`original_key`, which starVLA's schema allows and its Franka example uses.
+When starVLA turns actions into deltas, it pairs `action.arm` with
+`state.arm` by name, so its pairing means what the author meant. The
+embodiment tag is starVLA's `new_embodiment`, which is why a run trains on
+one layout. The normalization mode for everything else, the action horizon
+and the action type remain starVLA's training config.
+
 Rosetta has no VLA Foundry hook yet. One would write a `lowdim.npz` field
 per group, named by the author, so a contract could name its fields after a
 pretrained checkpoint's and fine-tune it without renaming anything

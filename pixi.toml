@@ -18,6 +18,8 @@ ros-lyrical-rosetta = { path = "rosetta/package.xml" }
 ros-lyrical-rosetta-interfaces = { path = "robots/ros/rosetta_interfaces/package.xml" }
 ros-lyrical-rosetta-ros = { path = "robots/ros/rosetta_ros/package.xml" }
 ros-lyrical-rosetta-ros-hil = { path = "robots/ros/rosetta_ros_hil/package.xml" }
+ros-lyrical-starvla-dataset-rosetta = { path = "data/starvla/starvla_dataset_rosetta/package.xml" }
+ros-lyrical-starvla-rosetta = { path = "policies/starvla/starvla_rosetta/package.xml" }
 
 [dependencies]
 ros-lyrical-ros-base = "*"
@@ -97,6 +99,11 @@ lerobot = { version = "==0.7.0", extras = ["dataset", "training", "peft", "smolv
 convert-bags = { cmd = "rosetta_port", description = "Convert bags to a LeRobot dataset (see rosetta_port --help)" }
 train = { cmd = "lerobot-train", description = "Train a LeRobot policy (see lerobot-train --help)" }
 
+# starvla_rosetta's websocket client for starVLA's policy server.
+[feature.starvla.dependencies]
+msgpack-python = "*"
+websockets = ">=15"
+
 # Rerun, the catalog server and dataloader rerun_rosetta reads from. It's
 # pip-only, so no package.xml key covers it.
 [feature.rerun.pypi-dependencies]
@@ -119,5 +126,5 @@ docs-serve = { cmd = "sphinx-autobuild --open-browser docs build/docs", descript
 docs-linkcheck = { cmd = "sphinx-build -b linkcheck docs build/docs-linkcheck", description = "Check the docs' external links" }
 
 [environments]
-default = { features = ["lerobot", "rerun"] }
+default = { features = ["lerobot", "rerun", "starvla"] }
 docs = { features = ["docs"], no-default-feature = true }

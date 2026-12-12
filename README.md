@@ -76,9 +76,11 @@ explains the split.
 | [`rosetta_ros_hil`](robots/ros/rosetta_ros_hil) | Human-in-the-loop episode manager, built on `rosetta_ros`'s node toolkit |
 | [`lerobot_dataset_rosetta`](data/lerobot/lerobot_dataset_rosetta) | LeRobot dataset writer, the default for `rosetta_port` |
 | [`rerun_rosetta`](data/rerun/rerun_rosetta) | Rerun dataset backend: train on `.rrd` bags straight from a Rerun catalog server (experimental) |
+| [`starvla_dataset_rosetta`](data/starvla/starvla_dataset_rosetta) | starVLA hooks: train starVLA on a Rosetta port and serve the checkpoint (experimental) |
 | [`lerobot_rosetta`](policies/lerobot/lerobot_rosetta) | LeRobot policy model, the model `inference_node` runs |
 | [`lerobot_robot_rosetta`](policies/lerobot/lerobot_robot_rosetta) | LeRobot `Robot` plugin, for LeRobot's own CLIs |
 | [`lerobot_teleoperator_rosetta`](policies/lerobot/lerobot_teleoperator_rosetta) | LeRobot `Teleoperator` plugin (experimental) |
+| [`starvla_rosetta`](policies/starvla/starvla_rosetta) | starVLA policy model: `inference_node` asks a starVLA policy server for chunks (experimental) |
 
 On ROS 2, install `rosetta_ros`. It has the nodes, launch files and
 `rosetta_port`, and brings `rosetta` and `rosetta_interfaces` with it. That

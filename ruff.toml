@@ -54,6 +54,8 @@ known-first-party = [
   "rosetta_interfaces",
   "rosetta_ros_hil",
   "lerobot_rosetta",
+  "starvla_rosetta",
+  "starvla_dataset_rosetta",
   "lerobot_robot_rosetta",
   "lerobot_teleoperator_rosetta",
   "lerobot_dataset_rosetta",

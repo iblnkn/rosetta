@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>starvla_dataset_rosetta</name>
+  <version>0.2.0</version>
+  <description>Rosetta's starVLA data hooks: starVLA's modality.json for a Rosetta port, and starVLA's own trainer on it. Experimental.</description>
+  <maintainer email="isaac.blankenau@gmail.com">Isaac Blankenau</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rosetta</depend>
+  <!-- A starVLA dataset is a Rosetta LeRobot port: modality.json reads the
+       contract where that package's writer embeds it. -->
+  <depend>lerobot_dataset_rosetta</depend>
+  <!-- starVLA itself has no rosdep key and runs in its own environment; the
+       training hook is installed there with pip (see README.md). -->
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>rosetta_ros</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
