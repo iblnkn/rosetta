@@ -120,8 +120,14 @@ def test_the_frame_digest_covers_what_the_policy_sees(fake_interface, deployed, 
     ("deployed", "changes"),
     [
         pytest.param(TRAINED.replace("/cmd", "/arm/cmd"), [], id="same-names"),
+        # A group is part of each name in it, so naming or renaming a part shows.
         pytest.param(
-            TRAINED.replace("    select: [j1, j2]\n", "    group: arm\n    select: [j1, j2]\n"), [], id="group-free"
+            TRAINED.replace("    select: [j1, j2]\n", "    group: arm\n    select: [j1, j2]\n"),
+            [
+                "observation.state was trained on other values than this contract gives: j1 -> arm.j1, j2 -> arm.j2",
+                "action was trained on other values than this contract gives: j1 -> arm.j1, j2 -> arm.j2",
+            ],
+            id="group-named",
         ),
         # A model trained on positions, on a contract that gives efforts.
         pytest.param(
@@ -143,3 +149,30 @@ def test_frame_name_changes_list_a_few_and_count_the_rest(fake_interface):
     renamed = wide.replace("[j1, j2, j3, j4, j5]", "[a1, a2, a3, a4, a5]")
     (change,) = frame_name_changes(parse_contract(wide), parse_contract(renamed))
     assert change.endswith("j1 -> a1, j2 -> a2, j3 -> a3 and 2 more")
+
+
+def test_frame_name_changes_show_two_groups_swapped(fake_interface):
+    grouped = TRAINED.replace(
+        """    channel: {topic: /joint_states, type: fake/Vector}
+    align: {strategy: hold, timeline: arrival}
+    select: [j1, j2]
+    apply: [rad2deg]
+""",
+        """    - group: arm
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j1]
+    - group: hand
+      channel: {topic: /joint_states, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [j2]
+""",
+    )
+    swapped = (
+        grouped.replace("group: arm", "group: tmp")
+        .replace("group: hand", "group: arm")
+        .replace("group: tmp", "group: hand")
+    )
+    assert frame_name_changes(parse_contract(grouped), parse_contract(swapped)) == [
+        "observation.state was trained on other values than this contract gives: arm.j1 -> hand.j1, hand.j2 -> arm.j2"
+    ]

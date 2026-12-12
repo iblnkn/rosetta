@@ -12,7 +12,8 @@ Forthcoming
   fine-tunes (``--policy.path``) before reading any data: an input the
   checkpoint takes and the contract doesn't give is refused, and a key it
   doesn't take, a width that differs and values named otherwise than in the
-  checkpoint's stored contract are logged.
+  checkpoint's stored contract are logged, and so are frames that differ from
+  the stored contract's, since the result then deploys only on the new one.
 * ``rosetta-lerobot-train`` refuses a relative-action policy on a contract
   that groups its state and action in another order: LeRobot subtracts
   ``state[i]`` from ``action[i]``, so each action group must sit where its

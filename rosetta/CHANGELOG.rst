@@ -118,7 +118,11 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
   fine. Names that differ within a pair are a warning, so a position facing
   an effort shows. ``by_position=True`` is for a consumer that subtracts by
   index: a pair must then also sit at one offset. Ungrouped keys pair
-  position by position.
+  position by position. Units are the pair's ``apply``, and the messages
+  say so. ``relative_action_correspondence(layout, absolute=, by_position=)``
+  runs it on a contract's ``action`` against its ``observation.state``,
+  leaving out the positions a framework keeps absolute, and names either key
+  when the contract lacks it.
 * ``FrameReader.read`` takes ``keys=`` to read only some keys of each
   sample. Breaking: a frame reader must accept ``keys``.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
@@ -136,7 +140,8 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
   running contract names the values otherwise than the trained one:
   ``frame_name_changes(trained, running)`` in ``rosetta.contract.sidecar``,
   one line per key, so a model trained on positions shows on a contract that
-  gives efforts.
+  gives efforts. Names carry their group or derived prefix, so a part
+  renamed or two parts swapped show too.
 * ``rosetta.policies.protocols.ModelHost`` is what a policy model gets from
   its host: ``declare``, ``get`` and ``logger``. ``RunnerHost`` is a
   ``ModelHost`` with ``inference_link``. ``PolicyModel.setup`` takes a

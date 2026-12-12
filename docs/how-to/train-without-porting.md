@@ -116,8 +116,12 @@ reads any data:
   (`rosetta_contract.yaml`, which `rosetta-lerobot-train` stores in each
   checkpoint), values named otherwise are logged, one line per key, such as
   `observation.state was trained on other values than this contract gives:
-  position.j1 -> effort.j1`. A checkpoint without one is said to be
-  uncheckable.
+  position.j1 -> effort.j1`. A group is part of each name in it, so a part
+  renamed or two parts swapped show too. A checkpoint without one is said
+  to be uncheckable.
+- When its frames differ (the fps, or a stream's key, dtype, shape or
+  `apply`), that is logged too. Fine-tuning goes ahead, but the result
+  deploys only on the new contract.
 
 ## How samples differ from a ported dataset
 

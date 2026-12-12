@@ -264,7 +264,7 @@ actions:
         # A state in degrees under actions in radians would move the arm wrongly.
         pytest.param(
             RELATIVE_CONTRACT,
-            r"don't correspond: action\[0\] \(position.j1\) is as its message has it",
+            r"don't correspond: action\[0\] \(position.j1\) has no apply that changes values",
             id="units",
         ),
         # LeRobot adds state[i] to action[i], so the arm would move by the gripper's state.

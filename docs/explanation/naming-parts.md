@@ -18,9 +18,11 @@ are the same joint.
 Rosetta had no names for parts because LeRobot doesn't use them. LeRobot
 trains on the two vectors whole, normalizes them whole, and names their
 dimensions only for display. Several other frameworks want the vectors cut
-into named parts, and each one asks for them in its own words. Without names for the parts, a hook for one of them has to invent
-them from topic names, and nothing can say whether a state value and an
-action value at the same position are one joint.
+into named parts, and each one asks for them in its own words. Without names
+for the parts, a hook for one of them has to invent them from topic names,
+and the relative-action check can only warn that two names at the same
+position differ, because the contract does not say whether they are one
+joint.
 
 ## What each framework asks
 
@@ -112,8 +114,8 @@ What the contract cannot say is what a slice is called. The derived
 namespace is a topic segment, `joint_states` or `gripper`, meaningful only by
 accident, and a single topic gets no namespace at all, even when it feeds
 two sources. So a hook that cuts the vector names its parts after topics,
-nothing can pair the arm in the state with the arm in the action, and
-nobody can match a pretrained model's field names.
+the relative-action check cannot pair an arm with an arm, and nobody can
+match a pretrained model's field names.
 
 ## A source is a group
 
@@ -207,6 +209,17 @@ numbered when that would repeat. Every name is an identifier, so a hook can
 use it as a key or a field name. Everything that cuts a vector into parts
 reads this one list, so every framework cuts it the same way.
 
+The relative-action check, `key_correspondence`, pairs each action group
+with the state group of the same name: the two must have one width and the
+same `apply` (the operators that change values one to one), and names that
+differ within a pair are a warning, which is how a position facing an effort
+shows. An action group with no namesake is a problem. A state group with
+none is fine, since the state often says more than the action. A consumer
+that subtracts by index passes `by_position`, and a pair must then also sit
+at one offset. `relative_action_correspondence` runs it on a contract's
+`action` and `observation.state`, with the positions a framework keeps
+absolute left out. The SO-ARM101 example passes with nothing to warn about.
+
 The LeRobot writer keeps writing flat dimension names, now with the group
 as prefix. That is all LeRobot reads. Its substring rules keep working as
 long as authors name things by what they are: a group named `gripper` puts
@@ -215,8 +228,10 @@ G0.5's `left_` test. LingBot-VLA 2's `state_slots` stay in the policy
 config, as LeRobot designed them. A hook could propose them when a group's
 name is one of LingBot's canonical names, but that is a convenience to add
 when someone needs it, not a reason to put LingBot's vocabulary in the
-contract. [Train a policy](../how-to/train.md#name-the-parts-for-lerobot)
-lists the rules a contract author meets.
+contract. LeRobot subtracts by index, so its relative-action check on the
+training and deploy side passes `by_position`.
+[Train a policy](../how-to/train.md#name-the-parts-for-lerobot) lists the
+rules a contract author meets.
 
 Rosetta has no VLA Foundry hook yet. One would write a `lowdim.npz` field
 per group, named by the author, so a contract could name its fields after a
@@ -246,13 +261,18 @@ Whether an action is a target or an offset stays undeclared. Rosetta does
 not interpret actions, and no framework in this set needs the fact to
 train on them as recorded. starVLA's `absolute` flag only changes how
 chunk edges are padded when it computes delta statistics, and defaults to
-true, which is right for a position target, a velocity or an effort.
+true, which is right for a position target, a velocity or an effort. The
+relative-action check cannot refuse a relative-action policy on actions
+that are already offsets, and groups do not fix that. It is the one gap I
+know of and I would rather leave it visible than add a flag nobody reads
+yet.
 
 A table deriving quantities and units from message types (a `JointState`
 position is a joint angle in radians, a `Twist` is metres and radians per
 second) was in an earlier draft of this design and is out. None of the
-three frameworks consumes a quantity. If a consumer needs quantities, the
-table can come then.
+three frameworks consumes a quantity. The relative-action check needs
+units, and it already has them from `apply`. If a consumer needs
+quantities, the table can come then.
 
 ## Alternatives considered
 

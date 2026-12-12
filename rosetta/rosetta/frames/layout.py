@@ -66,7 +66,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 import numpy as np
 
@@ -89,6 +89,7 @@ __all__ = [
     "KeyLayout",
     "SpecSlice",
     "key_correspondence",
+    "relative_action_correspondence",
 ]
 
 
@@ -474,11 +475,42 @@ def key_correspondence(
         units_a, units_b = _units_at(a, i), _units_at(b, i)
         if units_a != units_b:
             problems.append(
-                f"{b.key}[{i}] ({name_b}) is {_say_units(units_b)} but {a.key}[{i}] ({name_a}) is {_say_units(units_a)}"
+                f"{b.key}[{i}] ({name_b}) has {_say_apply(units_b)} but {a.key}[{i}] ({name_a}) has "
+                f"{_say_apply(units_a)}"
             )
         if name_a != name_b:
             warnings.append(f"{b.key}[{i}] is {name_b} and {a.key}[{i}] is {name_a}: make sure they are one quantity")
     return problems, warnings
+
+
+STATE_KEY = "observation.state"
+ACTION_KEY = "action"
+
+
+def relative_action_correspondence(
+    layout: FrameLayout,
+    *,
+    absolute: Callable[[KeyLayout], Iterable[int]] | None = None,
+    by_position: bool = False,
+) -> tuple[list[str], list[str]]:
+    """:func:`key_correspondence` of ``layout``'s ``action`` against its ``observation.state``.
+
+    What a policy that predicts actions relative to the state needs.
+    ``absolute`` gives the positions of ``action`` the policy keeps absolute,
+    by the framework's own rule (LeRobot's ``relative_exclude_joints``), and
+    ``by_position`` is for a framework that subtracts ``state[i]`` from
+    ``action[i]``. A layout without either key is a problem that names it.
+    """
+    missing = [key for key in (STATE_KEY, ACTION_KEY) if key not in layout.keys]
+    if missing:
+        return [f"the contract gives no {' or '.join(missing)}, which relative actions pair"], []
+    action = layout[ACTION_KEY]
+    return key_correspondence(
+        layout[STATE_KEY],
+        action,
+        exclude_dims=list(absolute(action)) if absolute is not None else (),
+        by_position=by_position,
+    )
 
 
 def _correspond_by_group(
@@ -504,7 +536,7 @@ def _correspond_by_group(
         units_a, units_b = _units_at(a, namesake.start), _units_at(b, group.start)
         if units_a != units_b:
             problems.append(
-                f"group {group.name} is {_say_units(units_b)} in {b.key} but {_say_units(units_a)} in {a.key}"
+                f"group {group.name} has {_say_apply(units_b)} in {b.key} but {_say_apply(units_a)} in {a.key}"
             )
         names_a = [namesake.names[k] for k in paired]
         names_b = [group.names[k] for k in paired]
@@ -535,5 +567,6 @@ def _units_at(layout: KeyLayout, i: int) -> tuple:
     )
 
 
-def _say_units(units: tuple) -> str:
-    return "as its message has it" if not units else "after " + ", ".join(name for name, _ in units)
+def _say_apply(units: tuple) -> str:
+    """How a value's ``apply`` changes it, as the contract author wrote it."""
+    return "no apply that changes values" if not units else "apply " + ", ".join(name for name, _ in units)

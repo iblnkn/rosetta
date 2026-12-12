@@ -102,9 +102,11 @@ def frame_digest(contract: Contract) -> str:
 def frame_name_changes(trained: Contract, running: Contract, *, limit: int = 3) -> list[str]:
     """Where ``running`` names a policy's values otherwise than ``trained``, one line per key.
 
-    Values are named by their ``select`` entries in their codec's one
-    spelling, so ``position.j1`` facing ``effort.j1`` shows here although the
-    frame digest, which leaves names out, is the same. A key only one
+    Values are named as their features are: each ``select`` entry in its
+    codec's one spelling, with its group or derived prefix. So
+    ``position.j1`` facing ``effort.j1`` shows here although the frame
+    digest, which leaves names out, is the same, and so does a group renamed
+    or two groups swapped. A key only one
     contract has is left to :func:`frame_digest`. Each line lists up to
     ``limit`` differing pairs. Joint names legitimately differ between
     robots, so callers warn rather than refuse.
@@ -125,10 +127,10 @@ def frame_name_changes(trained: Contract, running: Contract, *, limit: int = 3) 
 
 
 def _select_names(contract: Contract) -> dict[str, tuple[str, ...]]:
-    """Each policy key's ``select`` entries, its sources' in order."""
+    """Each policy key's feature names (``select`` entries with their prefix), its sources' in order."""
     names: dict[str, tuple[str, ...]] = {}
     for spec in iter_policy_specs(contract):
-        names[spec.key] = names.get(spec.key, ()) + tuple(spec.names)
+        names[spec.key] = names.get(spec.key, ()) + tuple(spec.namespaced_names)
     return names
 
 

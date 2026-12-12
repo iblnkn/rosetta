@@ -145,7 +145,7 @@ def _check_base(contract: Path, policy_cfg: Any, rename_map: dict[str, str] | No
     from lerobot.configs.types import FeatureType
 
     from rosetta.contract.schema import load_contract, parse_contract
-    from rosetta.contract.sidecar import checkpoint_contract, frame_name_changes
+    from rosetta.contract.sidecar import checkpoint_contract, frame_digest, frame_name_changes
     from rosetta.contract.specs import iter_policy_specs
     from rosetta.errors import ContractValidationError
     from rosetta.frames.layout import FrameLayout
@@ -178,6 +178,13 @@ def _check_base(contract: Path, policy_cfg: Any, rename_map: dict[str, str] | No
         try:
             base = parse_contract(trained.read_text(encoding="utf-8"), source=str(trained), import_codecs=False)
             changes = frame_name_changes(base, running)
+            if frame_digest(base) != frame_digest(running):
+                # Fine-tuning on other frames is allowed (another robot, another rate); deploying needs equal ones.
+                changes.insert(
+                    0,
+                    f"{pretrained} was trained on other frames than {contract} gives (fps, or a stream's key, "
+                    "dtype, shape or apply): the fine-tuned model will deploy only on this contract",
+                )
         except ContractValidationError as e:
             changes = [f"{trained} can't be read here, so the values {pretrained} was trained on can't be checked: {e}"]
     else:
@@ -203,23 +210,21 @@ def _check_relative_actions(contract: Path, policy_cfg: Any) -> None:
 
     from rosetta.contract.schema import load_contract
     from rosetta.contract.specs import iter_policy_specs
-    from rosetta.frames.layout import FrameLayout, key_correspondence
+    from rosetta.frames.layout import FrameLayout, relative_action_correspondence
 
-    layout = FrameLayout(list(iter_policy_specs(load_contract(contract))))
-    action = layout["action"]
-    # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
-    # compute_relative_action_stats uses too): False keeps a position absolute.
-    mask = RelativeActionsProcessorStep(
-        enabled=True,
-        exclude_joints=list(getattr(policy_cfg, "relative_exclude_joints", None) or []),
-        action_names=list(action.names),
-    )._build_mask(action.dim)
+    exclude = list(getattr(policy_cfg, "relative_exclude_joints", None) or [])
+
+    def absolute(action):
+        # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+        # compute_relative_action_stats uses too): False keeps a position absolute.
+        mask = RelativeActionsProcessorStep(
+            enabled=True, exclude_joints=exclude, action_names=list(action.names)
+        )._build_mask(action.dim)
+        return [i for i, relative in enumerate(mask) if not relative]
+
     # LeRobot subtracts state[i] from action[i], so paired groups must sit at one offset.
-    problems, warnings = key_correspondence(
-        layout["observation.state"],
-        action,
-        exclude_dims=[i for i, relative in enumerate(mask) if not relative],
-        by_position=True,
+    problems, warnings = relative_action_correspondence(
+        FrameLayout(list(iter_policy_specs(load_contract(contract)))), absolute=absolute, by_position=True
     )
     for warning in warnings:
         logging.warning(f"Relative actions: {warning}")

@@ -303,8 +303,8 @@ relative to the state (LeRobot's `use_relative_actions`, as π0 and π0.5 can)
 subtracts `observation.state[i]` from `action[i]`, so it needs actions that
 are targets of the state's own quantity, in the same units.
 `rosetta-lerobot-train` and `inference_node` check this for such a policy
-and refuse a contract where a value's units differ. The units
-are the operators that change values one to one, such as `rad2deg`. One that
+and refuse a contract where a pair's `apply` differs. What counts in `apply`
+is the operators that change values one to one, such as `rad2deg`. One that
 only bounds them, such as `clamp`, does not count. Positions the policy keeps
 absolute (`relative_exclude_joints`) are not checked. Different names for a
 pair are logged, not refused: the contract does not say whether
@@ -368,7 +368,13 @@ The feature names are `arm.position.j1`, `arm.position.j2` and
   runner, so the all-or-none and unique rules apply across the whole
   `rewards` section.
 
-See [Naming the parts of a robot](../explanation/naming-parts.md).
+With groups on both keys, the relative-action check pairs each action group
+with the state group of the same name. The two must have one width and the
+same `apply`, and a state group the action lacks is fine. LeRobot subtracts
+`observation.state[i]` from `action[i]`, so its check also refuses a pair at
+different offsets. Without groups, each action value is paired with the state
+value at its position. Either way, names that differ are logged. See
+[Naming the parts of a robot](../explanation/naming-parts.md).
 
 ## Multi-source keys
 

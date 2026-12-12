@@ -26,7 +26,7 @@ from rosetta.contract.model import FieldKind
 from rosetta.contract.schema import Align, Channel, Source, parse_contract
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec, iter_policy_specs
 from rosetta.errors import ContractValidationError
-from rosetta.frames.layout import FrameLayout, _feature, key_correspondence
+from rosetta.frames.layout import FrameLayout, _feature, key_correspondence, relative_action_correspondence
 
 
 def obs_spec(key, names, *, topic="/t", dtype="float32", namespace=None, **over):
@@ -492,7 +492,7 @@ def test_the_so101_contract_corresponds_with_a_name_warning_per_joint(fake_inter
 def test_values_in_other_units_do_not_correspond(fake_interface):
     state, action = _pair("[j1, j2]", "[rad2deg]", "[j1, j2]", "[]")
     problems, _ = key_correspondence(state, action)
-    assert len(problems) == 2 and "after rad2deg" in problems[0] and "as its message has it" in problems[0]
+    assert len(problems) == 2 and "apply rad2deg" in problems[0] and "no apply that changes values" in problems[0]
 
 
 def test_an_excluded_position_is_not_paired(fake_interface):
@@ -646,7 +646,10 @@ def test_a_reordered_action_corresponds_by_group_but_not_by_position(fake_interf
         pytest.param([ARM], [ARM, GRIPPER], "action group gripper has no namesake in observation.state", id="missing"),
         pytest.param([ARM, ("gripper", "[g, g2]", "[]")], [ARM, GRIPPER], "they differ in width", id="width"),
         pytest.param(
-            [ARM, GRIPPER], [("arm", "[j1, j2]", "[]"), GRIPPER], "group arm is as its message has it", id="units"
+            [ARM, GRIPPER],
+            [("arm", "[j1, j2]", "[]"), GRIPPER],
+            "group arm has no apply that changes values",
+            id="units",
         ),
     ],
 )
@@ -673,3 +676,18 @@ def test_a_position_facing_an_effort_is_a_warning(fake_interface):
         "group arm is arm.effort.j1, arm.effort.j2 in action and arm.position.j1, arm.position.j2 in "
         "observation.state: make sure they are one quantity"
     ]
+
+
+def test_relative_actions_pair_the_layouts_action_with_its_state(fake_interface):
+    layout = _layout(GROUPED)
+    assert relative_action_correspondence(layout) == key_correspondence(layout["observation.state"], layout["action"])
+    # The positions a policy keeps absolute aren't paired: here, all of them.
+    assert relative_action_correspondence(layout, absolute=lambda action: range(action.dim)) == ([], [])
+
+
+def test_relative_actions_name_a_key_the_contract_lacks(fake_interface):
+    no_state = _layout(GROUPED.replace("observation.state", "observation.joints"))
+    assert relative_action_correspondence(no_state) == (
+        ["the contract gives no observation.state, which relative actions pair"],
+        [],
+    )

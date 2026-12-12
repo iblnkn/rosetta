@@ -66,7 +66,7 @@ from rosetta.arrays import to_host
 from rosetta.contract.schema import parse_contract
 from rosetta.contract.sidecar import CONTRACT_SIDECAR_FILENAME, checkpoint_contract
 from rosetta.contract.specs import iter_policy_specs
-from rosetta.frames.layout import FrameLayout, key_correspondence
+from rosetta.frames.layout import FrameLayout, relative_action_correspondence
 from rosetta.policies.inference import InferenceReply, InferenceRequest, ModelCapabilities
 
 __all__ = ["LeRobotPolicyModel", "checkpoint_features", "load_policy"]
@@ -384,19 +384,19 @@ def _check_relative_actions(path: Path, logger: Any) -> None:
         return
     # Compared, never run: a downloaded checkpoint's codec modules aren't imported.
     stored = parse_contract(trained.read_text(encoding="utf-8"), source=str(trained), import_codecs=False)
-    layout = FrameLayout(list(iter_policy_specs(stored)))
-    action = layout["action"]
-    # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
-    # compute_relative_action_stats uses too): False keeps a position absolute.
-    mask = RelativeActionsProcessorStep(
-        enabled=True, exclude_joints=list(config.get("relative_exclude_joints") or []), action_names=list(action.names)
-    )._build_mask(action.dim)
+    exclude = list(config.get("relative_exclude_joints") or [])
+
+    def absolute(action):
+        # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+        # compute_relative_action_stats uses too): False keeps a position absolute.
+        mask = RelativeActionsProcessorStep(
+            enabled=True, exclude_joints=exclude, action_names=list(action.names)
+        )._build_mask(action.dim)
+        return [i for i, relative in enumerate(mask) if not relative]
+
     # LeRobot subtracts state[i] from action[i], so paired groups must sit at one offset.
-    problems, warnings = key_correspondence(
-        layout["observation.state"],
-        action,
-        exclude_dims=[i for i, relative in enumerate(mask) if not relative],
-        by_position=True,
+    problems, warnings = relative_action_correspondence(
+        FrameLayout(list(iter_policy_specs(stored))), absolute=absolute, by_position=True
     )
     for warning in warnings:
         logger.warning(f"Relative actions: {warning}")

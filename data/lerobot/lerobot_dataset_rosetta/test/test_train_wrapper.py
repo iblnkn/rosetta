@@ -205,7 +205,7 @@ GROUPS_REORDERED = CONTRACT.replace(
                 "select: [position.j1, position.j2]\n    apply: [rad2deg]\n",
                 1,
             ),
-            r"action\[0\] \(position.j1\) is as its message has it but observation.state",
+            r"action\[0\] \(position.j1\) has no apply that changes values but observation.state",
             id="units",
         ),
         # LeRobot subtracts state[i] from action[i], so the arm would be offset by the gripper.
@@ -310,6 +310,17 @@ def test_fine_tuning_on_values_named_otherwise_warns(tmp_path, base, capfd):
         "observation.state was trained on other values than this contract gives: "
         "position.j1 -> position.j2, position.j2 -> position.j1" in capfd.readouterr().err
     )
+
+
+def test_fine_tuning_on_other_frames_warns_that_the_result_deploys_only_on_the_new_contract(tmp_path, base, capfd):
+    # Allowed (another robot, another rate), but the base's own contract no longer deploys the result.
+    degrees = CONTRACT.replace(
+        "    select: [position.j1, position.j2]\nactions:",
+        "    select: [position.j1, position.j2]\n    apply: [rad2deg]\nactions:",
+    )
+    assert degrees != CONTRACT
+    _fine_tune(tmp_path, base, degrees)
+    assert "was trained on other frames than" in capfd.readouterr().err
 
 
 def test_fine_tuning_a_base_without_a_contract_says_its_values_cant_be_checked(tmp_path, base, capfd):
