@@ -59,6 +59,7 @@ def test_port_passes_task_topics_warmup_and_action_keys(tmp_path, monkeypatch):
 
     monkeypatch.setattr(port_mod, "find_bag_dirs", lambda raw_dir, **_kw: [Path("ep1")])
     monkeypatch.setattr(port_mod, "iter_bag_frames", _fake_iter)
+    monkeypatch.setattr(port_mod, "available_dataset_writers", lambda: ["lerobot"])  # the stub is the one installed
     monkeypatch.setattr(port_mod, "load_dataset_writer", lambda _fw: StubWriter())
 
     port(raw_dir=tmp_path, repo_id="r", contract_path=contract_path)

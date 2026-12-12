@@ -2,8 +2,16 @@
 
 Rosetta's dataset writer for [LeRobot](https://github.com/huggingface/lerobot).
 It turns contract frames into a `LeRobotDataset` (Parquet and MP4), one
-episode at a time. `rosetta_port` loads it by the name `lerobot`, which is
-the default.
+episode at a time. `rosetta_port` loads it by the name `lerobot`, and passes
+its `--writer-option NAME=VALUE` arguments to the writer's `open`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `vcodec` | `libsvtav1` | Video codec for image keys. |
+| `streaming_encoding` | `false` | Encode video frames as they arrive instead of through intermediate PNG files. |
+| `push_to_hub` | `false` | Upload to the Hugging Face Hub after the last episode. |
+| `hub_private` | `true` | Keep the uploaded dataset private. |
+| `hub_tags` | `rosetta` | Hub tags, comma-separated. |
 
 The writer copies the contract into the dataset as
 `meta/rosetta_contract.yaml`, so a policy trained on the dataset can find its

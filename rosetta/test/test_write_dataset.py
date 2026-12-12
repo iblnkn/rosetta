@@ -1,4 +1,4 @@
-# Copyright 2025 Isaac Blankenau
+# Copyright 2026 Isaac Blankenau
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,9 +25,30 @@ so the tests hand it a recording fake and literal frame generators.
 """
 
 import pytest
-from bridge_helpers import StubWriter
 
-from rosetta_ros.offline.port import write_dataset
+from rosetta.data.porting import write_dataset
+
+
+class StubWriter:
+    """DatasetWriter double that records the call sequence."""
+
+    def __init__(self):
+        self.calls: list[str] = []
+
+    def open(self, **_opts):
+        self.calls.append("open")
+
+    def add_frame(self, frame):
+        self.calls.append("add_frame")
+
+    def save_episode(self):
+        self.calls.append("save_episode")
+
+    def discard_episode(self):
+        self.calls.append("discard_episode")
+
+    def finalize(self):
+        self.calls.append("finalize")
 
 
 def _failing_frames():
@@ -67,7 +88,7 @@ def test_all_episodes_failed_raises_without_finalize(tmp_path):
     empty dataset as if it were a product."""
     writer = StubWriter()
 
-    with pytest.raises(RuntimeError, match="All 2 bags failed"):
+    with pytest.raises(RuntimeError, match="All 2 episodes failed"):
         write_dataset(
             writer,
             [("ep_bad_1", _failing_frames()), ("ep_bad_2", _failing_frames())],

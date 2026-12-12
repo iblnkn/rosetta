@@ -66,7 +66,7 @@ class LeRobotDatasetWriter:
         self._ds: LeRobotDataset | None = None
         self._push_to_hub = False
         self._hub_private = True  # publishing must be an explicit choice
-        self._tags: list[str] = ["rosetta", "rosbag"]
+        self._tags: list[str] = ["rosetta"]
         self._depth_floor: dict[str, np.float32] = {}  # per depth key, what a pixel with no return is stored as
 
     def open(
@@ -79,16 +79,23 @@ class LeRobotDatasetWriter:
         streaming_encoding: bool = False,
         push_to_hub: bool = False,
         hub_private: bool = True,
-        hub_tags: list[str] | None = None,
+        hub_tags: list[str] | str | None = None,
         contract_path: Path | None = None,
         embed_contract: bool = True,
-        **_opts: Any,
+        **unknown: Any,
     ) -> None:
         """Create the LeRobotDataset with features derived from the contract.
 
         Uses the full recording view (``iter_specs``) per the DatasetWriter
-        protocol: LeRobot records every column.
+        protocol: LeRobot records every column. An option this writer doesn't
+        take is refused, so a mistyped ``--writer-option`` fails here instead
+        of porting without it.
         """
+        if unknown:
+            raise ValueError(
+                f"The LeRobot writer takes no option {', '.join(sorted(unknown))}. Its options are "
+                "vcodec, streaming_encoding, push_to_hub, hub_private and hub_tags."
+            )
         specs = list(iter_specs(contract))
         # A depth key is encoded within its contract range. LeRobot takes one
         # depth encoder for the whole dataset, so every depth key shares it.
@@ -109,7 +116,8 @@ class LeRobotDatasetWriter:
         self._push_to_hub = push_to_hub
         self._hub_private = hub_private
         if hub_tags is not None:
-            self._tags = list(hub_tags)
+            self._tags = [t.strip() for t in hub_tags.split(",")] if isinstance(hub_tags, str) else list(hub_tags)
+            self._tags = [t for t in self._tags if t]
         self._ds = LeRobotDataset.create(
             repo_id=repo_id,
             root=dataset_root,

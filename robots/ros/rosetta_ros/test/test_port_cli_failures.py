@@ -42,7 +42,10 @@ observations:
 
 @pytest.fixture
 def writer(monkeypatch):
+    # The stub is the one installed writer: colcon gives a package's tests
+    # only its own dependencies, which install none.
     writer = StubWriter()
+    monkeypatch.setattr(port_mod, "available_dataset_writers", lambda: ["lerobot"])
     monkeypatch.setattr(port_mod, "load_dataset_writer", lambda _format: writer)
     return writer
 
@@ -85,6 +88,7 @@ def test_a_complete_port_exits_normally(tmp_path, contract, writer, monkeypatch)
         (["--contract", "missing.yaml"], "--contract missing.yaml is not a file"),
         (["--raw-dir", "nope"], "--raw-dir nope is not a directory"),
         (["--format", "lerobt"], "invalid choice: 'lerobt'"),
+        (["--writer-option", "push_to_hub"], "expected NAME=VALUE"),
         (["--num-shards", "2", "--shard-index", "2"], "--num-shards and --shard-index go together"),
         (["--num-shards", "2"], "--num-shards and --shard-index go together"),
         # Without --num-shards it was ignored, and every shard ported every bag.
@@ -94,6 +98,7 @@ def test_a_complete_port_exits_normally(tmp_path, contract, writer, monkeypatch)
         "missing-contract",
         "missing-raw-dir",
         "unknown-format",
+        "writer-option-without-value",
         "shard-out-of-range",
         "shard-index-missing",
         "num-shards-missing",
@@ -110,3 +115,12 @@ def test_bad_arguments_are_usage_errors(tmp_path, contract, monkeypatch, capsys,
         _main(monkeypatch, *[x for pair in base.items() for x in pair])
     assert exited.value.code == 2
     assert error in capsys.readouterr().err
+
+
+def test_format_is_required_when_several_writers_are_installed(tmp_path, contract, monkeypatch, capsys):
+    (tmp_path / "raw").mkdir()
+    monkeypatch.setattr(port_mod, "available_dataset_writers", lambda: ["lerobot", "other"])
+    with pytest.raises(SystemExit) as exited:
+        _main(monkeypatch, "--raw-dir", tmp_path / "raw", "--contract", contract)
+    assert exited.value.code == 2
+    assert "Several dataset writers are installed, name one: lerobot, other" in capsys.readouterr().err

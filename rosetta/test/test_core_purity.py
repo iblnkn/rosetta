@@ -29,6 +29,7 @@ import rosetta.arrays
 import rosetta.codecs
 import rosetta.contract.robot_interface
 import rosetta.contract.schema
+import rosetta.contract.sidecar
 import rosetta.contract.specs
 import rosetta.errors
 import rosetta.frames.codecs
@@ -42,6 +43,7 @@ import rosetta.frames.safety
 import rosetta.operators
 import rosetta.plugins
 import rosetta.data
+import rosetta.data.porting
 import rosetta.data.protocols
 import rosetta.data.readers
 import rosetta.data.stats

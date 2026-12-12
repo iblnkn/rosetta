@@ -43,7 +43,7 @@ This seam imports only lower layers of core (:mod:`rosetta.contract`,
 :mod:`rosetta.policies`.
 
 Modules: :mod:`.protocols` and :mod:`.readers` are what writers and readers
-*implement*; :mod:`.registry` resolves either by name; :mod:`.stats` is
-shared by readers. This ``__init__`` imports nothing; import from the
-modules directly.
+*implement*; :mod:`.registry` resolves either by name; :mod:`.porting`
+drives a writer over episodes; :mod:`.stats` is shared by readers. This
+``__init__`` imports nothing; import from the modules directly.
 """

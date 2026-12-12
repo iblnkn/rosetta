@@ -120,6 +120,12 @@ def test_discarded_episode_does_not_leak(contract_path: Path, ds_root: Path):
     assert info["total_frames"] == 2  # the discarded frame is gone
 
 
+def test_an_option_the_writer_does_not_take_is_refused_by_name(contract_path: Path):
+    # --writer-option push_to_hubb=true used to port the whole dataset and never push it.
+    with pytest.raises(ValueError, match="takes no option push_to_hubb"):
+        _open_writer(contract_path, push_to_hubb=True)
+
+
 def test_push_to_hub_private_by_default(contract_path: Path, monkeypatch):
     """Publishing a dataset publicly must be an explicit choice."""
     pushed = {}

@@ -22,11 +22,17 @@ checkpoint leads back to it, belong to that format's writer and runner (see
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import yaml
 
-__all__ = ["CONTRACT_SIDECAR_FILENAME", "scan_inline_codec_paths"]
+__all__ = [
+    "CONTRACT_SIDECAR_FILENAME",
+    "contract_digest",
+    "scan_inline_codec_paths",
+]
 
 CONTRACT_SIDECAR_FILENAME = "rosetta_contract.yaml"
 """Bare sidecar filename; tar-shard dataset layouts put it at the output root."""
@@ -54,3 +60,21 @@ def scan_inline_codec_paths(contract_path: Path | str) -> list[tuple[str, str]]:
 
     walk(yaml.safe_load(Path(contract_path).read_text()))
     return found
+
+
+def contract_digest(text: str) -> str:
+    """A digest of the contract YAML ``text`` that changes with any value and nothing else.
+
+    Comments, whitespace and key order don't change it. Top-level ``x-*`` keys
+    don't either: they hold YAML anchors, and contract loading drops them.
+    Reads the YAML only, so it needs no robot interface.
+    """
+    data = yaml.safe_load(text)
+    if isinstance(data, dict):
+        data = {k: v for k, v in data.items() if not str(k).startswith("x-")}
+    return _digest(data)
+
+
+def _digest(data) -> str:
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()

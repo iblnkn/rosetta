@@ -66,7 +66,11 @@ PUBLIC_API = {
         "discover_codecs",
         "load_interface",
     },
-    "rosetta.contract.sidecar": {"CONTRACT_SIDECAR_FILENAME", "scan_inline_codec_paths"},
+    "rosetta.contract.sidecar": {
+        "CONTRACT_SIDECAR_FILENAME",
+        "contract_digest",
+        "scan_inline_codec_paths",
+    },
     "rosetta.contract.specs": {
         "ActionStreamSpec",
         "ObservationStreamSpec",
@@ -135,6 +139,7 @@ PUBLIC_API = {
         "load_dataset_writer",
         "load_frame_reader",
     },
+    "rosetta.data.porting": {"write_dataset"},
     "rosetta.policies": {
         "POLICY_RUNNER_GROUP",
         "PolicyRunner",
