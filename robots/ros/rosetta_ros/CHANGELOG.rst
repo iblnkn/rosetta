@@ -118,9 +118,12 @@ Forthcoming
   is where the model's framework is installed.
 * **``inference_node``** runs a ``rosetta.policy_models`` model, one request
   at a time, on ``~/request`` and ``~/reply``. It has no contract and no robot
-  topics. A request waiting behind a busy model is replaced by a newer one, a
-  new session resets the model, and a failed request gets a reply carrying
-  the error. ``runner_host.RosRunnerHost``, the node's ``RunnerHost``, gives
+  topics. A request waiting behind a busy model is replaced by a newer one,
+  and the one replaced is answered at once with an error. A request the node
+  can't serve because it isn't active, on arrival or when its prediction
+  finishes, is answered with an error naming the node's state. A new session
+  resets the model, a failed request gets a reply carrying the error, and a
+  failure outside the model is logged while the node keeps serving. ``runner_host.RosRunnerHost``, the node's ``RunnerHost``, gives
   a runner a link to it with ``inference_link``.
 * ``policy_runner_launch.py`` also starts the inference node, from the new
   ``inference_launch.py``, and passes it the runner's
@@ -183,9 +186,8 @@ Forthcoming
   action servers from inside a node's own work. A goal the server accepts
   after ``send_goal`` timed out is canceled when its response arrives.
 * ``inference_node`` latches its model's capabilities on ``~/capabilities``
-  (``InferenceCapabilities``) at configure, with the contract the checkpoint
-  was trained on: the one the model reports (a Hub checkpoint's, from its
-  snapshot), else the one in the checkpoint directory.
+  (``InferenceCapabilities``) at configure, with the contract the model
+  reports it was trained on. The node reads no contract itself.
 * Split out of ``rosetta``: the ROS 2 robot interface, its nodes, launch
   files, params, example contracts, ``rosetta_port`` and the node toolkit.
   Earlier history is in the ``rosetta`` changelog.

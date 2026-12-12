@@ -75,11 +75,8 @@ def test_an_array_the_transport_does_not_carry_is_refused_by_name(value):
 def test_capabilities_round_trip_whole():
     caps = ModelCapabilities(
         observation_frames=1,
-        prediction_steps=50,
         execution_steps=50,
         contract="robot_type: test\n",
-        framework="lerobot",
-        checkpoint="org/model",
         description="lerobot org/model: 50 steps per chunk",
     )
     assert capabilities_from_msg(capabilities_to_msg(caps)) == caps

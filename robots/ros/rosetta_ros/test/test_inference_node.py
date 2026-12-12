@@ -21,6 +21,7 @@ reach the model intact, and the model's actions must come back to it.
 
 import dataclasses
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -91,7 +92,7 @@ class FakeModel:
         self.resets += 1
 
     def capabilities(self):
-        return ModelCapabilities(prediction_steps=3, execution_steps=2, description="state x 3")
+        return ModelCapabilities(execution_steps=2, description="state x 3")
 
     def teardown(self):
         pass
@@ -165,9 +166,9 @@ def test_a_request_reaches_the_model_intact_and_its_actions_come_back(rig):
 def test_a_runner_that_starts_after_the_model_loaded_reads_what_it_is(rig):
     _, link, _ = rig  # the link subscribed after configure published
     caps = link.capabilities()
-    assert (caps.framework, caps.prediction_steps, caps.execution_steps) == ("lerobot", 3, 2)
+    assert caps.execution_steps == 2
     assert caps.description == "lerobot: state x 3"
-    assert caps.contract == ""  # no checkpoint directory, so no contract to send
+    assert caps.contract == ""  # the model reports none
 
 
 class HubModel(FakeModel):
@@ -177,19 +178,10 @@ class HubModel(FakeModel):
         return dataclasses.replace(super().capabilities(), contract=CONTRACT)
 
 
-def test_the_contract_a_model_reports_is_sent_for_a_hub_checkpoint(monkeypatch):
+def test_the_capabilities_carry_the_contract_the_model_reports(monkeypatch, tmp_path):
+    # The node reads no contract itself: one beside the checkpoint that the model didn't report isn't sent.
+    (tmp_path / "rosetta_contract.yaml").write_text("robot_type: other\n")
     monkeypatch.setattr(node_mod, "load_policy_model", lambda name: HubModel())
-    server = InferenceNode(parameter_overrides=[Parameter("pretrained_name_or_path", value="user/repo")])
-    try:
-        assert server.trigger_configure() == TransitionCallbackReturn.SUCCESS
-        assert server._capabilities("lerobot").contract == CONTRACT
-    finally:
-        server.trigger_shutdown()
-
-
-def test_the_capabilities_carry_the_checkpoints_contract(monkeypatch, tmp_path):
-    (tmp_path / "rosetta_contract.yaml").write_text(CONTRACT)
-    monkeypatch.setattr(node_mod, "load_policy_model", lambda name: FakeModel())
     server = InferenceNode(parameter_overrides=[Parameter("pretrained_name_or_path", value=str(tmp_path))])
     client = Node("late_runner")
     executor = SingleThreadedExecutor()
@@ -201,7 +193,7 @@ def test_the_capabilities_carry_the_checkpoints_contract(monkeypatch, tmp_path):
         assert server.trigger_configure() == TransitionCallbackReturn.SUCCESS
         link = RosInferenceLink(client, "/inference", timeout=lambda: TIMEOUT)
         caps = link.capabilities()
-        assert caps.checkpoint == str(tmp_path)
+        assert caps.description == f"lerobot {tmp_path}: state x 3"
         assert caps.contract == CONTRACT
         link.close()
     finally:
@@ -260,6 +252,127 @@ def test_a_request_waiting_behind_a_busy_model_is_replaced_by_a_newer_one(rig):
 
     assert reply.error == ""
     assert [r.request_id for r in model.requests] == ["r1", "r3", "r4"]
+
+
+def test_the_request_a_newer_one_replaces_is_answered_at_once_with_an_error(rig):
+    model, link, server = rig
+    model.gate = threading.Event()
+    busy = threading.Thread(target=lambda: link.infer(_request("r1")), daemon=True)
+    busy.start()
+    assert model.started.wait(TIMEOUT)
+    replies = []
+    waiting = threading.Thread(target=lambda: replies.append(link.infer(_request("r2"))), daemon=True)
+    waiting.start()
+    _wait_until(lambda: server._next is not None and server._next.request_id == "r2")
+
+    server._on_request(_msg("r3"))
+
+    waiting.join(TIMEOUT)  # answered while r1 still holds the model
+    assert not model.gate.is_set()
+    (reply,) = replies
+    assert reply.error == "superseded by request r3 before the model took it"
+    model.gate.set()
+    busy.join(TIMEOUT)
+
+
+def test_a_request_to_an_inactive_node_is_answered_with_an_error_naming_its_state(rig):
+    model, link, server = rig
+    assert server.trigger_deactivate() == TransitionCallbackReturn.SUCCESS
+
+    reply = link.infer(_request("r1"))
+
+    assert reply.error == "the inference node is inactive, not active"
+    assert model.requests == []
+
+
+def test_a_node_deactivated_mid_predict_answers_with_an_error_not_actions(rig):
+    model, link, server = rig
+    model.gate = threading.Event()
+    replies = []
+    first = threading.Thread(target=lambda: replies.append(link.infer(_request("r1"))), daemon=True)
+    first.start()
+    assert model.started.wait(TIMEOUT)
+
+    assert server.trigger_deactivate() == TransitionCallbackReturn.SUCCESS
+    model.gate.set()
+    first.join(TIMEOUT)
+
+    (reply,) = replies
+    assert reply.error == "the inference node is inactive, not active"
+    assert reply.actions.size == 0
+
+
+def test_a_model_slower_than_the_runners_timeout_ends_the_wait_naming_the_node(rig):
+    model, _, server = rig
+    model.gate = threading.Event()  # never released until teardown
+    client = Node("impatient_runner")
+    executor = SingleThreadedExecutor()
+    executor.add_node(client)
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
+    link = RosInferenceLink(client, "/inference", timeout=lambda: 0.5)
+    try:
+        _wait_for_match(link, server)
+        with pytest.raises(TimeoutError, match="No reply from /inference within 0.5 s"):
+            link.infer(_request("r1"))
+    finally:
+        model.gate.set()
+        link.close()
+        executor.shutdown()
+        spinner.join(TIMEOUT)
+        client.destroy_node()
+
+
+def test_a_failure_outside_the_model_is_logged_and_the_node_keeps_serving(rig, monkeypatch):
+    _, link, server = rig
+    publish = server._publish
+    calls = []
+
+    def first_publish_fails(msg, reply):
+        calls.append(msg.request_id)
+        if len(calls) == 1:
+            raise RuntimeError("publisher gone")
+        publish(msg, reply)
+
+    monkeypatch.setattr(server, "_publish", first_publish_fails)
+    server._on_request(_msg("r1"))  # its reply is lost
+    _wait_until(lambda: calls == ["r1"])
+
+    assert link.infer(_request("r2")).error == ""
+
+
+def _wait_until(condition):
+    deadline = time.monotonic() + TIMEOUT
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.005)
+
+
+def test_a_runner_and_an_inference_node_in_one_namespace_meet_through_the_relative_name(monkeypatch):
+    # What a launch file under PushRosNamespace gives (test_inference_launch.py): both nodes in /robot1.
+    model = FakeModel()
+    monkeypatch.setattr(node_mod, "load_policy_model", lambda name: model)
+    server = InferenceNode(namespace="/robot1")
+    client = Node("runner_side", namespace="/robot1")
+    executor = SingleThreadedExecutor()
+    executor.add_node(server)
+    executor.add_node(client)
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
+    try:
+        assert server.trigger_configure() == TransitionCallbackReturn.SUCCESS
+        assert server.trigger_activate() == TransitionCallbackReturn.SUCCESS
+        link = RosInferenceLink(client, "inference", timeout=lambda: TIMEOUT)
+        assert (link._pub.topic_name, link._sub.topic_name) == ("/robot1/inference/request", "/robot1/inference/reply")
+        _wait_for_match(link, server)
+        assert link.infer(_request("r1")).error == ""
+        link.close()
+    finally:
+        server.trigger_shutdown()
+        executor.shutdown()
+        spinner.join(timeout=TIMEOUT)
+        server.destroy_node()
+        client.destroy_node()
 
 
 def test_no_inference_node_times_out_naming_it():

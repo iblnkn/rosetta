@@ -39,6 +39,7 @@ setup(
     install_requires=[
         "setuptools",
         "numpy",
+        "pyyaml",
         "lerobot>=0.7,<0.8",
         "rosetta",  # the PolicyModel protocol and the inference request and reply types
         "torch",  # the model

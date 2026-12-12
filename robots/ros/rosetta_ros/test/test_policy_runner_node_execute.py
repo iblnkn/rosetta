@@ -44,13 +44,16 @@ from rosetta_ros.nodes.policy_runner_node import PolicyRunnerNode
 
 
 class FakeBridge(SimpleNamespace):
-    """The bridge as _run uses it: reset per run, and whatever a test adds (receipts, safety)."""
+    """The bridge as _run uses it: reset per run, a safety action at its end, and whatever a test adds."""
 
     def __init__(self, **members):
-        super().__init__(resets=0, **members)
+        super().__init__(resets=0, safety_actions=0, **members)
 
     def reset_state(self):
         self.resets += 1
+
+    def send_safety_action(self):
+        self.safety_actions += 1
 
 
 @pytest.fixture
@@ -131,7 +134,7 @@ def _raise(_task):
 )
 def test_the_safety_action_goes_out_when_a_run_ends_however_it_ends(node, run):
     calls: list[str] = []
-    node._bridge = SimpleNamespace(send_safety_action=lambda: calls.append("safety"))
+    node._bridge = FakeBridge(send_safety_action=lambda: calls.append("safety"))
     node._runner = FakeRunner(run=lambda t: (calls.append("run"), run(t) if run else RunnerResult(True))[1])
     claim(node)
 

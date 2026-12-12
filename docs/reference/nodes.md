@@ -373,9 +373,9 @@ With the default namespace these are `/inference/request`,
 `/inference/reply` and `/inference/capabilities`.
 
 At configure the node latches the model's capabilities on `~/capabilities`,
-with the contract the checkpoint was trained on when it has one: the one the
-model reports (`lerobot` reads the `rosetta_contract.yaml` in a Hub
-checkpoint's snapshot), else the one in the checkpoint directory. At the start
+with the contract the checkpoint was trained on when the model reports one
+(`lerobot` reads the `rosetta_contract.yaml` in the checkpoint directory, or
+in a Hub checkpoint's snapshot). The node reads no contract itself. At the start
 of each run the policy runner reads them, logs `Running <description>`, and
 ends the run with an error before anything moves when the model asks for more
 than one observation frame, or
@@ -385,10 +385,15 @@ or a stream's key, dtype, shape or `apply`). With no capabilities within
 
 Configure loads the model and warms it up. The node predicts on its own
 thread, one request at a time. A request that arrives while the model is busy
-replaces any request still waiting. A request from a new session (one run of
-a runner) resets the model first. A request that arrives while the node is
-not active is dropped with a warning. A request that fails gets a reply
-carrying the error, and the node keeps serving. Cleanup and shutdown wait for
+replaces any request still waiting, and the one it replaces is answered at
+once with the error `superseded by request <id> before the model took it`. A
+request from a new session (one run of a runner) resets the model first. A
+request that arrives while the node is not active, or whose prediction
+finishes after the node was deactivated, is answered with the error `the
+inference node is <state>, not active`, so the run ends at once rather than
+at its reply timeout. A request that fails gets a reply carrying the error,
+and the node keeps serving. A failure outside the model, such as a reply that
+can't be published, is logged, and the node keeps serving. Cleanup and shutdown wait for
 a request being predicted before releasing the model.
 
 ### LeRobot model parameters

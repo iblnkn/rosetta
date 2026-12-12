@@ -190,9 +190,14 @@ launch file starts both. A reward classifier is the same pair: core's
 rewards, and an inference node holding the classifier.
 
 The two talk over a pair of topics, a request and a reply, rather than an
-action or a service. A request is data, one per chunk, and topics are where
-ROS 2's rosidl buffer backends carry device memory between processes. They
-are also what `ros2 topic echo` and a bag can see.
+action or a service. A prediction takes tens to hundreds of milliseconds, and
+a service or action callback would hold the inference node's executor for
+all of it, so a lifecycle transition or a parameter read waits behind the
+model. Over topics, the subscription only keeps the newest request, and a
+worker thread of the node's own runs the model off the executor. Topics are
+also what `ros2 topic echo` and a bag can see. Every array crosses as a copy
+in host memory. Carrying device memory between processes without a copy
+needs rosidl buffer backends, and is future work.
 
 Scheduling is the robot side's job, and the robot side imports no
 framework. The runner, core's `ChunkPolicyRunner`, decides when to ask for
@@ -207,11 +212,11 @@ chunking is not in it yet. Only the inference node imports the framework:
 for LeRobot it uses LeRobot's `PolicyRunner` to turn an observation into a
 chunk. That is what lets a ROS 2 machine run the robot
 side with `rosetta` and `rosetta_ros` alone, and what makes a second
-framework cost one policy model rather than a second runner. What LeRobot's
-own remote inference adds on top, a protocol to admit one robot and check
-that it and the model agree on feature names and units, is what the contract
-and ROS 2 already do here: the contract fixes the features on both sides,
-and a launch file gives each runner its own inference node.
+framework cost one policy model rather than a second runner. LeRobot's own
+remote inference has a protocol that admits one robot and checks that it
+and the model agree on feature names and units. Here the contract fixes the
+features on both sides, and a launch file gives each runner its own
+inference node.
 
 ## Port first, or read while training
 

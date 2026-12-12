@@ -8,6 +8,7 @@
 # float32 depth map in metres). Vectors are flattened one after another,
 # vector_sizes[i] values for vector_keys[i].
 
+builtin_interfaces/Time stamp    # When the runner sent it, on the runner's ROS clock
 string session_id                # The run this request belongs to; a new one resets the model's state
 string request_id                # Echoed in the reply
 string task                      # Task

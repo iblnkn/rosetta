@@ -87,8 +87,10 @@ numpy = ">=2.3,<3"
 draccus = { git = "https://github.com/francocipollone/draccus.git", rev = "8976f1d5bd3c7f78521f43c9c302396076064af2" }
 
 [feature.lerobot.pypi-dependencies]
-# No remote extra: rosetta's runner and inference nodes talk over ROS topics
-# and use only lerobot.inference, which imports no transport.
+# No remote extra: rosetta's runner and inference nodes talk over ROS topics.
+# lerobot_rosetta loads a checkpoint with lerobot.remote_inference's
+# load_deployment, which takes a Zenoh config but never opens it, so the
+# zenoh package isn't needed.
 lerobot = { version = "==0.7.0", extras = ["dataset", "training", "peft", "smolvla"] }
 
 [feature.lerobot.tasks]

@@ -27,20 +27,26 @@ session, and `teardown` at cleanup or shutdown:
 # my_framework/model.py
 import numpy as np
 
+from rosetta.contract.sidecar import checkpoint_contract
 from rosetta.policies.inference import InferenceReply, ModelCapabilities
 
 
 class MyModel:
     def setup(self, host):
         host.declare("pretrained_name_or_path", "", "Checkpoint to load", read_only=True)
-        self._model = load_my_model(host.get("pretrained_name_or_path"))
+        checkpoint = host.get("pretrained_name_or_path")
+        self._model = load_my_model(checkpoint)
+        stored = checkpoint_contract(checkpoint)
+        self._contract = stored.read_text() if stored is not None else ""
 
     def predict(self, request):
         actions = self._model(request.features)  # (steps, action_dim)
         return InferenceReply(request.request_id, np.asarray(actions, np.float32), len(actions))
 
     def capabilities(self):
-        return ModelCapabilities(prediction_steps=self._model.chunk_size, description="my model")
+        return ModelCapabilities(
+            execution_steps=self._model.chunk_size, contract=self._contract, description="my model"
+        )
 
     def reset(self):
         self._model.reset()
@@ -67,8 +73,11 @@ has to handle:
   action topics.
 - `capabilities` says what the model is and takes, for the runner's log and
   checks. Leave `observation_frames` at 1: Rosetta sends the current frame
-  only. The node adds the framework, the checkpoint and the frame digest of
-  a contract stored with it.
+  only. Report the contract stored with the checkpoint, so the runner can
+  refuse a contract that gives other frames: the node reads none itself.
+  `checkpoint_contract` finds it in a checkpoint directory. A model that
+  resolves a Hub id passes the directory it downloaded to. The node puts the
+  framework and the checkpoint in front of `description`.
 - Raise for a request the model can't serve. The node answers with the error
   in the reply, and the run ends with `Inference failed: <error>`.
 - `host` holds the model's settings, as parameters of `inference_node`.

@@ -9,6 +9,7 @@
 
   <depend>rosetta</depend>
   <depend>python3-numpy</depend>
+  <depend>python3-yaml</depend>
   <!-- lerobot and torch have no rosdep keys, so rosdep can neither install them
        nor report them missing: install them with pip (they are in setup.py
        install_requires). This package is not released to the ROS buildfarm

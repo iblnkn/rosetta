@@ -150,6 +150,7 @@ See [inference_node](nodes.md#inference_node).
 
 | Field | Type | Meaning |
 |---|---|---|
+| `stamp` | builtin_interfaces/Time | When the runner sent the request, on the runner's ROS clock. |
 | `session_id` | string | The run the request belongs to. A new one resets the model's state. |
 | `request_id` | string | Echoed in the reply. |
 | `task` | string | The task the policy is conditioned on. |
@@ -188,10 +189,7 @@ runner that starts later still reads what the node loaded:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `framework` | string | The `rosetta.policy_models` name the model was loaded with. |
-| `checkpoint` | string | The checkpoint it loaded, a local path or a Hub repo ID. |
 | `description` | string | One line for a log: framework, checkpoint, inputs, outputs, chunk size. |
 | `observation_frames` | uint32 | Frames each request should carry, the current one included. Rosetta sends one. |
-| `prediction_steps` | uint32 | Rows of each chunk. 0 when unknown. |
 | `execution_steps` | uint32 | Rows of each chunk to play. 0 when unknown. |
-| `contract` | string | The contract stored with the checkpoint, as YAML. Empty when it has none. |
+| `contract` | string | The contract the model reports it was trained on, as YAML. Empty when it reports none. |

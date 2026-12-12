@@ -98,7 +98,9 @@ class RosInferenceLink:
         with self._lock:
             self._waiting[request.request_id] = (done, slot)
         try:
-            self._pub.publish(request_to_msg(request))
+            msg = request_to_msg(request)
+            msg.stamp = self._node.get_clock().now().to_msg()
+            self._pub.publish(msg)
             if not done.wait(max(0.0, deadline - time.monotonic())):
                 raise TimeoutError(f"No reply from {node} within {timeout:g} s")
             return slot[0]

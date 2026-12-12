@@ -48,8 +48,10 @@ Forthcoming
   width differs from the contract's.
 * An image of another size than the checkpoint's is refused by name instead
   of resized.
-* The model takes features in device memory. ``DevicePolicyRunner`` overrides
-  ``PolicyRunner._batch``, LeRobot's only numpy-only step.
+* The model takes features in device memory and copies them to the host,
+  since LeRobot 0.7's ``PolicyRunner`` reads numpy. It predicts with the
+  runner ``load_deployment`` returns, which carries the ``robot_type`` of the
+  contract stored with the checkpoint into each batch.
 * ``LeRobotPolicyRunner.find_contract`` follows a checkpoint to its training
   dataset's contract, which ``policy_runner_node`` uses when
   ``contract_path`` is empty. ``lerobot_rosetta`` now depends on

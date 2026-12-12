@@ -128,8 +128,23 @@ def test_a_checkpoint_loads_from_its_own_config_and_answers_with_a_chunk(model):
 
 def test_the_model_reports_lerobots_capabilities_for_the_checkpoint(model):
     caps = model.capabilities()
-    assert (caps.observation_frames, caps.prediction_steps, caps.execution_steps) == (1, CHUNK, CHUNK)
+    assert (caps.observation_frames, caps.execution_steps) == (1, CHUNK)
     assert "action (2,)" in caps.description
+    assert f"{CHUNK} of {CHUNK} steps per chunk" in caps.description
+
+
+def test_lerobot_serves_the_robot_type_of_the_contract_stored_with_the_checkpoint(checkpoint, tmp_path, monkeypatch):
+    # A policy that conditions on the embodiment reads it from each batch.
+    stored = tmp_path / "act"
+    shutil.copytree(checkpoint, stored)
+    (stored / "rosetta_contract.yaml").write_text("robot_type: so101\nfps: 30\n")
+    configs = []
+    load = model_mod.load_deployment
+    monkeypatch.setattr(model_mod, "load_deployment", lambda cfg: (configs.append(cfg), load(cfg))[1])
+    model = LeRobotPolicyModel()
+    model.setup(Host(pretrained_name_or_path=str(stored), **{"model.device": "cpu"}))
+    model.teardown()
+    assert [cfg.robot_type for cfg in configs] == ["so101"]
 
 
 def test_a_hub_checkpoint_reports_the_contract_stored_in_its_snapshot(checkpoint, tmp_path, monkeypatch):

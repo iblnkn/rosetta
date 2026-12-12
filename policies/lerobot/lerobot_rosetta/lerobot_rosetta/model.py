@@ -18,9 +18,8 @@ Registered as ``lerobot`` under ``rosetta.policy_models``, so
 ``inference_node`` loads it with ``framework: lerobot``. LeRobot's own
 ``load_deployment`` loads and warms the checkpoint, through a ``ServerConfig``
 whose Zenoh endpoint is a placeholder this process never opens. Each request
-is answered by LeRobot's ``PolicyRunner``
-(:class:`~.device_runner.DevicePolicyRunner`, so features may be in device
-memory).
+is answered by the ``PolicyRunner`` it returns. Features in device memory are
+copied to the host first: LeRobot 0.7's runner reads numpy.
 
 The checkpoint alone describes what it takes: one feature per entry in its
 config's ``input_features`` and one ``action``. No contract is needed here;
@@ -48,11 +47,12 @@ from typing import Any
 import numpy as np
 import torch
 import torch.nn.functional as F
+import yaml
 from huggingface_hub import snapshot_download
 from lerobot.configs import PreTrainedConfig
 from lerobot.configs.rewards import RewardModelConfig
 from lerobot.configs.types import FeatureType
-from lerobot.inference import ExecutionMode, FeatureSpec
+from lerobot.inference import ExecutionMode, FeatureSpec, ObservationSnapshot, PolicyRunner
 from lerobot.policies import RTCConfig
 from lerobot.processor import PolicyProcessorPipeline
 from lerobot.remote_inference.configs import ExecutionConfig, ModelConfig, ServerConfig
@@ -61,7 +61,7 @@ from lerobot.rewards.factory import get_reward_model_class
 from lerobot.transport.zenoh import ZenohConfig
 
 from lerobot_rosetta.device import resolve_policy_device
-from lerobot_rosetta.device_runner import DevicePolicyRunner, Observation
+from rosetta.arrays import to_host
 from rosetta.contract.sidecar import checkpoint_contract
 from rosetta.policies.inference import InferenceReply, InferenceRequest, ModelCapabilities
 
@@ -128,17 +128,17 @@ def load_policy(
     n_action_steps: int | None = None,
     rtc_mode: str = "",
     rtc_horizon: int = 10,
-) -> DevicePolicyRunner:
+    robot_type: str = "",
+) -> PolicyRunner:
     """Load and warm ``repo_or_path`` with LeRobot's ``load_deployment``, in chunk mode or one RTC mode.
 
     ``rtc_mode`` ``guided`` or ``trained`` serves LeRobot's ``rtc_guided`` or
     ``rtc_trained`` mode alone, continuing ``rtc_horizon`` queued actions;
-    LeRobot refuses a checkpoint that can't.
+    LeRobot refuses a checkpoint that can't. ``robot_type`` goes into each
+    batch, for a policy that conditions on the embodiment.
 
     ``load_deployment`` takes a ``ServerConfig``, whose Zenoh endpoint it
-    validates but never opens, so the endpoint here is a placeholder. The
-    runner it returns is rewrapped as a :class:`DevicePolicyRunner` around the
-    same loaded, warmed policy and processors.
+    validates but never opens, so the endpoint here is a placeholder.
     """
     path = _resolve(repo_or_path, revision)
     policy_cfg = PreTrainedConfig.from_pretrained(path)
@@ -155,19 +155,12 @@ def load_policy(
         ),
         zenoh=ZenohConfig(listen_endpoints=["tcp/127.0.0.1:0"]),
         semantics=SEMANTICS,
+        robot_type=robot_type,
         features=list(features),
         action_feature=action,
     )
-    loaded, _identity = load_deployment(cfg)
-    return DevicePolicyRunner(
-        loaded.policy,
-        loaded.preprocessor,
-        loaded.postprocessor,
-        action_interval=loaded.capabilities.action_interval,
-        features=features,
-        action_feature=action,
-        modes=loaded.capabilities.modes,
-    )
+    runner, _identity = load_deployment(cfg)
+    return runner
 
 
 class _ToHostLogger(logging.Handler):
@@ -202,6 +195,7 @@ class _ChunkPolicy:
         n_action_steps,
         rtc_mode: str,
         rtc_horizon: int,
+        robot_type: str,
     ) -> None:
         self._runner = load_policy(
             str(path),
@@ -211,6 +205,7 @@ class _ChunkPolicy:
             n_action_steps=n_action_steps,
             rtc_mode=rtc_mode,
             rtc_horizon=rtc_horizon,
+            robot_type=robot_type,
         )
         self._mode = ExecutionMode(f"rtc_{rtc_mode}") if rtc_mode else ExecutionMode.CHUNK
         self._model_actions: dict[str, torch.Tensor] = {}  # request_id -> the reply's model-space rows
@@ -225,7 +220,12 @@ class _ChunkPolicy:
         )
 
     def predict(self, request: InferenceRequest) -> InferenceReply:
-        observation = Observation(features=request.features, task=request.task, observation_id=request.request_id)
+        observation = ObservationSnapshot(
+            {key: to_host(value) for key, value in request.features.items()},
+            0.0,
+            request.task,
+            observation_id=request.request_id,
+        )
         chunk = self._runner.predict(observation, mode=self._mode, **self._continuation(request))
         if chunk.model_actions is not None:
             self._model_actions[request.request_id] = chunk.model_actions
@@ -235,7 +235,6 @@ class _ChunkPolicy:
             request_id=request.request_id,
             actions=chunk.canonical_actions.numpy(),
             execution_steps=chunk.execution_steps,
-            durations=dict(chunk.server_durations),
         )
 
     def capabilities(self) -> ModelCapabilities:
@@ -246,11 +245,7 @@ class _ChunkPolicy:
         """
         caps = self._runner.capabilities
         execution = caps.execution_steps if self._mode is ExecutionMode.CHUNK else caps.prediction_steps
-        return ModelCapabilities(
-            prediction_steps=caps.prediction_steps,
-            execution_steps=execution,
-            description=self.description,
-        )
+        return ModelCapabilities(execution_steps=execution, description=self.description)
 
     def _continuation(self, request: InferenceRequest) -> dict[str, Any]:
         """RTC's arguments for continuing ``request.plan``: none in chunk mode, or with no plan to continue."""
@@ -312,8 +307,7 @@ class _RewardClassifier:
             raise ValueError(f"The reward classifier takes {sorted(self._sizes)}; the request has no {missing}")
         batch = {}
         for key, size in self._sizes.items():
-            value = request.features[key]
-            image = value if isinstance(value, torch.Tensor) else torch.as_tensor(np.asarray(value))
+            image = torch.from_numpy(to_host(request.features[key]).copy())
             image = image.to(self._device).permute(2, 0, 1).unsqueeze(0).to(torch.float32).div_(255)
             if tuple(image.shape[-2:]) != size:
                 image = F.interpolate(image, size=size, mode="bilinear", align_corners=False)
@@ -327,10 +321,16 @@ class _RewardClassifier:
         )
 
     def capabilities(self) -> ModelCapabilities:
-        return ModelCapabilities(prediction_steps=1, execution_steps=1, description=self.description)
+        return ModelCapabilities(execution_steps=1, description=self.description)
 
     def reset(self) -> None:
         pass
+
+
+def _robot_type(contract: str) -> str:
+    """The ``robot_type`` of the contract stored with the checkpoint, the one its dataset was written with."""
+    data = yaml.safe_load(contract) if contract else None
+    return str(data.get("robot_type", "")) if isinstance(data, dict) else ""
 
 
 def _checkpoint_type(path: Path) -> str:
@@ -403,6 +403,7 @@ class LeRobotPolicyModel:
                 n_action_steps=host.get("execution.n_action_steps") or None,
                 rtc_mode=host.get("execution.rtc_mode"),
                 rtc_horizon=host.get("execution.rtc_horizon"),
+                robot_type=_robot_type(self._contract),
             )
         host.logger.info(
             f"Loaded {pretrained} on {device} in {time.perf_counter() - start:.1f} s: {self._predictor.description}"
