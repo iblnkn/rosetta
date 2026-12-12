@@ -169,25 +169,36 @@ class ContractFrames(torch.utils.data.IterableDataset):
         if not self._manifest.num_rows:
             raise NoSamplesError("No sample has data for every observation stream; nothing to train on.")
         self._seed = seed
-        self._map: RerunMapDataset | None = None
         # Shared memory, inherited by DataLoader workers when they spawn, so
         # persistent workers see every set_epoch.
         self._epoch = RawValue("q", 0)
 
+        self._assembly = self._assembly_of(tuple(self._layout.keys))
+        # read() projections, by the keys read: Rerun's map dataset over just their fields, and their assembly.
+        self._projections: dict[tuple[str, ...], tuple[RerunMapDataset, Any]] = {}
+
+    def _assembly_of(self, keys: tuple[str, ...]):
+        """How to assemble ``keys``: their windowed layouts, the flat layout of the rest, and the keys."""
         # A windowed key stacks one assembled value per offset. Assembling it
         # through a layout of just its specs keeps zero-fill and concatenation
         # FrameLayout's, without assembling the whole frame per offset.
         windowed = {
             key: [(field_key(i), spec) for i, spec in enumerate(self._query.specs) if spec.key == key]
             for key in self._query.windows
+            if key in keys
         }
-        self._windowed = {
+        windowed = {
             key: (FrameLayout([spec for _, spec in group]), [fk for fk, _ in group]) for key, group in windowed.items()
         }
         # The other keys assemble once through a layout without the windowed
         # specs, so a windowed key is never zero-filled just to be replaced.
-        flat = [(field_key(i), spec) for i, spec in enumerate(self._query.specs) if spec.key not in self._windowed]
-        self._flat = (FrameLayout([spec for _, spec in flat]), [fk for fk, _ in flat]) if flat else None
+        flat = [
+            (field_key(i), spec)
+            for i, spec in enumerate(self._query.specs)
+            if spec.key in keys and spec.key not in windowed
+        ]
+        flat = (FrameLayout([spec for _, spec in flat]), [fk for fk, _ in flat]) if flat else None
+        return flat, windowed, keys
 
     @property
     def features(self) -> dict[str, Any]:
@@ -215,26 +226,45 @@ class ContractFrames(torch.utils.data.IterableDataset):
         table = self._manifest.to_arrow()
         return list(zip(table.column("segment_id").to_pylist(), table.column("anchor").to_pylist(), strict=True))
 
-    def read(self, rows: Sequence[int]) -> list[dict[str, Any]]:
+    def read(self, rows: Sequence[int], *, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         """The samples at manifest ``rows``, in that order, fetched in one catalog query.
 
         Rerun's map-style dataset over this manifest's samples, so a sampler
         that isn't Rerun's picks them. The shuffle strategy and epoch don't
-        apply.
+        apply. ``keys`` restricts each sample to those contract keys, and
+        only their fields are fetched.
+
+        Raises:
+            ValueError: A key in ``keys`` the contract doesn't give.
+
         """
-        if self._map is None:
-            self._map = RerunMapDataset.from_manifest(self._manifest, self._live_source(), self._query.fields)
-        return [self._assemble(sample) for sample in self._map.__getitems__([int(r) for r in rows])]
+        if keys is None:
+            wanted = tuple(self._layout.keys)
+        else:
+            unknown = sorted(set(keys) - set(self._layout.keys))
+            if unknown:
+                raise ValueError(f"The contract gives no {unknown}; it gives {list(self._layout.keys)}")
+            wanted = tuple(key for key in self._layout.keys if key in set(keys))
+        if wanted not in self._projections:
+            fields = {
+                name: field
+                for name, field in self._query.fields.items()
+                if name == POSITION_FIELD or self._query.specs[int(name[1:])].key in wanted
+            }
+            source = RerunMapDataset.from_manifest(self._manifest, self._live_source(), fields)
+            self._projections[wanted] = (source, self._assembly_of(wanted))
+        source, assembly = self._projections[wanted]
+        return [self._assemble(sample, assembly) for sample in source.__getitems__([int(r) for r in rows])]
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
         manifest = self._manifest.shuffle(self._shuffle_strategy, seed=self._seed + self._epoch.value)
         for sample in RerunIterableDataset.from_manifest(manifest, self._live_source(), self._query.fields):
-            yield self._assemble(sample)
+            yield self._assemble(sample, self._assembly)
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         state["_source"] = None
-        state["_map"] = None
+        state["_projections"] = {}
         state["_manifest_dir"] = None  # only the parent removes the temporary manifest
         return state
 
@@ -244,19 +274,20 @@ class ContractFrames(torch.utils.data.IterableDataset):
             self._source = DataSource(CatalogClient(catalog_url, token=token).get_dataset(dataset_name), segments)
         return self._source
 
-    def _assemble(self, sample: dict[str, Any]) -> dict[str, Any]:
+    def _assemble(self, sample: dict[str, Any], assembly) -> dict[str, Any]:
+        flat, windowed, wanted = assembly
         frame: dict[str, Any] = {}
-        if self._flat is not None:
-            layout, keys = self._flat
+        if flat is not None:
+            layout, keys = flat
             frame.update(layout.assemble([sample.get(k) for k in keys]))
-        for key, (layout, keys) in self._windowed.items():
+        for key, (layout, keys) in windowed.items():
             start, end = self._query.windows[key]
             per_offset = []
             for offset in range(end - start + 1):
                 values = [None if sample.get(k) is None else sample[k][offset] for k in keys]
                 per_offset.append(layout.assemble(values)[key])
             frame[key] = np.stack(per_offset)
-        frame = {key: frame[key] for key in self._layout.keys}
+        frame = {key: frame[key] for key in wanted}
         if POSITION_FIELD in sample:
             frame[POSITION_FIELD] = sample[POSITION_FIELD]
         return frame

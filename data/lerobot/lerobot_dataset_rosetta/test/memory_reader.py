@@ -30,10 +30,16 @@ _MARKERS = ("is_first", "is_last", "is_terminal")
 
 
 class MemoryReader:
-    """A FrameReader over ``episodes``, lists of frame dicts, with every window padded at the episode's edges."""
+    """A FrameReader over ``episodes``, lists of frame dicts.
 
-    def __init__(self, episodes, contract=None):
+    Every window pads at the episode's edges, or with ``pads=False`` a frame
+    whose window would leave its episode is no sample start, as a trimming
+    reader serves them.
+    """
+
+    def __init__(self, episodes, contract=None, *, pads=True):
         self.episodes = episodes
+        self.pads = pads
         self.contract = contract if contract is not None else parse_contract(CONTRACT_YAML)
         self.layout = FrameLayout(list(iter_policy_specs(self.contract)))
         self.prepared = None
@@ -48,25 +54,43 @@ class MemoryReader:
         return ReaderInfo(
             fps=self.contract.fps,
             robot_type=self.contract.robot_type,
-            episode_lengths=tuple(map(len, self.episodes)),
+            episode_lengths=tuple(len(self._starts(frames)) for frames in self.episodes),
             episode_tasks=tuple(e[0]["task"] for e in self.episodes),
             tasks=tuple(dict.fromkeys(f["task"] for e in self.episodes for f in e)),
-            pads=True,
+            pads=self.pads,
         )
+
+    def _starts(self, frames):
+        """The frames a sample may start at."""
+        if self.pads or not self.prepared:
+            return list(range(len(frames)))
+        low = min(min(offsets) for offsets in self.prepared.values())
+        high = max(max(offsets) for offsets in self.prepared.values())
+        return [t for t in range(len(frames)) if t + low >= 0 and t + high < len(frames)]
 
     def stats(self):
         return frame_stats([f for e in self.episodes for f in e], self.layout)
 
-    def read(self, indices):
-        return [self._sample(int(i)) for i in indices]
+    def read(self, indices, *, keys=None):
+        samples = [self._sample(int(i)) for i in indices]
+        if keys is None:
+            return samples
+        unknown = set(keys) - set(self.layout.keys)
+        if unknown:
+            raise ValueError(f"The contract gives no {sorted(unknown)}")
+        numbers = {"episode_index", "frame_index", "index", "timestamp", "task", "task_index"}
+        keep = set(keys) | numbers | {f"{key}_is_pad" for key in keys}
+        return [{k: v for k, v in sample.items() if k in keep} for sample in samples]
 
     def _sample(self, index):
         tasks = list(self.info().tasks)
         episode, t = index, index
         for episode, frames in enumerate(self.episodes):  # noqa: B007
-            if t < len(frames):
+            starts = self._starts(frames)
+            if t < len(starts):
+                t = starts[t]
                 break
-            t -= len(frames)
+            t -= len(starts)
         sample = _window(self.episodes[episode], self.prepared, t)
         sample.update(
             task_index=tasks.index(sample["task"]),

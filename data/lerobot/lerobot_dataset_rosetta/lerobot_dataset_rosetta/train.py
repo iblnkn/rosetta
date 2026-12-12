@@ -32,8 +32,8 @@ LeRobot 0.7 has no hook for another dataset, so this runs LeRobot's own
 ``lerobot_train.main()`` with two of its functions replaced:
 ``make_train_eval_datasets`` returns a :class:`~.view.LeRobotView` over the
 reader, and ``save_checkpoint`` also copies the contract into each
-checkpoint's ``pretrained_model/``, where
-``policy_runner_node`` finds it at deployment
+checkpoint's ``pretrained_model/`` (and ``pretrained_model_ema/`` in an EMA
+run), where ``policy_runner_node`` finds it at deployment
 (:func:`rosetta.contract.sidecar.checkpoint_contract`).
 
 The view is read by index, as a ported dataset is, so LeRobot's own sampler
@@ -97,8 +97,9 @@ def _reader_options(cls: type, options: dict[str, str], cfg: Any) -> dict[str, A
 
 
 def main(argv: list[str] | None = None) -> None:
+    from lerobot.distributed.utils import is_main_process
     from lerobot.scripts import lerobot_train
-    from lerobot.utils.constants import PRETRAINED_MODEL_DIR
+    from lerobot.utils.constants import PRETRAINED_MODEL_DIR, PRETRAINED_MODEL_EMA_DIR
 
     argv = list(sys.argv[1:] if argv is None else argv)
     options, rest = split_rosetta_args(argv)
@@ -162,8 +163,14 @@ def main(argv: list[str] | None = None) -> None:
 
     def save_checkpoint(*args, **kwargs):
         original_save(*args, **kwargs)
+        # Every rank saves a sharded checkpoint; the main process writes the weights directories.
+        if not is_main_process():
+            return
         checkpoint_dir = Path(kwargs["checkpoint_dir"] if "checkpoint_dir" in kwargs else args[0])
         shutil.copy(contract, checkpoint_dir / PRETRAINED_MODEL_DIR / CONTRACT_SIDECAR_FILENAME)
+        # An EMA run also saves the averaged weights, which deploy as a checkpoint of their own.
+        if (checkpoint_dir / PRETRAINED_MODEL_EMA_DIR).is_dir():
+            shutil.copy(contract, checkpoint_dir / PRETRAINED_MODEL_EMA_DIR / CONTRACT_SIDECAR_FILENAME)
 
     originals = {name: getattr(lerobot_train, name) for name in PATCHED}
     lerobot_train.make_train_eval_datasets = make_train_eval_datasets

@@ -122,8 +122,16 @@ class FrameReader(Protocol):
         """Exact stats per key, as :func:`rosetta.data.stats.frame_stats` gives them."""
         ...
 
-    def read(self, indices: Sequence[int]) -> list[dict[str, Any]]:
-        """The samples at ``indices``, in that order. A trainer reads a batch in one call."""
+    def read(self, indices: Sequence[int], *, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
+        """The samples at ``indices``, in that order. A trainer reads a batch in one call.
+
+        ``keys`` restricts each sample to those contract keys, plus what
+        every sample keeps: ``<key>_is_pad`` for each of them that is
+        windowed, ``task``, ``task_index``, ``episode_index``,
+        ``frame_index``, ``index`` and ``timestamp``. A projection of the same
+        samples, for a caller that needs a few keys of every frame, such as
+        stats. A key the contract doesn't give raises ``ValueError``.
+        """
         ...
 
 

@@ -34,18 +34,22 @@ own datasets.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import torch
 import torch.utils.data
+from lerobot.datasets.compute_stats import compute_relative_action_stats
 from lerobot.datasets.dataset_metadata import CODEBASE_VERSION, LeRobotDatasetMetadata
-from lerobot.datasets.feature_utils import create_empty_dataset_info
-from lerobot.utils.constants import ACTION, DEFAULT_FEATURES, IMAGENET_STATS, OBS_PREFIX, REWARD
+from lerobot.datasets.factory import resolve_delta_timestamps
+from lerobot.datasets.feature_utils import create_empty_dataset_info, get_delta_indices
+from lerobot.utils.constants import ACTION, DEFAULT_FEATURES, IMAGENET_STATS, OBS_STATE
 
 from rosetta.data.readers import FrameReader, ReaderInfo, StreamingFrameReader, Windows
 
@@ -55,28 +59,20 @@ _INDEX_KEYS = ("task_index", "episode_index", "frame_index", "index")
 
 
 def policy_windows(policy_cfg: Any, features: dict[str, dict[str, Any]]) -> dict[str, list[int]]:
-    """The windows a LeRobot policy config asks for, per frame key.
+    """The windows a LeRobot policy config asks for, per frame key, in ticks.
 
-    The same rule as LeRobot's ``resolve_delta_timestamps``: ``action`` takes
+    LeRobot's own rule, ``resolve_delta_timestamps``: ``action`` takes
     ``action_delta_indices``, ``next.reward`` takes ``reward_delta_indices``,
-    and every ``observation.*`` key takes ``observation_delta_indices``.
+    images and state take their own indices where the config declares them
+    (FLUX 3, LingBot-VLA v2) and ``observation_delta_indices`` otherwise.
     String keys have no window.
     """
-    windows: dict[str, list[int]] = {}
-    for key, feature in features.items():
-        if feature["dtype"] == "string":
-            continue
-        if key == ACTION:
-            indices = getattr(policy_cfg, "action_delta_indices", None)
-        elif key == REWARD:
-            indices = getattr(policy_cfg, "reward_delta_indices", None)
-        elif key.startswith(OBS_PREFIX):
-            indices = getattr(policy_cfg, "observation_delta_indices", None)
-        else:
-            indices = None
-        if indices is not None:
-            windows[key] = [int(i) for i in indices]
-    return windows
+    # LeRobot's rule speaks seconds and reads only ``features`` and ``fps``. A
+    # reader's fps is known only after prepare, and at 1 fps a tick is a second,
+    # so the round trip returns the indices exactly.
+    meta = SimpleNamespace(features=features, fps=1)
+    windows = get_delta_indices(resolve_delta_timestamps(policy_cfg, meta) or {}, fps=1)
+    return {key: indices for key, indices in windows.items() if features[key]["dtype"] != "string"}
 
 
 class _Prepared:
@@ -90,6 +86,9 @@ class _Prepared:
         self.info = reader.info()
         self.camera_keys = [k for k, f in features.items() if f["dtype"] in ("video", "image")]
         self.meta = _metadata(self.info, features, reader.stats(), repo_id, use_imagenet_stats)
+        if getattr(policy_cfg, "use_relative_actions", False):
+            # A ported dataset gets these from lerobot-edit-dataset; here there is no dataset to edit.
+            self.meta.stats[ACTION] = _relative_action_stats(reader, self.windows, policy_cfg, features, self.info)
         # Episode e's samples are indices offsets[e] .. offsets[e + 1] - 1.
         self.offsets = np.concatenate([[0], np.cumsum(self.info.episode_lengths)]).astype(np.int64)
 
@@ -369,6 +368,60 @@ def _metadata(
             for name, value in IMAGENET_STATS.items():
                 meta.stats.setdefault(key, {})[name] = torch.tensor(value, dtype=torch.float32)
     return meta
+
+
+RELATIVE_STATS_BATCH = 1024
+"""Samples read per call while gathering the actions and states relative-action stats need."""
+
+
+def _relative_action_stats(reader: FrameReader, windows: Windows, policy_cfg: Any, features, info: ReaderInfo):
+    """``action`` stats relative to the state, from every frame, by LeRobot's ``compute_relative_action_stats``.
+
+    Reads only ``action`` and ``observation.state``. LeRobot's function wants
+    each episode's frames in order, so they are rebuilt from the samples'
+    window rows by frame number, padded rows left out. A reader that trims
+    windows (``pads`` False) serves fewer sample starts than frames, and the
+    last frames of an episode come from the windows reaching them.
+    """
+    runs: dict[int, dict[str, dict[int, np.ndarray]]] = {}
+    for first in range(0, info.num_frames, RELATIVE_STATS_BATCH):
+        batch = reader.read(range(first, min(first + RELATIVE_STATS_BATCH, info.num_frames)), keys=[ACTION, OBS_STATE])
+        for sample in batch:
+            run = runs.setdefault(int(sample["episode_index"]), {ACTION: {}, OBS_STATE: {}})
+            frame = int(sample["frame_index"])
+            for key in (ACTION, OBS_STATE):
+                value = np.asarray(sample[key], dtype=np.float32)
+                if key not in windows:
+                    run[key][frame] = value
+                    continue
+                pads = sample.get(f"{key}_is_pad", np.zeros(len(windows[key]), dtype=bool))
+                for offset, row, pad in zip(windows[key], value, pads, strict=True):
+                    if not pad:
+                        run[key].setdefault(frame + int(offset), row)
+    chunk = int(policy_cfg.chunk_size)
+    actions, states, episodes = [], [], []
+    for episode, run in sorted(runs.items()):
+        # A chunk starts at a frame with a state and takes that frame's action
+        # and the next chunk - 1. The frames after the last state only finish
+        # chunks, so they carry its state, which no chunk reads.
+        first, last = min(run[OBS_STATE]), max(run[OBS_STATE])
+        end = min(max(run[ACTION]), last + chunk - 1)
+        frames = range(first, end + 1)
+        missing = [f for f in frames if f not in run[ACTION] or (f <= last and f not in run[OBS_STATE])]
+        if missing:
+            raise ValueError(f"Episode {episode}: the reader's samples don't give frames {missing[:5]}")
+        actions += [run[ACTION][f] for f in frames]
+        states += [run[OBS_STATE][min(f, last)] for f in frames]
+        episodes += [episode] * len(frames)
+    exclude = list(getattr(policy_cfg, "relative_exclude_joints", None) or [])
+    logging.info(f"Relative action stats from {len(episodes)} frames, chunks of {chunk}, absolute: {exclude or 'none'}")
+    stats = compute_relative_action_stats(
+        {ACTION: np.stack(actions), OBS_STATE: np.stack(states), "episode_index": np.asarray(episodes)},
+        features,
+        chunk,
+        exclude,
+    )
+    return {name: torch.from_numpy(np.asarray(value, dtype=np.float32)) for name, value in stats.items()}
 
 
 def _lerobot_stats(stats: dict[str, dict[str, np.ndarray]], features: dict[str, dict[str, Any]]) -> dict:

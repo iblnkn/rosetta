@@ -121,6 +121,11 @@ frame numbering. Any LeRobot policy trains on them. A few things differ:
   ported dataset's are LeRobot's frame-weighted average of each episode's
   quantiles. A policy that normalizes with quantiles, such as π0.5,
   normalizes differently than it would on the port.
+- A relative-action policy (`--policy.use_relative_actions=true`) gets its
+  action stats from LeRobot's `compute_relative_action_stats` over every
+  frame, the last ticks the trimmed windows skip included, as
+  `lerobot-edit-dataset` computes them for a port. Nothing needs to be
+  computed beforehand.
 
 The `rerun_rosetta`
 [README](https://github.com/iblnkn/rosetta/tree/main/data/rerun/rerun_rosetta)
