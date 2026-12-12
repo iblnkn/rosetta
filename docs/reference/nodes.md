@@ -244,8 +244,11 @@ the value from the runner's params files.
 | `~/cancel_policy` | service | `std_srvs/srv/Trigger` |
 | `~/status` | publisher | `rosetta_interfaces/msg/RunPolicyStatus`, reliable, depth 10 |
 | `~/result` | publisher | `rosetta_interfaces/msg/RunPolicyResult`, reliable, transient-local, depth 1 |
+| `~/query` | subscription | `rosetta_interfaces/msg/PolicyQuery`, reliable, depth 10. A question for the model, during a run |
+| `~/answer` | publisher | `rosetta_interfaces/msg/PolicyAnswer`, reliable, depth 10 |
 | action topics | publishers | The contract's `actions` topics, or its `rewards` topics when the runner's output is rewards (`classifier`) |
 | observation topics | subscriptions | The contract's `observations` topics |
+| task topics | subscriptions | The contract's `tasks` channels. The newest string on one is the task each request carries, in place of the goal's (see [Tasks](contract.md#tasks)). |
 | `<inference_node>/request` | publisher | `rosetta_interfaces/msg/InferenceRequest`, reliable, depth 1. Chunk runner only |
 | `<inference_node>/reply` | subscription | `rosetta_interfaces/msg/InferenceReply`, reliable, depth 10. Chunk runner only |
 
@@ -409,6 +412,7 @@ The `lerobot` model declares these at configure, under LeRobot's names.
 | `execution.n_action_steps` | int | `0` | Actions of each predicted chunk to play. 0 uses the checkpoint's own `n_action_steps`, and a value above its `chunk_size` fails configure. Chunk mode only: set with `execution.rtc_mode`, it fails configure. Read-only. |
 | `execution.rtc_mode` | string | `""` | Predict each chunk with LeRobot's real-time chunking, continuing the plan the request carries. `guided` works with any policy whose `supports_rtc()` is true. `trained` needs a checkpoint trained with `rtc_training_max_delay` above 0, and the delay is capped at it. A checkpoint that can do neither fails configure with `Unsupported execution mode; policy declares (<ExecutionMode.CHUNK: 'chunk'>,).` Each chunk is the whole prediction horizon. Empty predicts plain chunks. Read-only. |
 | `execution.rtc_horizon` | int | `10` | Queued actions each RTC chunk continues, LeRobot's `rtc.execution_horizon`. Read-only. |
+| `model.language` | bool | `false` | Ask the checkpoint for the text it predicts beside its actions, returned on each reply by style. A checkpoint with no text head fails configure with `Language is enabled but this policy has no text capability.` Read-only. |
 
 The model's inputs come from the checkpoint's `config.json`: one feature per
 `input_features` entry, an image as HWC uint8 RGB at the size it was trained

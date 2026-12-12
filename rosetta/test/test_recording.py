@@ -21,6 +21,8 @@ carries the markers and the task, and the task is the latest string on a
 task topic, else the task.
 """
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -137,3 +139,20 @@ def test_the_task_is_the_latest_string_on_a_task_topic_else_the_recordings():
     assert task.task == "stack the cups"
     assert task.update("put them away")
     assert task.task == "put them away"
+
+
+def test_a_task_message_without_a_string_is_ignored_and_warned_about_once_per_topic():
+    warnings = []
+    task = TaskSource("fold the towel", warn=warnings.append)
+    for _ in range(3):
+        assert not task.take(SimpleNamespace(data=3), "/task", "std_msgs/msg/Int32")
+    assert not task.take(SimpleNamespace(), "/other", "std_msgs/msg/Empty")
+    assert task.take(SimpleNamespace(data="stack the cups"), "/task", "std_msgs/msg/String")
+
+    assert warnings == [
+        "task topic /task (std_msgs/msg/Int32) has no string 'data' field; ignoring",
+        "task topic /other (std_msgs/msg/Empty) has no string 'data' field; ignoring",
+    ]
+    assert task.task == "stack the cups"
+    task.clear()
+    assert task.task == "fold the towel"

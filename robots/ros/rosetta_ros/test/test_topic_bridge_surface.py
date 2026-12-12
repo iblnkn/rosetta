@@ -15,8 +15,8 @@
 """TopicBridge's public surface: the FrameIO protocol and the host clock.
 
 PolicyRunner.run() is typed against FrameIO, so a renamed or dropped bridge
-method must fail here rather than hide behind adapter test doubles. Consumers
-that pace on robot time (the LeRobot adapter's tick gates) reach the node
+method must fail here rather than hide behind plugin test doubles. Consumers
+that pace on robot time (the LeRobot plugin's tick gates) reach the node
 clock only through ``clock``, so it must be the node's own (sim-time aware)
 clock object and must fail loudly before setup() binds a node.
 """

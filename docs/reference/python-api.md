@@ -33,10 +33,12 @@ Core imports no robot middleware, so every module here imports without ROS.
 | `rosetta.data.registry` | `load_dataset_writer`, `available_dataset_writers`, `load_frame_reader`, `frame_reader_class`, `available_frame_readers`, `DATASET_WRITER_GROUP`, `FRAME_READER_GROUP` | Writers and readers by name. `load_frame_reader(name, **options)` passes the options to the reader's constructor. `frame_reader_class(name)` returns the class without building it. |
 | `rosetta.data.porting` | `write_dataset` | Drives a `DatasetWriter` over `(episode name, frames)` pairs with per-episode failure isolation; the porter's loop, for any frame source. |
 | `rosetta.data.stats` | `frame_stats`, `sufficient_statistics`, `merge_stats`, `value_stats`, `histogram_stats`, `quantile_name`, `QUANTILES`, `LEVELS`, `DEPTH_LEVELS`, `image_levels`, `image_histogram` | Exact normalization stats over contract frames: `count`, `mean`, `std`, `min`, `max` and the quantiles `q01` to `q99`, per element for numeric keys and per channel for images, over 0 to 255 for `video` images and the key's `range` for `depth` images. `merge_stats` combines several `sufficient_statistics` results, one per episode, into the same exact stats. |
+| `rosetta.policies.protocols` | `PolicyRunner`, `ModelHost`, `RunnerHost`, `RunnerFeedback`, `RunnerResult`, `PolicyModel`, `AnswersQueries` | The policy runner and policy model protocols. `AnswersQueries` is a runner that can put a question to its model during a run: `ask(query_id, kind, text, answer)` returns at once and calls `answer(query_id, answer_text, error)` later, once. The chunk runner has it. |
 | `rosetta.policies.inference` | `InferenceLink`, `InferenceRequest`, `InferenceReply`, `ModelCapabilities`, `Plan` | The request and reply a runner and a model exchange, and the link between them. |
 | `rosetta.policies.registry` | `load_policy_runner`, `available_policy_runners`, `POLICY_RUNNER_GROUP`, `load_policy_model`, `available_policy_models`, `POLICY_MODEL_GROUP` | Runners and models by name. |
 | `rosetta.policies.chunk_runner` | `ChunkPolicyRunner` | The `chunk` policy runner: plays action chunks from a model behind an `InferenceLink`, one action per tick at the contract `fps`. |
 | `rosetta.policies.classifier_runner` | `ClassifierRunner` | The `classifier` policy runner: one reward per tick on the contract's `rewards` key, from a model behind an `InferenceLink`. Its `output` is `rewards`. |
+| `rosetta.policies.link_io` | `model_features`, `check_model`, `check_reply`, `check_answer`, `declare_inference_node`, `INFERENCE_NODE_DEFAULT` | What a runner sends its model (images as they are, numbers as flat float32), the models it refuses at run start (`check_model`), and the replies it refuses, to a request for actions (`check_reply`) or to a question (`check_answer`). Shared by both runners. |
 | `rosetta.policies.chunking` | `ChunkScheduler`, `Observation`, `ChunkRequest` | The action queue of a chunk run and its rules: when to ask for a chunk (`wants_chunk`), which observation a request may carry and the `Plan` it carries (`observe`, `request`), where a delivered chunk joins the queue (`deliver`), the hold when it runs dry and its deadline, all through `pop`, which returns the queue from the action playing this tick. On an injectable clock, with no threads of its own. |
 | `rosetta.contract.robot_interface` | `ContractInterface`, `load_interface`, `available_robot_interfaces`, `discover_codecs`, `ROBOT_INTERFACE_GROUP` | What contract loading asks of a robot interface, and finding one by name. `discover_codecs` fills the codec registry from every installed interface, then from codec plugins. |
 | `rosetta.robots.protocols` | `RobotInterface`, `load_robot_interface` | The live robot interface protocol, `ContractInterface` plus `connect`, and the interface a contract names, checked to implement it. Discovery is in `rosetta.contract.robot_interface`. |
@@ -128,10 +130,12 @@ faster that way:
 finished. `policy_runner_node` reports `success=False` as
 `termination_reason: error` with `message`.
 
-`RunnerFeedback(queue_depth=0, published_actions=0, inference_s=0.0)` is a
-frozen dataclass. Both counters must stay non-negative. `policy_runner_node`
-carries them as `uint32`. `inference_s` is the seconds the last request to the
-model took to answer, zero before the first reply.
+`RunnerFeedback(queue_depth=0, published_actions=0, inference_s=0.0, language={})`
+is a frozen dataclass. Both counters must stay non-negative.
+`policy_runner_node` carries them as `uint32`. `inference_s` is the seconds the
+last request to the model took to answer, zero before the first reply.
+`language`, the text the model last predicted by annotation style, travels as
+`diagnostic_msgs/KeyValue[]`.
 
 `ModelHost`, what a `PolicyModel` or a `PolicyRunner` gets from the node
 hosting it:
@@ -179,12 +183,14 @@ up with `remaining[0]`. `None` when the queue is empty.
 is a frozen dataclass. `actions` is `(steps, action_dim)` float32 in robot
 units. Its first `execution_steps` rows are the ones to play.
 
-`ModelCapabilities(observation_frames=1, execution_steps=0, contract="", description="")`
+`ModelCapabilities(observation_frames=1, execution_steps=0, query_kinds=(), contract="", description="")`
 is a frozen dataclass. `observation_frames` is how many frames each request
 should carry; the runners refuse a model that asks for more than one.
 `execution_steps` is the rows of each chunk the robot plays, 0 when unknown;
 the `chunk` runner warns when `chunk.refill_seconds` is as long as that many
-ticks. `contract` is the text of the contract the model was trained on, and
+ticks. `query_kinds` names the questions the model answers, in its own words;
+the `chunk` runner refuses a question of any other kind without asking the
+model. `contract` is the text of the contract the model was trained on, and
 the runners refuse a model whose contract gives other frames. `description`
 names the model in the run's log.
 

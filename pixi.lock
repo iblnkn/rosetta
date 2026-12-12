@@ -425,6 +425,7 @@ environments:
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-ament-lint-common-0.20.6-hb0f4dca_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-builtin-interfaces-2.4.5-hb0f4dca_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-control-msgs-6.10.0-hb0f4dca_30.conda
+      - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-diagnostic-msgs-5.9.3-hb0f4dca_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-geometry-msgs-5.9.3-hb0f4dca_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-launch-3.9.8-hb0f4dca_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-launch-ros-0.29.9-hb0f4dca_30.conda
@@ -1152,6 +1153,7 @@ environments:
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-ament-lint-common-0.20.6-he8cfe8b_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-builtin-interfaces-2.4.5-he8cfe8b_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-control-msgs-6.10.0-he8cfe8b_30.conda
+      - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-diagnostic-msgs-5.9.3-he8cfe8b_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-geometry-msgs-5.9.3-he8cfe8b_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-launch-3.9.8-he8cfe8b_30.conda
       - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-launch-ros-0.29.9-he8cfe8b_30.conda
@@ -1851,6 +1853,7 @@ environments:
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-ament-lint-common-0.20.6-h60d57d3_27.conda
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-builtin-interfaces-2.4.5-h60d57d3_27.conda
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-control-msgs-6.10.0-h60d57d3_27.conda
+      - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-diagnostic-msgs-5.9.3-h60d57d3_27.conda
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-geometry-msgs-5.9.3-h60d57d3_27.conda
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-launch-3.9.8-h60d57d3_27.conda
       - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-launch-ros-0.29.9-h60d57d3_27.conda
@@ -17680,6 +17683,15 @@ packages:
   run_exports: {}
   size: 2078
   timestamp: 1792758779454
+- conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-diagnostic-msgs-5.9.3-hb0f4dca_30.conda
+  sha256: 6e65b844b060c0b997a9139ebc0baaa05830fc579ca95271913a52d8a68213b6
+  md5: 3f3defdd90dba5f31d66c85ad861befa
+  depends:
+  - ros2-diagnostic-msgs ==5.9.3
+  - ros2-distro-mutex 0.22.* lyrical_*
+  run_exports: {}
+  size: 2087
+  timestamp: 1792758310335
 - conda: https://prefix.dev/robostack-lyrical/linux-64/ros-lyrical-geometry-msgs-5.9.3-hb0f4dca_30.conda
   sha256: 28a3e523ec0432dbc294f9372f2bf0ce68f7b35ac23969594c24d6707efa97e3
   md5: d1131af56a7f73ddca363816eabed4af
@@ -22552,6 +22564,15 @@ packages:
   run_exports: {}
   size: 2077
   timestamp: 1792758474595
+- conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-diagnostic-msgs-5.9.3-he8cfe8b_30.conda
+  sha256: 3ef6b5cbcfb9f5cdebb77397827f4bc16c64df4029145f5f5f126ba66522bd0c
+  md5: 23a1603a84aba526953c7549dbfe41b1
+  depends:
+  - ros2-diagnostic-msgs ==5.9.3
+  - ros2-distro-mutex 0.22.* lyrical_*
+  run_exports: {}
+  size: 2093
+  timestamp: 1792758079941
 - conda: https://prefix.dev/robostack-lyrical/linux-aarch64/ros-lyrical-geometry-msgs-5.9.3-he8cfe8b_30.conda
   sha256: 1da8b1f3da4d3a2a1c6ce191fe033cbc9f0f6e59a42b3f72881a4553faf2ff66
   md5: d1fd1f6e8ef841db5d33d9458d5fa744
@@ -27417,6 +27438,14 @@ packages:
   run_exports: {}
   size: 2032
   timestamp: 1790799194193
+- conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-diagnostic-msgs-5.9.3-h60d57d3_27.conda
+  sha256: 5dedbb0a9b847e1c598de8a240f8c1c65e270cecf84133951dfce7f8e2c3b38b
+  md5: 9ce4acadb491ceec8b3412758f7f778d
+  depends:
+  - ros2-diagnostic-msgs ==5.9.3
+  run_exports: {}
+  size: 2042
+  timestamp: 1790794277966
 - conda: https://prefix.dev/robostack-lyrical/osx-arm64/ros-lyrical-geometry-msgs-5.9.3-h60d57d3_27.conda
   sha256: a25dff47835e4a6f35bc2a7515aadb1463357e2d1549d359efad8ff4a0d90359
   md5: 5e96493047a396d8a091b99c5c022487

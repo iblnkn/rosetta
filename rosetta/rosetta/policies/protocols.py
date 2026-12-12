@@ -21,7 +21,8 @@ here. See :mod:`rosetta.policies` for how a package registers one.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from ..frames.protocols import FrameIO
     from .inference import InferenceLink, InferenceReply, InferenceRequest, ModelCapabilities
 
-__all__ = ["ModelHost", "PolicyModel", "PolicyRunner", "RunnerFeedback", "RunnerHost", "RunnerResult"]
+__all__ = ["AnswersQueries", "ModelHost", "PolicyModel", "PolicyRunner", "RunnerFeedback", "RunnerHost", "RunnerResult"]
 
 # =============================================================================
 # Runner value types
@@ -47,12 +48,15 @@ class RunnerFeedback:
     counters must stay non-negative: hosts may carry them as unsigned fields
     (the ROS 2 host uses ``uint32``). ``inference_s`` is how long the last
     request to the model took to answer, in seconds, or 0 before the first
-    reply.
+    reply. ``language`` is the text the model last predicted beside its
+    actions, by annotation style (see :class:`~.inference.InferenceReply`),
+    and empty when it predicts none.
     """
 
     queue_depth: int = 0
     published_actions: int = 0
     inference_s: float = 0.0
+    language: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +198,26 @@ class PolicyRunner(Protocol):
 
     def teardown(self) -> None:
         """Release any framework resources the runner holds."""
+        ...
+
+
+@runtime_checkable
+class AnswersQueries(Protocol):
+    """A :class:`PolicyRunner` that can put a question to its model during a run.
+
+    A host offers this to its clients when the runner has it (LeRobot's
+    ``/vqa`` and ``/autosteer`` questions, for a model with a text head).
+    """
+
+    def ask(self, query_id: str, kind: str, text: str, answer: Callable[[str, str, str], None]) -> None:
+        """Put ``text`` to the model as a question of ``kind``, about the current observation.
+
+        Returns at once. The runner calls ``answer(query_id, answer_text,
+        error)`` later, from its own thread, exactly once: with the answer,
+        or with an empty answer and why there is none (no run in progress, a
+        newer question took its place, the model failed or can't answer).
+        A question never moves the robot or its queue of actions.
+        """
         ...
 
 

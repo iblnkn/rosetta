@@ -294,8 +294,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     ingest = StreamIngest(warn=logging.warning, info=logging.info, stamp=get_message_timestamp_ns)
 
     task_topics = plan.task_topics
-    task = TaskSource(bag.task)
-    task_warned = False
+    task = TaskSource(bag.task, warn=lambda message: logging.warning("%s: %s", bag_dir.name, message))
 
     def _log_warmup() -> None:
         seconds = skipped * step / 1e9
@@ -345,15 +344,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                 tick_ns = grid.tick(tick_idx)
 
             if topic in task_topics:
-                msg = deserialize_message(data, get_message(task_topics[topic]))
-                if not task.update(getattr(msg, "data", None)) and not task_warned:
-                    logging.warning(
-                        "%s: task topic %s (%s) has no string 'data' field; ignoring",
-                        bag_dir.name,
-                        topic,
-                        task_topics[topic],
-                    )
-                    task_warned = True
+                task.take(deserialize_message(data, get_message(task_topics[topic])), topic, task_topics[topic])
 
             # Route the message to every spec reading this topic (one deserialize,
             # one ingest per routed spec — selectors may differ).

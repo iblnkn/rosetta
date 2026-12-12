@@ -30,8 +30,10 @@ from types import SimpleNamespace
 
 import pytest
 from node_helpers import FakeGoalHandle, FakePublisher, FakeRunner, claim
+from rclpy.parameter import Parameter
 
-from rosetta.policies.protocols import PolicyRunner, RunnerResult
+from rosetta.policies.protocols import PolicyRunner, RunnerFeedback, RunnerResult
+from rosetta_interfaces.msg import PolicyQuery
 from rosetta_ros.goals import (
     TERMINATION_CANCELED,
     TERMINATION_COMPLETED,
@@ -60,7 +62,7 @@ class FakeBridge(SimpleNamespace):
 def node(rclpy_ctx):
     n = PolicyRunnerNode()
     # The topics setup() would create, without loading a contract.
-    n._status_pub, n._result_pub = FakePublisher(), FakePublisher()
+    n._status_pub, n._result_pub, n._answer_pub = FakePublisher(), FakePublisher(), FakePublisher()
     n._bridge = FakeBridge()
     yield n
     n.destroy_node()
@@ -227,7 +229,6 @@ def test_every_run_starts_from_fresh_bridge_state(node):
 
 def test_status_is_published_without_a_goal(node):
     """The status thread runs for service starts too, publishing no action feedback."""
-    from rclpy.parameter import Parameter
 
     node.set_parameters([Parameter("feedback_rate_hz", value=200.0)])
 
@@ -239,3 +240,42 @@ def test_status_is_published_without_a_goal(node):
     claim(node)
     node._run("pick up cube")
     assert node._status_pub.published
+
+
+def test_the_text_the_model_predicted_reaches_status(node):
+    """What a runner reports the model saying (its subtask, say) is on ~/status, keyed by style."""
+
+    node.set_parameters([Parameter("feedback_rate_hz", value=200.0)])
+
+    class Speaking(FakeRunner):
+        def feedback(self):
+            return RunnerFeedback(language={"subtask": "grasp the cube"})
+
+    def run(_task):
+        assert wait_until(lambda: node._status_pub.published, timeout=2.0, poll=0.005)
+        return RunnerResult(success=True, message="done")
+
+    node._runner = Speaking(run=run)
+    claim(node)
+    node._run("pick up cube")
+    status = node._status_pub.published[0]
+    assert [(kv.key, kv.value) for kv in status.language] == [("subtask", "grasp the cube")]
+
+
+def test_a_question_on_query_reaches_the_runner_and_its_answer_is_published(node):
+    class Answering(FakeRunner):
+        def ask(self, query_id, kind, text, answer):
+            answer(query_id, f"{kind}: three cubes", "")
+
+    node._runner = Answering()
+    node._on_query(PolicyQuery(query_id="q1", kind="vqa", text="how many cubes are left?"))
+    (answer,) = node._answer_pub.published
+    assert (answer.query_id, answer.answer, answer.error) == ("q1", "vqa: three cubes", "")
+
+
+def test_a_runner_that_answers_no_questions_says_so(node):
+    node._runner = FakeRunner()
+    node._on_query(PolicyQuery(query_id="q1", kind="vqa", text="how many cubes are left?"))
+    (answer,) = node._answer_pub.published
+    assert (answer.query_id, answer.answer) == ("q1", "")
+    assert "answers no questions" in answer.error

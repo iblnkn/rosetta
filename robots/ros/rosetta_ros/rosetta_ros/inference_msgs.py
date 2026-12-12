@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from diagnostic_msgs.msg import KeyValue
 from sensor_msgs.msg import Image
 
 from rosetta.arrays import to_host
@@ -80,6 +81,8 @@ def request_to_msg(request: InferenceRequest) -> InferenceRequestMsg:
         session_id=request.session_id,
         request_id=request.request_id,
         task=request.task,
+        query_kind=request.query_kind,
+        query_text=request.query_text,
     )
     vectors = []
     for key, value in request.features.items():
@@ -133,6 +136,8 @@ def request_from_msg(msg: InferenceRequestMsg) -> InferenceRequest:
         task=msg.task,
         features=features,
         plan=plan,
+        query_kind=msg.query_kind,
+        query_text=msg.query_text,
     )
 
 
@@ -145,6 +150,7 @@ def reply_to_msg(reply: InferenceReply) -> InferenceReplyMsg:
     msg.steps, msg.action_dim = actions.shape
     msg.execution_steps = reply.execution_steps
     msg.actions = actions.ravel().tolist()
+    msg.language = [KeyValue(key=style, value=text) for style, text in reply.language.items()]
     return msg
 
 
@@ -159,6 +165,7 @@ def reply_from_msg(msg: InferenceReplyMsg) -> InferenceReply:
         request_id=msg.request_id,
         actions=actions,
         execution_steps=msg.execution_steps,
+        language={kv.key: kv.value for kv in msg.language},
     )
 
 
@@ -167,9 +174,13 @@ _CAPABILITY_FIELDS = ("description", "observation_frames", "execution_steps", "c
 
 def capabilities_to_msg(caps: ModelCapabilities) -> InferenceCapabilitiesMsg:
     """``caps`` as the message an inference node latches on ``~/capabilities``."""
-    return InferenceCapabilitiesMsg(**{name: getattr(caps, name) for name in _CAPABILITY_FIELDS})
+    msg = InferenceCapabilitiesMsg(**{name: getattr(caps, name) for name in _CAPABILITY_FIELDS})
+    msg.query_kinds = list(caps.query_kinds)
+    return msg
 
 
 def capabilities_from_msg(msg: InferenceCapabilitiesMsg) -> ModelCapabilities:
     """The :class:`~rosetta.policies.inference.ModelCapabilities` ``msg`` carries."""
-    return ModelCapabilities(**{name: getattr(msg, name) for name in _CAPABILITY_FIELDS})
+    return ModelCapabilities(
+        **{name: getattr(msg, name) for name in _CAPABILITY_FIELDS}, query_kinds=tuple(msg.query_kinds)
+    )

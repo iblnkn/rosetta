@@ -54,6 +54,18 @@ Forthcoming
 * Recordings carry their provenance: the ``RecordEpisode`` goal's UUID is
   ``rosetta.goal_id`` in the bag's ``metadata.yaml``, beside the task and
   the contract text.
+* Fixed: ``inference_node`` dropped the text a model predicted when the
+  model's reply carried another request id.
+* ``policy_runner_node`` takes questions for its model on ``~/query``
+  (``PolicyQuery``) and answers on ``~/answer`` (``PolicyAnswer``), both
+  reliable and volatile: topics, since the answer arrives on the node's one
+  executor thread, which a waiting service callback would block.
+* ``TopicBridge`` follows the contract's task channels (``task_channels``),
+  so ``policy_runner_node`` sends the newest task-topic string with each
+  request, as the porter stamps frames; a new run forgets it unless the
+  channel is latched. It reads them with core's ``TaskSource``, which warns
+  once per topic about a message with no string ``data``. ``~/status`` and ``RunPolicy`` feedback carry the text
+  the model last predicted (``language``).
 * Depth images decode. On a ``dtype: depth`` key, ``sensor_msgs/Image``
   ``16UC1`` (millimetres) and ``32FC1`` (metres) decode to ``(h, w, 1)``
   float32 metres, on the host. A ``sensor_msgs/CompressedImage`` on a depth

@@ -21,6 +21,7 @@ are Python packages such as `rosetta_ros`.
 | `InferenceRequest` | message | `policy_runner` publishes it on `<inference node>/request` |
 | `InferenceReply` | message | `inference_node` in [`rosetta_ros`](../rosetta_ros), on `~/reply` |
 | `InferenceCapabilities` | message | `inference_node`, on `~/capabilities` (latched) |
+| `PolicyQuery`, `PolicyAnswer` | message | `policy_runner` `~/query` and `~/answer` |
 | `ManageHILEpisode` | action | `hil_episode_manager` in [`rosetta_ros_hil`](../rosetta_ros_hil) |
 | `ManageHILEpisodeStatus`, `ManageHILEpisodeResult` | message | `hil_episode_manager` `~/status` and `~/result` |
 
@@ -38,7 +39,7 @@ source install/setup.bash
 ros2 interface package rosetta_interfaces
 ```
 
-The last command lists the fifteen interfaces. The `.action`, `.srv` and
+The last command lists the seventeen interfaces. The `.action`, `.srv` and
 `.msg` files are commented.
 
 ## Documentation

@@ -12,23 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Backend-neutral ROS2 observation/action plumbing on a host LifecycleNode.
+"""ROS2 observation/action plumbing on the LifecycleNode that owns it.
 
-TopicBridge is the online side of the backend-neutral interface. It owns the
+TopicBridge is the live side of the robot interface. It owns the
 observation subscriptions, lifecycle action publishers, per-stream resampling
-buffers, and the safety watchdog, all created on a host ``rclpy.lifecycle.Node``.
+buffers, and the safety watchdog, all created on the owning ``rclpy.lifecycle.Node``.
 
 Ingest, timestamping, and resampling are shared with the offline bag porter, so
 a replayed bag and a live robot yield identical frame dicts. That bag/live
 parity is why an offline-trained policy behaves the same online. The frame dict
-is the seam:
+is what every consumer of the bridge sees:
 
 - ``sample_frame()`` returns ``{contract_key: array | str}``: numpy, except
   values that arrived in device memory (see ``buffer_backends``).
 - ``publish_frame()`` consumes ``{contract_key: np.ndarray}``.
 
 Nothing here depends on LeRobot or any policy framework. Dataset writers and
-policy runners (e.g. lerobot_rosetta) convert these frame dicts to their own shapes.
+policy runners convert these frame dicts to their own shapes.
 """
 
 from __future__ import annotations
@@ -42,12 +42,12 @@ from rclpy.subscription import Subscription
 from rclpy.timer import Timer
 from rosidl_runtime_py.utilities import get_message
 
-from rosetta.contract.schema import SafetyBehavior
+from rosetta.contract.schema import Channel, SafetyBehavior
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
 from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason
 from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
-from rosetta.frames.recording import warmed_up
+from rosetta.frames.recording import TaskSource, warmed_up
 from rosetta.frames.resample import StreamBuffer
 from rosetta.frames.safety import safety_command
 from rosetta_ros.buffers import device_memory_unavailable
@@ -86,19 +86,23 @@ class RosClock:
 
 
 def _is_latched(spec: ObservationStreamSpec) -> bool:
-    """True when the channel declares transient_local (latched) durability."""
-    qos = spec.source.channel.qos or {}
+    """True when the spec's channel declares transient_local (latched) durability."""
+    return _latched(spec.source.channel)
+
+
+def _latched(channel: Channel) -> bool:
+    qos = channel.qos or {}
     return str(qos.get("durability", "")).lower().strip() == "transient_local"
 
 
 class TopicBridge:
-    """Own observation subscriptions, action publishers, and the watchdog on a host node.
+    """Own observation subscriptions, action publishers, and the watchdog on the owning node.
 
     This is not itself a Node. It creates ROS2 entities (subscriptions,
-    lifecycle publishers, timers) on a host LifecycleNode in setup() and
-    destroys them in teardown(), so its lifetime is bounded by the host's.
+    lifecycle publishers, timers) on the owning LifecycleNode in setup() and
+    destroys them in teardown(), so its lifetime is bounded by the owning node's.
 
-    The host node's lifecycle transitions activate and deactivate the lifecycle
+    The owning node's lifecycle transitions activate and deactivate the lifecycle
     publishers. Each publisher's ``is_activated`` flag gates publishing, so an
     action encoded while inactive is silently dropped rather than sent.
 
@@ -113,6 +117,8 @@ class TopicBridge:
             where its decoder and operators all handle device memory and
             this process can import it; setup() logs each stream's choice.
             Empty: host memory only, as before ROS 2 Lyrical.
+        task_channels: The contract's task channels. The latest string on any
+            of them is the frame's ``task``, as the porter stamps it.
 
     """
 
@@ -122,8 +128,14 @@ class TopicBridge:
         action_specs: list[ActionStreamSpec],
         fps: int,
         buffer_backends: Sequence[str] = (),
+        task_channels: Sequence[Channel] = (),
     ):
         self._observation_specs = list(observation_specs)
+        self._task_channels = list(task_channels)
+        # The latest string on a task channel. The frame carries it once one
+        # arrives; the runner falls back to the run's own task until then.
+        self._task = TaskSource()
+        self._task_from: Channel | None = None  # the channel that set it
         self._action_specs = list(action_specs)
         self._fps = int(fps)
         self._buffer_backends = tuple(buffer_backends)
@@ -167,10 +179,10 @@ class TopicBridge:
 
         Subscriptions start buffering immediately, before activation, so data is
         already flowing when the policy begins. Lifecycle publishers are created
-        inactive and only publish once the host node transitions to active.
+        inactive and only publish once the owning node transitions to active.
 
         Args:
-            node: The host rclpy.lifecycle.Node (LifecycleNode).
+            node: The owning rclpy.lifecycle.Node (LifecycleNode).
 
         Raises:
             RuntimeError: If called a second time without an intervening
@@ -180,6 +192,7 @@ class TopicBridge:
         if self._node is not None:
             raise RuntimeError("TopicBridge.setup() called twice without teardown()")
         self._node = node
+        self._task = TaskSource(warn=node.get_logger().warning)
 
         # One subscription per spec. Several specs may read the same topic with
         # different selectors; each gets its own callback and buffer.
@@ -196,8 +209,16 @@ class TopicBridge:
                 **({"acceptable_buffer_backends": ",".join(accepted)} if accepted else {}),
             )
             self._subscriptions.append(sub)
+        for channel in self._task_channels:
+            sub = node.create_subscription(
+                get_message(channel.type),
+                channel.topic,
+                partial(self._on_task, channel=channel),
+                qos_profile_from_dict(channel.qos),
+            )
+            self._subscriptions.append(sub)
 
-        # Lifecycle publishers stay inactive until the host node activates.
+        # Lifecycle publishers stay inactive until the owning node activates.
         for spec in self._action_specs:
             pub = node.create_lifecycle_publisher(
                 get_message(spec.source.channel.type),
@@ -260,6 +281,7 @@ class TopicBridge:
         self._missing_streams.clear()
         self._ingest.reset()
         self._last_sent = []
+        self._task, self._task_from = TaskSource(), None
         self._last_action_ns = None
         self._node = None
 
@@ -315,6 +337,9 @@ class TopicBridge:
         for spec, buffer in self._obs_buffers:
             if not _is_latched(spec):
                 buffer.reset()
+        if self._task_from is not None and not _latched(self._task_from):
+            self._task.clear()
+            self._task_from = None
 
         self._missing_streams.clear()
         self._ingest.reset()
@@ -325,10 +350,15 @@ class TopicBridge:
 
     # -------------------- Observation / Action --------------------
 
+    def _on_task(self, msg: Any, *, channel: Channel) -> None:
+        """Take a task-channel message's string ``data`` as the task; anything else is ignored, as the porter does."""
+        if self._task.take(msg, channel.topic, channel.type):
+            self._task_from = channel
+
     def sample_values(self) -> list[Any]:
         """Sample every observation buffer in spec order, with None for no data yet.
 
-        The pre-assembly view of :meth:`sample_frame`, for adapters that need
+        The pre-assembly view of :meth:`sample_frame`, for callers that need
         per-spec values. The teleoperator uses it to omit absent streams instead
         of zero-filling them.
 
@@ -347,7 +377,7 @@ class TopicBridge:
         return values
 
     def sample_frame(self, *, fill_missing: bool = True) -> dict[str, Any]:
-        """Sample all observation buffers into a backend-neutral frame dict.
+        """Sample all observation buffers into a frame dict.
 
         Returns:
             ``{contract_key: array | str}``, the same shape the bag porter
@@ -356,13 +386,18 @@ class TopicBridge:
             imported it. Missing streams are zero-filled so the frame keeps a
             stable shape (or, with ``fill_missing=False``, their keys are left
             out), and logged only on a missing/recovered transition. Specs
-            sharing a key are concatenated in declaration order.
+            sharing a key are concatenated in declaration order. Once a task
+            channel has delivered a string, the frame also carries it as
+            ``task``, as a ported frame does.
 
         """
-        return self._obs_layout.assemble(self.sample_values(), fill_missing=fill_missing)
+        frame = self._obs_layout.assemble(self.sample_values(), fill_missing=fill_missing)
+        if self._task.current is not None:
+            frame["task"] = self._task.current
+        return frame
 
     def publish_frame(self, action_frame: dict[str, Any]) -> dict[str, Any]:
-        """Encode and publish a backend-neutral action frame to ROS2 topics.
+        """Encode and publish an action frame to ROS2 topics.
 
         The frame maps each action key to a combined vector. Each vector is
         sliced per publishing stream (by selector count, declaration order) and

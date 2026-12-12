@@ -86,6 +86,7 @@ class FakeModel:
             request_id=self.reply_id or request.request_id,
             actions=np.tile(state, (3, 1)),
             execution_steps=2,
+            language={"subtask": "grasp the cube"},
         )
 
     def reset(self):
@@ -161,6 +162,14 @@ def test_a_request_reaches_the_model_intact_and_its_actions_come_back(rig):
     assert reply.error == ""
     assert reply.execution_steps == 2
     np.testing.assert_array_equal(reply.actions, [[0.5, -1.5]] * 3)
+
+
+def test_a_reply_under_another_id_reaches_the_request_whole(rig):
+    # The node puts the request's id on the reply; nothing else of it may be lost.
+    model, link, _ = rig
+    model.reply_id = "the-models-own-id"
+    reply = link.infer(_request("r1"))
+    assert (reply.request_id, reply.execution_steps, reply.language) == ("r1", 2, {"subtask": "grasp the cube"})
 
 
 def test_a_runner_that_starts_after_the_model_loaded_reads_what_it_is(rig):

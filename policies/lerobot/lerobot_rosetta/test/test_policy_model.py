@@ -124,11 +124,13 @@ def test_a_checkpoint_loads_from_its_own_config_and_answers_with_a_chunk(model):
     assert reply.actions.shape == (CHUNK, 2)
     assert reply.actions.dtype == np.float32
     assert reply.execution_steps == CHUNK
+    assert reply.language == {}  # ACT predicts no text
 
 
 def test_the_model_reports_lerobots_capabilities_for_the_checkpoint(model):
     caps = model.capabilities()
     assert (caps.observation_frames, caps.execution_steps) == (1, CHUNK)
+    assert caps.query_kinds == ()
     assert "action (2,)" in caps.description
     assert f"{CHUNK} of {CHUNK} steps per chunk" in caps.description
 
@@ -158,6 +160,43 @@ def test_a_hub_checkpoint_reports_the_contract_stored_in_its_snapshot(checkpoint
     model = LeRobotPolicyModel()
     model.setup(Host(pretrained_name_or_path="user/act", **{"model.device": "cpu"}))
     assert model.capabilities().contract == "fps: 30\n"
+    model.teardown()
+
+
+def test_text_the_policy_predicts_reaches_the_reply_by_style(model, monkeypatch):
+    # ACT predicts no text, so its real chunk is given the prediction a language policy returns.
+    runner = model._predictor._runner
+    predict = runner.predict
+    monkeypatch.setattr(
+        runner,
+        "predict",
+        lambda *a, **k: dataclasses.replace(predict(*a, **k), prediction={"language": {"subtask": ["grasp the cube"]}}),
+    )
+    assert model.predict(InferenceRequest("s", "r1", "pick", _features())).language == {"subtask": "grasp the cube"}
+
+
+def test_a_question_to_a_checkpoint_without_a_text_head_fails_with_lerobots_reason(model):
+    request = InferenceRequest("s", "q1", "pick", _features(), query_kind="vqa", query_text="how many cubes?")
+    with pytest.raises(ValueError, match="does not support text queries"):
+        model.predict(request)
+
+
+def test_a_question_is_answered_under_its_kind_with_no_actions(model, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        model._predictor._runner, "query", lambda observation, *, kind, text: asked.append((kind, text)) or "three"
+    )
+    reply = model.predict(InferenceRequest("s", "q1", "pick", _features(), query_kind="vqa", query_text="how many?"))
+    assert asked == [("vqa", "how many?")]
+    assert (reply.request_id, reply.language, reply.execution_steps) == ("q1", {"vqa": "three"}, 0)
+    assert reply.actions.shape == (0, 2)
+
+
+def test_language_from_a_checkpoint_that_predicts_none_fails_setup(checkpoint):
+    model = LeRobotPolicyModel()
+    host = Host(pretrained_name_or_path=str(checkpoint), **{"model.device": "cpu", "model.language": True})
+    with pytest.raises(ValueError, match="no text capability"):
+        model.setup(host)
     model.teardown()
 
 
@@ -308,6 +347,14 @@ def test_a_reward_classifier_sees_each_image_as_it_was_trained_on(classifier_che
 
     assert (reply.actions.tolist(), reply.execution_steps) == ([[1.0]], 1)
     assert FakeClassifier.batches == [{"observation.images.top": ((1, 3, 16, 16), 2.0)}]
+
+
+def test_a_reward_classifier_refuses_a_question(classifier_checkpoint):
+    classifier = LeRobotPolicyModel()
+    classifier.setup(Host(pretrained_name_or_path=str(classifier_checkpoint), **{"model.device": "cpu"}))
+    request = InferenceRequest("s", "q1", "", {}, query_kind="vqa", query_text="did it work?")
+    with pytest.raises(ValueError, match="reward classifier answers no questions"):
+        classifier.predict(request)
 
 
 def test_a_classifier_checkpoint_without_its_preprocessor_fails_setup(classifier_checkpoint):
