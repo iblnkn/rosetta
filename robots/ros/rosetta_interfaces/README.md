@@ -4,7 +4,9 @@ The ROS 2 action, service and message definitions for
 [Rosetta](https://github.com/iblnkn/rosetta). They are the control plane:
 starting, stopping and reporting on recordings, policy runs and
 human-in-the-loop episodes. The data the robot and the policy exchange travels
-on ordinary ROS 2 topics that a contract declares. This package is unrelated
+on ordinary ROS 2 topics that a contract declares. `InferenceRequest` and
+`InferenceReply` carry one more hop: a policy runner sends each observation
+to an inference node and gets a chunk of actions back. This package is unrelated
 to Rosetta's robot interfaces (the `robot_interface:` a contract names), which
 are Python packages such as `rosetta_ros`.
 
@@ -16,6 +18,9 @@ are Python packages such as `rosetta_ros`.
 | `RunPolicy` | action | `policy_runner` in [`rosetta_ros`](../rosetta_ros) |
 | `StartPolicy` | service | `policy_runner` |
 | `RunPolicyStatus`, `RunPolicyResult` | message | `policy_runner` `~/status` and `~/result` |
+| `InferenceRequest` | message | `policy_runner` publishes it on `<inference node>/request` |
+| `InferenceReply` | message | `inference_node` in [`rosetta_ros`](../rosetta_ros), on `~/reply` |
+| `InferenceCapabilities` | message | `inference_node`, on `~/capabilities` (latched) |
 | `ManageHILEpisode` | action | `hil_episode_manager` in [`rosetta_ros_hil`](../rosetta_ros_hil) |
 | `ManageHILEpisodeStatus`, `ManageHILEpisodeResult` | message | `hil_episode_manager` `~/status` and `~/result` |
 
@@ -33,7 +38,7 @@ source install/setup.bash
 ros2 interface package rosetta_interfaces
 ```
 
-The last command lists the twelve interfaces. The `.action`, `.srv` and
+The last command lists the fifteen interfaces. The `.action`, `.srv` and
 `.msg` files are commented.
 
 ## Documentation

@@ -16,6 +16,8 @@
   <!-- The tests load the ros2 contracts rosetta_ros ships. -->
   <test_depend>rosetta_ros</test_depend>
   <test_depend>ament_index_python</test_depend>
+  <!-- test_features_parity.py compares the live layout with the dataset writer's. -->
+  <test_depend>lerobot_dataset_rosetta</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

@@ -1,9 +1,11 @@
 # lerobot_rosetta
 
-Rosetta's policy runner for [LeRobot](https://github.com/huggingface/lerobot),
-and two gRPC inference servers. Rosetta loads the runner by the name `lerobot`,
-as `policy_runner_node`'s `framework` parameter, which is the default. The
-dataset writer is in
+Rosetta's policy model for
+[LeRobot](https://github.com/huggingface/lerobot). It loads a LeRobot
+checkpoint and predicts action chunks, in `inference_node`, which loads it
+by the name `lerobot`, the node's default `framework`. The robot side that
+plays the chunks is core's chunk runner in `policy_runner_node`, so a robot
+needs this package only where the model runs. The dataset writer is in
 [`lerobot_dataset_rosetta`](../../../data/lerobot/lerobot_dataset_rosetta).
 
 This package is the Rosetta-to-LeRobot direction. The other direction, the
@@ -12,51 +14,26 @@ This package is the Rosetta-to-LeRobot direction. The other direction, the
 [`lerobot_teleoperator_rosetta`](../lerobot_teleoperator_rosetta). Their names
 follow LeRobot's `lerobot_robot_*` and `lerobot_teleoperator_*` discovery
 convention. This package matches neither prefix, so LeRobot never imports it.
-The policy runner uses `lerobot_robot_rosetta` to drive LeRobot's
-`RobotClient`.
+
+The model is built on LeRobot 0.7's `lerobot.inference` and answers with
+LeRobot's `PolicyRunner`. It imports no ROS. It also loads a LeRobot
+`reward_classifier` checkpoint and answers with one reward per observation.
 
 ## Entry points
 
 | Group | Name | Target |
 |---|---|---|
-| `rosetta.policy_runners` | `lerobot` | `lerobot_rosetta.policy_runner:LeRobotPolicyRunner` |
-| `console_scripts` | `rosetta_policy_server` | `lerobot_rosetta.policy_server:main` |
-| `console_scripts` | `rosetta_classifier_server` | `lerobot_rosetta.classifier_server:main` |
-
-## Inference servers
-
-Both servers speak LeRobot's async-inference gRPC protocol, so LeRobot's
-`RobotClient` connects to either unchanged.
-
-- `policy_server` wraps LeRobot's `PolicyServer`. The stock server loads the
-  checkpoint on every client handshake. This one keeps the loaded policy and
-  reuses it while the requested checkpoint and device are unchanged. It
-  reads the policy type from the checkpoint's `config.json`.
-- `classifier_server` serves a LeRobot `reward_classifier` model, returning
-  one reward per observation. It caches the model the same way.
-
-Given `--pretrained-name-or-path` and `--policy-device` together, a server loads the model before it opens its port, so a port that
-accepts connections means the model is ready:
-
-```bash
-python3 -m lerobot_rosetta.policy_server --host=127.0.0.1 --port=8080 \
-    --pretrained-name-or-path=<checkpoint> --policy-device=cuda
-```
-
-`<checkpoint>` is a local path or a Hugging Face Hub repo ID. The classifier
-server defaults to port 8081. With `launch_local_server: true`,
-`policy_runner_node` starts the matching server this way at configure.
+| `rosetta.policy_models` | `lerobot` | `lerobot_rosetta.model:LeRobotPolicyModel` |
 
 ## Install
 
 LeRobot has no rosdep key, so `rosdep install` neither installs it nor
-reports it missing. Install it with pip first. The policy runner needs
-LeRobot's `async` extra, and this package needs a LeRobot older than 0.6.2,
-which removes the async-inference module the runner uses. The package is not
-released to the ROS buildfarm.
+reports it missing. Install it with pip first, with the extra the policy type
+needs, on the machine that runs the model. The package is not released to the
+ROS buildfarm.
 
 ```bash
-pip install 'lerobot[dataset,async]<0.6.2'
+pip install 'lerobot[dataset]>=0.7,<0.8'
 colcon build --packages-up-to lerobot_rosetta
 ```
 
@@ -64,7 +41,9 @@ colcon build --packages-up-to lerobot_rosetta
 
 - [Prepare a dataset](https://iblnkn.github.io/rosetta/how-to/prepare-a-dataset.html)
   and [Deploy a policy](https://iblnkn.github.io/rosetta/how-to/deploy-a-policy.html)
-- [LeRobot adapter parameters](https://iblnkn.github.io/rosetta/reference/nodes.html#lerobot-adapter-parameters)
+- [LeRobot model parameters](https://iblnkn.github.io/rosetta/reference/nodes.html#lerobot-model-parameters)
+  on `inference_node`, and
+  [Chunk runner parameters](https://iblnkn.github.io/rosetta/reference/nodes.html#chunk-runner-parameters)
   on `policy_runner_node`
 - [rosetta_port](https://iblnkn.github.io/rosetta/reference/rosetta-port.html)
 - Full Rosetta documentation: [iblnkn.github.io/rosetta](https://iblnkn.github.io/rosetta/)

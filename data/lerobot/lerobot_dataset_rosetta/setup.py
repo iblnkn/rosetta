@@ -41,7 +41,7 @@ setup(
         "numpy",
         # The same LeRobot the policy runner pins. rosetta-lerobot-train runs
         # lerobot_train, which needs the training extra (accelerate).
-        "lerobot[training]<0.6.2",
+        "lerobot[training]>=0.7,<0.8",
         "rosetta",
         "torch",  # LeRobotView is a torch Dataset
     ],

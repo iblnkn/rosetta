@@ -18,9 +18,11 @@ PolicyRunnerNode: framework-agnostic ROS2 action server for policy inference.
 
 The node owns the contract, the :class:`TopicBridge` (observation/action ROS2
 plumbing), and the ``run_policy`` action lifecycle. The actual policy execution
-is delegated to a :class:`~rosetta.policies.PolicyRunner` resolved by
-name from the ``framework`` parameter (e.g. ``lerobot``). The node
-imports no specific policy framework.
+is delegated to a :class:`~rosetta.policies.protocols.PolicyRunner` resolved by
+name from the ``runner`` parameter. The default, ``chunk``, is core's
+:class:`~rosetta.policies.chunk_runner.ChunkPolicyRunner`, which plays action chunks from
+whichever model ``inference_node`` serves, so the robot side needs no
+policy framework installed. The node imports none.
 
 Lifecycle transitions come from :class:`RosettaLifecycleNode`; this class
 fills in its hooks and the action callbacks.
@@ -71,7 +73,7 @@ from rosetta_ros.goals import (
 )
 from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
-from rosetta_ros.runner_host import RosParameterHost
+from rosetta_ros.runner_host import RosRunnerHost
 from rosetta_ros.topic_bridge import TopicBridge
 
 
@@ -85,35 +87,28 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self.declare_parameter(
             "contract_path",
             "",
-            ParameterDescriptor(description="Path to contract YAML file", read_only=True),
+            ParameterDescriptor(
+                description=f"Path to contract YAML file. Empty: the {CONTRACT_SIDECAR_FILENAME} in the "
+                "pretrained_name_or_path directory",
+                read_only=True,
+            ),
         )
-        # This default, and is_classifier's below, are duplicated as inert
-        # standalone-use fallbacks in each policy runner's own setup()
-        # (e.g. lerobot_rosetta/policy_runner.py). Keep both in sync.
         self.declare_parameter(
             "pretrained_name_or_path",
             "",
             ParameterDescriptor(
-                description="Path or HF repo ID of the trained policy. Declared here (framework-agnostic) "
-                "so it's available before contract_path is resolved -- if contract_path is empty, this is "
-                "used to find the contract that trained the model. Policy runners read the same "
-                "parameter for their own checkpoint loading; their own declare calls become no-ops.",
+                description="Path or HF repo ID of the trained policy. With contract_path empty, the "
+                "directory its rosetta_contract.yaml is read from. inference_node loads the model.",
                 read_only=True,
             ),
         )
         self.declare_parameter(
-            "framework",
-            "lerobot",
+            "runner",
+            "chunk",
             ParameterDescriptor(
-                description="Policy framework to use (e.g. lerobot)",
-                read_only=True,
-            ),
-        )
-        self.declare_parameter(
-            "is_classifier",
-            False,
-            ParameterDescriptor(
-                description="Serve a reward model: publish the contract's rewards section as the output",
+                description="Policy runner, by its rosetta.policy_runners name. chunk (core's) plays action "
+                "chunks from inference_node, whatever framework the model is; classifier publishes one "
+                "reward per tick on the contract's rewards channels",
                 read_only=True,
             ),
         )
@@ -155,6 +150,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self._contract = None
         self._bridge: TopicBridge | None = None
         self._runner: PolicyRunner | None = None
+        self._host: RosRunnerHost | None = None
         self._action_server: ActionServer | None = None
         self._cancel_client = None
         self._start_service = None
@@ -167,7 +163,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
     # -------------------- Lifecycle hooks --------------------
 
     def setup(self) -> None:
-        """Load the contract, build the bridge, resolve the framework runner.
+        """Load the contract, build the bridge, resolve the policy runner.
 
         Any failure raises. The base logs the traceback and routes through
         on_error, which tears down whatever this method partially built.
@@ -175,7 +171,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         contract_path = self.get_parameter("contract_path").value
         pretrained = self.get_parameter("pretrained_name_or_path").value
         if not contract_path:
-            # Before loading the runner, whose import can be heavy (LeRobot's is torch).
+            # Before loading the runner, whose import can be heavy.
             found = checkpoint_contract(pretrained)
             if found is None:
                 where = (
@@ -185,14 +181,14 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             contract_path = str(found)
             self.get_logger().info(f"Using the contract found in the checkpoint: {contract_path}")
 
-        framework = self.get_parameter("framework").value
-        runner = load_policy_runner(framework)
+        runner_name = self.get_parameter("runner").value
+        runner = load_policy_runner(runner_name)
 
         self._contract = load_contract(contract_path)
 
-        is_classifier = self.get_parameter("is_classifier").value
         obs_specs = list(iter_observation_specs(self._contract))
-        if is_classifier:
+        # The runner says which contract section it publishes (see PolicyRunner).
+        if getattr(runner, "output", "actions") == "rewards":
             act_specs = list(iter_reward_as_action_specs(self._contract))
         else:
             act_specs = list(iter_action_specs(self._contract))
@@ -205,7 +201,8 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         # raises partway leaves a half-initialized runner that on_error's
         # teardown() must still reach in order to release it.
         self._runner = runner
-        self._runner.setup(RosParameterHost(self), self._contract)
+        self._host = RosRunnerHost(self)
+        self._runner.setup(self._host, self._contract)
 
         self._action_server = self.create_work_action_server(RunPolicy, "run_policy", self._execute)
 
@@ -234,7 +231,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         self._status_pub = self.create_publisher(RunPolicyStatus, "~/status", STATUS_QOS)
         self._result_pub = self.create_publisher(RunPolicyResult, "~/result", RESULT_QOS)
 
-        self.get_logger().info(f"Configured: contract={contract_path}, framework={framework}")
+        self.get_logger().info(f"Configured: contract={contract_path}, runner={runner_name}")
 
     def teardown(self) -> None:
         """Destroy everything setup() created. Tolerates partial state."""
@@ -281,11 +278,17 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         # Null self._runner first so a second call is a clean no-op even when
         # teardown() raises. The exception then propagates to the base's
         # guarded transition handler. A framework resource that failed to
-        # release (e.g. a policy-server subprocess) is a real leak, so let it
+        # release is a real leak, so let it
         # surface instead of swallowing it here.
         runner, self._runner = self._runner, None
-        if runner is not None:
-            runner.teardown()
+        host, self._host = self._host, None
+        try:
+            if runner is not None:
+                runner.teardown()
+        finally:
+            # The runner is gone, so the links it reached its model through go too.
+            if host is not None:
+                host.close()
 
     # -------------------- Action callbacks --------------------
     # Goal/cancel callbacks come from the base: claim-or-reject, goal-id-routed cancel.
@@ -344,9 +347,12 @@ class PolicyRunnerNode(RosettaLifecycleNode):
 
         result = RunPolicy.Result()
         source = "action" if goal_handle is not None else "service"
-        self.get_logger().info(f"Starting ({source}): task={task!r} framework={self.get_parameter('framework').value}")
+        self.get_logger().info(f"Starting ({source}): task={task!r} runner={self.get_parameter('runner').value}")
 
         with self.goal_work(goal_handle) as stop_event:
+            # A run starts from fresh observations, an empty hold cache and a
+            # disarmed action watchdog, as a ported episode starts after warmup.
+            self._bridge.reset_state()
             feedback_stop = threading.Event()
             feedback_thread = threading.Thread(
                 target=self._feedback_loop,

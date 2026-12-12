@@ -122,7 +122,7 @@ def _train(tmp_path, monkeypatch, *extra):
             "--save_freq=2",
             "--log_freq=1",
             "--num_workers=0",
-            "--wandb.enable=false",
+            "--trackio.enable=false",
             f"--output_dir={out}",
             *extra,
         ]
@@ -147,7 +147,7 @@ def test_holds_out_episodes_and_computes_an_eval_loss(tmp_path, monkeypatch, cap
 
 
 def test_block_shuffle_streams_and_refuses_an_eval_split(tmp_path, monkeypatch):
-    with pytest.raises(ValueError, match="streaming has no eval split"):
+    with pytest.raises(SystemExit, match="streaming has no eval split"):
         _train(tmp_path, monkeypatch, "--rosetta.shuffle=block", "--dataset.eval_split=0.5", "--eval_steps=1")
 
 

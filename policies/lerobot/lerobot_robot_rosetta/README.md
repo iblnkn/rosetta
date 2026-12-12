@@ -60,11 +60,13 @@ fed by several topics prefixes each source's names with a part of its topic
 
 The plugin hosts a ROS 2 lifecycle node, so ROS 2 must be installed even when
 only LeRobot's CLI calls it. `connect()` configures and activates the node,
-then waits up to 5 s for every observation stream to deliver a first message,
-and logs a warning if one has not. `disconnect()` publishes each action
-channel's `safety` command (`zeros`, `hold`, or nothing for `none`), then
-deactivates and cleans up the node. While connected, a watchdog publishes the
-same command whenever no action arrives for two frame periods.
+then waits `warmup_timeout_s` (default 5 s) for every observation stream to
+deliver a first message, and fails, closing the node, if one has not.
+`reset()` clears the held observations and the held command between
+episodes. `disconnect()` publishes each action channel's `safety` command
+(`zeros`, `hold`, or nothing for `none`), then deactivates and cleans up the
+node. While connected, a watchdog publishes the same command whenever no
+action arrives for two frame periods.
 
 LeRobot's live path merges every numeric observation into one
 `observation.state` and every action into one `action`, and names them from
@@ -80,7 +82,7 @@ reports it missing. Install it with pip first. The package is not released to
 the ROS buildfarm.
 
 ```bash
-pip install 'lerobot[dataset]<0.6.2'
+pip install 'lerobot[dataset]>=0.7,<0.8'
 colcon build --packages-up-to lerobot_robot_rosetta
 ```
 

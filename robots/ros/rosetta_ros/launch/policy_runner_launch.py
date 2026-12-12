@@ -13,14 +13,17 @@
 # limitations under the License.
 
 r"""
-Launch file for PolicyRunnerNode - runs LeRobot policy inference.
+Launch file for PolicyRunnerNode and the InferenceNode it asks for actions.
 
-This is a lifecycle node. By default, it auto-configures and auto-activates.
-Set configure:=false activate:=false for manual lifecycle control.
+Both are lifecycle nodes. By default, they auto-configure and auto-activate.
+Set configure:=false activate:=false for manual lifecycle control. The
+inference node comes from inference_launch.py; launch_inference_node:=false
+leaves it out, for a model running on another machine in the same graph.
 
-Configuration is loaded from params/policy_runner.yaml (source of truth).
-Launch arguments override only deployment-specific settings (paths, server address, etc.).
-Algorithm/tuning parameters should be set in the YAML file.
+Configuration is loaded from params/policy_runner.yaml and
+params/inference.yaml (source of truth). Launch arguments override only
+deployment-specific settings (paths, device, etc.). Tuning parameters should
+be set in the YAML files.
 
 Usage:
     # Launch with default params file
@@ -34,7 +37,7 @@ Usage:
     ros2 launch rosetta_ros policy_runner_launch.py \\
         contract_path:=/path/to/contract.yaml \\
         pretrained_name_or_path:=/path/to/model \\
-        server_address:=192.168.1.100:8080
+        device:=cpu
 
     # Use the contract the checkpoint was trained with (omit contract_path)
     ros2 launch rosetta_ros policy_runner_launch.py \\
@@ -44,22 +47,26 @@ Usage:
     ros2 launch rosetta_ros policy_runner_launch.py \\
         configure:=false activate:=false
 
-    # Connect to remote server (don't launch local)
+    # Use an inference node started elsewhere (inference_launch.py)
     ros2 launch rosetta_ros policy_runner_launch.py \\
-        launch_local_server:=false
+        launch_inference_node:=false
 """
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import LifecycleNode
 
 from rosetta_ros.launch_utils import autostart_handlers, contract_output_remaps, typed_config, yaml_params
 
-DEFAULT_PARAMS = os.path.join(get_package_share_directory("rosetta_ros"), "params", "policy_runner.yaml")
+SHARE = get_package_share_directory("rosetta_ros")
+DEFAULT_PARAMS = os.path.join(SHARE, "params", "policy_runner.yaml")
+INFERENCE_LAUNCH = os.path.join(SHARE, "launch", "inference_launch.py")
 
 
 def launch_setup(context, *args, **kwargs):
@@ -68,11 +75,7 @@ def launch_setup(context, *args, **kwargs):
     params_file = LaunchConfiguration("params_file").perform(context)
     contract_path = LaunchConfiguration("contract_path").perform(context)
     pretrained_name_or_path = LaunchConfiguration("pretrained_name_or_path").perform(context)
-    policy_type = LaunchConfiguration("policy_type").perform(context)
-    policy_device = LaunchConfiguration("policy_device").perform(context)
     buffer_backends = LaunchConfiguration("buffer_backends").perform(context)
-    server_address = LaunchConfiguration("server_address").perform(context)
-    launch_local_server = LaunchConfiguration("launch_local_server").perform(context)
     use_sim_time = LaunchConfiguration("use_sim_time").perform(context)
     log_level = LaunchConfiguration("log_level").perform(context)
     output_prefix = LaunchConfiguration("output_prefix").perform(context)
@@ -85,16 +88,8 @@ def launch_setup(context, *args, **kwargs):
         overrides["contract_path"] = contract_path
     if pretrained_name_or_path:
         overrides["pretrained_name_or_path"] = pretrained_name_or_path
-    if policy_type:
-        overrides["policy_type"] = policy_type
-    if policy_device:
-        overrides["policy_device"] = policy_device
     if buffer_backends:
         overrides["buffer_backends"] = buffer_backends
-    if server_address:
-        overrides["server_address"] = server_address
-    if launch_local_server:
-        overrides["launch_local_server"] = typed_config(context, "launch_local_server", bool)
     if use_sim_time:
         overrides["use_sim_time"] = typed_config(context, "use_sim_time", bool)
 
@@ -103,8 +98,6 @@ def launch_setup(context, *args, **kwargs):
         executable="policy_runner_node",
         name="policy_runner",
         namespace="",
-        # "both": the terminal and the launch log, which also catch the policy
-        # server the LeRobot runner starts as a child process.
         output="both",
         emulate_tty=True,
         # Loaded as dicts, not a file path: a params file's top-level node key
@@ -116,11 +109,23 @@ def launch_setup(context, *args, **kwargs):
         arguments=["--ros-args", "--log-level", log_level],
     )
 
-    return [policy_runner_node, *autostart_handlers(policy_runner_node, context)]
+    # The inference node loads the checkpoint the runner is configured with:
+    # the launch argument, else the runner's params files. It sees this file's
+    # other launch arguments (device, use_sim_time, log_level, configure,
+    # activate) and its own params file.
+    runner_params = {**yaml_params(DEFAULT_PARAMS, "policy_runner"), **yaml_params(params_file, "policy_runner")}
+    checkpoint = pretrained_name_or_path or runner_params.get("pretrained_name_or_path", "")
+    inference = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(INFERENCE_LAUNCH),
+        launch_arguments={"pretrained_name_or_path": checkpoint}.items(),
+        condition=IfCondition(LaunchConfiguration("launch_inference_node")),
+    )
+
+    return [policy_runner_node, *autostart_handlers(policy_runner_node, context), inference]
 
 
 def generate_launch_description():
-    """Generate the launch description for the rosetta client node."""
+    """Generate the launch description for policy_runner_node."""
     # Declare launch arguments
     # Only deployment-specific settings are exposed as launch args
     # Algorithm/tuning parameters should be set in the params YAML file
@@ -143,30 +148,26 @@ def generate_launch_description():
             description="Path or HF repo ID of trained policy (empty = use params file value)",
         ),
         DeclareLaunchArgument(
-            "policy_type",
-            default_value="",  # Empty = use value from params file
-            description="Policy architecture, read from the checkpoint when empty (empty = use params file value)",
-        ),
-        DeclareLaunchArgument(
-            "policy_device",
-            default_value="",  # Empty = use value from params file
-            description="Inference device, e.g. cuda, cuda:1, cpu (empty = use params file value)",
-        ),
-        DeclareLaunchArgument(
             "buffer_backends",
             default_value="",  # Empty = use value from params file
             description="rosidl buffer backends subscriptions accept, e.g. cuda (empty = use params file value)",
         ),
-        # Server configuration
+        # Inference node
         DeclareLaunchArgument(
-            "server_address",
-            default_value="",  # Empty = use value from params file
-            description="Policy server address host:port (empty = use params file value)",
+            "launch_inference_node",
+            default_value="true",
+            description="Start the inference node too (false = use one started elsewhere)",
         ),
         DeclareLaunchArgument(
-            "launch_local_server",
+            "inference_params_file",
+            default_value=os.path.join(SHARE, "params", "inference.yaml"),
+            description="Inference node parameters YAML layered over its package defaults (keys under inference)",
+        ),
+        DeclareLaunchArgument(
+            "device",
             default_value="",  # Empty = use value from params file
-            description="Launch local policy server (true/false, empty = use params file value)",
+            description="Device the inference node runs the model on, e.g. cuda, cuda:1, cpu "
+            "(empty = use inference params file value)",
         ),
         # Runtime settings
         DeclareLaunchArgument(

@@ -30,7 +30,7 @@ package_name = "lerobot_teleoperator_rosetta"
 setup(
     name=package_name,
     version="0.2.0",
-    packages=find_packages(),
+    packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         (os.path.join("share", package_name), ["package.xml"]),
@@ -38,7 +38,7 @@ setup(
     install_requires=[
         "setuptools",
         "numpy",
-        "lerobot<0.6.2",  # the version lerobot_rosetta supports (0.6.2 removes async_inference)
+        "lerobot>=0.7,<0.8",
         "rosetta",  # contract, frames, and the robot interface registry
     ],
     extras_require={"test": ["pytest"]},

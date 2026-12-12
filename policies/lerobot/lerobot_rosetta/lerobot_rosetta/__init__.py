@@ -12,16 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Rosetta's LeRobot policy runner.
+"""Rosetta's LeRobot policy model.
 
-Policy runner and gRPC inference servers. The runner is registered with
-rosetta on the rosetta.policy_runners entry-point group, name 'lerobot'. The
-dataset writer is in lerobot_dataset_rosetta. Deliberately NOT named with a 'lerobot_robot_*'/
+The model (:mod:`.model`, registered as ``lerobot`` under
+``rosetta.policy_models``) loads a LeRobot checkpoint and predicts action
+chunks, in ``inference_node``. The robot side that plays them is core's
+chunk runner (:mod:`rosetta.policies.chunk_runner`), so this package is
+needed only where the model runs. The dataset writer is in
+lerobot_dataset_rosetta. Deliberately NOT named with a 'lerobot_robot_*'/
 'lerobot_teleoperator_*' prefix so LeRobot's register_third_party_plugins()
 does not import it; the LeRobot-discovered Robot plugin lives in
 lerobot_robot_rosetta.
 
-Import from the submodules. This module imports nothing, so the inference
-servers (``python -m lerobot_rosetta.policy_server``) load without ROS and can
-run on a GPU host that has none.
+Import from the submodules. This module imports nothing, and the model
+imports no ROS.
 """

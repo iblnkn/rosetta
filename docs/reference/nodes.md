@@ -1,8 +1,8 @@
 # Nodes
 
-The `rosetta_ros` package installs four executables. Three are nodes and are
-described on this page: `episode_recorder_node`, `policy_runner_node` and
-`episode_keyboard_node`. The fourth, `rosetta_port`, ports bags into datasets
+The `rosetta_ros` package installs five executables. Four are nodes and are
+described on this page: `episode_recorder_node`, `episode_keyboard_node`,
+`policy_runner_node` and `inference_node`. The fifth, `rosetta_port`, ports bags into datasets
 and has its own page, [rosetta_port](rosetta-port.md). The human-in-the-loop
 manager, `hil_episode_manager_node`, is in
 [`rosetta_ros_hil`](https://github.com/iblnkn/rosetta/tree/main/robots/ros/rosetta_ros_hil).
@@ -213,24 +213,29 @@ and one service client, for `delete_last_bag`.
 ## policy_runner_node
 
 Runs a policy on the live robot through a policy runner. Node name
-`policy_runner`. Launch file `policy_runner_launch.py`.
+`policy_runner`. Launch file `policy_runner_launch.py`, which also starts the
+[inference_node](#inference_node) the runner asks for actions. The default
+runner, `chunk`, needs no policy framework on the machine it runs on.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `contract_path` | string | `""` | Contract file. Empty resolves it from `pretrained_name_or_path`, as in [Contract fallback](#contract-fallback). The launch argument defaults to empty, which keeps the params-file value. Read-only. |
-| `pretrained_name_or_path` | string | `""` | Checkpoint, a local path or a Hugging Face Hub repo ID. Read by the adapter and by the contract fallback. Read-only. |
-| `framework` | string | `lerobot` | Policy runner, by its name in the `rosetta.policy_runners` entry-point group. Read-only. |
-| `is_classifier` | bool | `false` | Publish the contract's `rewards` section as the output instead of `actions`. Read-only. |
-| `buffer_backends` | string | `""` | Comma-separated rosidl buffer backends that subscriptions accept, such as `cuda` (ROS 2 Lyrical and newer). A stream accepts them only when its decoder and every `apply` operator handle device memory (`sensor_msgs/msg/Image`, `tensor_msgs/msg/ExperimentalTensor` and `resize` do). Such values are decoded, and images resized, on their device. The LeRobot adapter copies each contract-sized image to the host once per frame, because LeRobot observations are numpy. Configure logs which streams accept device memory and why the others do not. Empty accepts host memory only. Read-only. |
+| `contract_path` | string | `""` | Contract file. Empty uses the `rosetta_contract.yaml` in the `pretrained_name_or_path` directory, as in [Contract from the checkpoint](#contract-from-the-checkpoint). The launch argument defaults to empty, which keeps the params-file value. Read-only. |
+| `pretrained_name_or_path` | string | `""` | Checkpoint, a local path or a Hugging Face Hub repo ID. With `contract_path` empty, the local directory its contract is read from. `policy_runner_launch.py` passes the same value to the inference node it starts, which loads the model. Read-only. |
+| `runner` | string | `chunk` | Policy runner, by its name in the `rosetta.policy_runners` entry-point group. `chunk` is core's chunk runner, which plays action chunks from the inference node whatever framework the model is. `classifier` is core's classifier runner, which publishes one reward per tick on the contract's `rewards` channels. Read-only. |
+| `buffer_backends` | string | `""` | Comma-separated rosidl buffer backends that subscriptions accept, such as `cuda` (ROS 2 Lyrical and newer). A stream accepts them only when its decoder and every `apply` operator handle device memory (`sensor_msgs/msg/Image`, `tensor_msgs/msg/ExperimentalTensor` and `resize` do). Such values are decoded, and images resized, on their device. The request to the inference node carries each image in host memory. Configure logs which streams accept device memory and why the others do not. Empty accepts host memory only. Read-only. |
 | `default_task` | string | `""` | Task used when a goal or service call leaves `task` empty. Read at each run start. |
 | `default_max_duration_s` | double | `0.0` | Seconds. Used when the goal's `max_duration_s` is zero or less. Zero or less runs until stopped. Read at each run start. |
 | `feedback_rate_hz` | double | `2.0` | Hz, 0.1 to 1000. Rate of action feedback and `~/status`. Read at each run start. |
-| `use_sim_time` | bool | `false` | Use the `/clock` time. The LeRobot adapter then paces observations and actions on it at the contract `fps`. |
+| `inference_timeout_s` | double | `5.0` | Seconds. The run ends with `error` when the inference node takes longer than this to reply, or when none is listening, on wall time. Declared when a runner opens its inference link at configure. Read at each request. |
 
 Launch arguments: `params_file`, `contract_path`,
-`pretrained_name_or_path`, `policy_type`, `policy_device`, `buffer_backends`,
-`server_address`, `launch_local_server`, `use_sim_time`, `output_prefix`,
-`log_level`, `configure`, `activate`.
+`pretrained_name_or_path`, `buffer_backends`, `launch_inference_node`,
+`inference_params_file`, `device`, `use_sim_time`, `output_prefix`,
+`log_level`, `configure`, `activate`. `launch_inference_node:=false` leaves
+the inference node out, for one started elsewhere with
+`inference_launch.py`. `device` and `inference_params_file` go to the
+inference node. With `pretrained_name_or_path` empty, the inference node gets
+the value from the runner's params files.
 
 | Name | Kind | Type |
 |---|---|---|
@@ -239,10 +244,13 @@ Launch arguments: `params_file`, `contract_path`,
 | `~/cancel_policy` | service | `std_srvs/srv/Trigger` |
 | `~/status` | publisher | `rosetta_interfaces/msg/RunPolicyStatus`, reliable, depth 10 |
 | `~/result` | publisher | `rosetta_interfaces/msg/RunPolicyResult`, reliable, transient-local, depth 1 |
-| action topics | publishers | The contract's `actions` topics, or its `rewards` topics with `is_classifier` |
+| action topics | publishers | The contract's `actions` topics, or its `rewards` topics when the runner's output is rewards (`classifier`) |
 | observation topics | subscriptions | The contract's `observations` topics |
+| `<inference_node>/request` | publisher | `rosetta_interfaces/msg/InferenceRequest`, reliable, depth 1. Chunk runner only |
+| `<inference_node>/reply` | subscription | `rosetta_interfaces/msg/InferenceReply`, reliable, depth 10. Chunk runner only |
 
-With the default namespace these are `/run_policy` and `/policy_runner/...`.
+With the default namespace these are `/run_policy`, `/policy_runner/...` and
+`/inference/request` and `/inference/reply`.
 Under `rosetta_ros_hil`'s `hil_launch.py` the runner is in namespace
 `robot_policy`, so the action is `/robot_policy/run_policy`.
 
@@ -266,49 +274,153 @@ The run ends with `termination_reason`:
 - `error` when the adapter raised or reported a failure, with the detail in
   `message`.
 
-### Contract fallback
+### Contract from the checkpoint
 
-With an empty `contract_path`, configure reads `rosetta_contract.yaml` from the
-`pretrained_name_or_path` directory. `rosetta-lerobot-train` copies the
-contract there, and a copy placed by hand works the same. Only a local
-checkpoint directory is looked in: a Hub repo ID never is. With no such file,
-configure fails with `contract_path parameter required`. A non-empty `contract_path` is
-used as given and never compared with the checkpoint's contract.
+With an empty `contract_path`, configure uses the `rosetta_contract.yaml` in
+the `pretrained_name_or_path` directory and logs `Using the contract found in
+the checkpoint: <path>`. `rosetta-lerobot-train` writes that file into each
+checkpoint, and a copy placed by hand works the same. Only that directory is
+looked in: a Hub repo ID is never fetched, and no dataset is looked up. A
+directory without the file fails configure with `contract_path parameter
+required: no rosetta_contract.yaml in pretrained_name_or_path='<value>'`,
+before any runner is loaded. A non-empty `contract_path` must give the policy
+the same frames as the checkpoint's contract when the checkpoint has one: the
+same fps, and for each observation and action stream the same key, dtype,
+shape and `apply`. Channels, select names and alignment may differ, so a
+policy runs on another robot or controller. Otherwise each run ends before
+anything moves, with `The model was trained on a contract that gives it other
+frames than this one`.
 
-### LeRobot adapter parameters
+### Chunk runner parameters
 
-The `lerobot` adapter declares these at configure, so `ros2 param list` shows
+The `chunk` runner declares these at configure, so `ros2 param list` shows
 them only on a configured node. A value from the launch layers takes effect
-when the adapter declares the parameter. The second column is the adapter's
-default and the third is what `params/policy_runner.yaml` sets.
+when the runner declares the parameter. The `chunk.*` parameters are the
+action queue's. The reply timeout is the node's `inference_timeout_s`.
+`params/policy_runner.yaml` sets the same values.
 
-| Parameter | Adapter default | Params file | Meaning |
+| Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `pretrained_name_or_path` | `""` | `iblnk/act-turtlebot3_demo` | Checkpoint. Empty starts the server without a model, which then loads on the first run. With `is_classifier`, a `reward_classifier` checkpoint. |
-| `policy_type` | `""` | `""` | Policy type sent to the server, one of LeRobot's `SUPPORTED_POLICIES` (0.6.1: `act`, `smolvla`, `diffusion`, `tdmpc`, `vqbet`, `pi0`, `pi05`, `groot`). Empty reads it at configure from the checkpoint's `config.json`, or uses `reward_classifier` with `is_classifier`. A checkpoint the runner cannot read fails configure, so set it when the checkpoint exists only on a remote server. The Rosetta servers load the type the checkpoint records and ignore this value. Read-only. |
-| `policy_device` | `cuda` | `cuda` | Torch device, such as `cuda`, `cuda:1`, `mps`, `xpu`, `cpu`. Sent to the server unchanged. The server resolves it on its own machine: a backend that machine lacks falls back to `cpu` with a warning in the server log, and a name LeRobot does not know is passed through. Empty fails each run with `policy_device cannot be empty`. Read-only. |
-| `server_address` | `127.0.0.1:8080` | `127.0.0.1:8080` | `host:port` of the policy server. Read-only. |
-| `launch_local_server` | `true` | `true` | Start a policy server on `server_address` at configure. Read-only. |
-| `server_startup_timeout_sec` | `120.0` | `120.0` | Seconds configure waits for the local server to accept connections. The server loads the model before it listens, so this covers the model load and any download. Read-only. |
-| `actions_per_chunk` | `50` | `30` | Actions requested per inference. Read at each run start. |
-| `chunk_size_threshold` | `0.5` | `0.95` | Fraction, 0 to 1. Queue fill at which the next observation is sent. Read at each run start. |
-| `aggregate_fn_name` | `weighted_average` | `weighted_average` | How an overlapping chunk merges with the queue: `weighted_average` (0.3 old, 0.7 new), `latest_only`, `average`, `conservative` (0.7 old, 0.3 new). Read at each run start. |
+| `inference_node` | string | `inference` | The inference node to ask for actions. A relative name resolves in this node's namespace. Read-only. |
+| `chunk.refill_seconds` | double | `0.5` | Seconds. The next chunk is requested when this many seconds of actions are left, and never later than the slowest of the last ten request round trips before the queue runs out. Read at each run start. |
+| `chunk.starvation_grace_s` | double | `1.0` | Seconds. When the queue runs out, the runner publishes each action channel's `safety` command and waits this long for a new chunk before the run ends with `error`. Read at each run start. |
 
-The adapter refuses a contract at configure when it has more than one
-numeric observation key, more than one action key, or a numeric stream
-without `select`. LeRobot's live path merges all numeric values into one
-`observation.state` and one `action`, and names them from `select`.
+The runner refuses a contract at configure when it has more than one action
+key: a chunk is one action vector per step.
 
-The local server runs `lerobot_rosetta.policy_server`, or
-`lerobot_rosetta.classifier_server` with `is_classifier`. It writes to the
-node's own stdout and stderr. `policy_runner_launch.py` starts the node with
-`output: both`, so the server's output shows in the terminal and is kept in
-the launch's log directory (`~/.ros/log/<run>/launch.log` by default). A
-server that exits during startup fails configure, with its output just before
-the error. A server
-that died is started again at the next run. Cleanup and shutdown stop it. A
-run that cannot reach the server ends with `Failed to connect to policy
-server at <server_address>`.
+A delivered chunk drops the rows that already played since its observation
+was taken and replaces the rest of the queue. A chunk that is entirely in
+the past is ignored and the old plan keeps playing. Observations go to the inference node under the
+contract's keys, the feature names `rosetta_port` wrote and the checkpoint
+trained on. Images go as HWC uint8 RGB, numeric keys as float32 vectors, and
+string keys are left out. The model checks the names and shapes against the
+checkpoint.
+
+A run ends with `termination_reason: error` and one of these messages:
+
+- `No inference node is listening on <inference_node>/request` when no
+  inference node subscribes within `inference_timeout_s`.
+- `No reply from <inference_node> within <timeout> s` when the node is there
+  and does not reply within `inference_timeout_s`.
+- `Inference failed: <error>` when the inference node reports an error, such
+  as `ValueError: Observation shape/dtype differs from the serving contract:
+  observation.images.top.` for an image of another size than the checkpoint's.
+- `The model's actions are (<steps>, <width>), but the contract's <key> has
+  <n> components: <names>` when the checkpoint's action width differs from
+  the contract's.
+- `Out of actions for more than <grace> s` when the queue stays empty past
+  `chunk.starvation_grace_s`, or `Out of actions` the moment it
+  runs dry when the grace is 0.
+- `The model's chunk must be (steps, action_dim) with finite values and 0 <
+  execution_steps <= steps; got shape <shape> and execution_steps <n>`.
+
+### Classifier runner
+
+The `classifier` runner publishes the contract's `rewards` section instead of
+its `actions`: each tick sends the current observation to the inference node
+and publishes the one reward it gets back. There is no queue, so a slow model
+stalls the tick, bounded by `inference_timeout_s`. It declares
+`inference_node` and nothing else. It refuses a contract with more than one
+reward key at configure, and a run ends with `error` on the link messages
+above, on `Inference failed: <error>`, on an action width that differs from
+the reward's, or on `The model answered with a chunk of <n> steps; a
+classifier answers one reward per observation` when the model is not a
+classifier.
+
+## inference_node
+
+Runs a trained model for a policy runner, one request at a time. Node name
+`inference`. Launch file `inference_launch.py`, which `policy_runner_launch.py`
+includes. The node has no contract and no robot topics.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `framework` | string | `lerobot` | Policy model, by its name in the `rosetta.policy_models` entry-point group. Read-only. |
+| `pretrained_name_or_path` | string | `""` | Checkpoint, a local path or a Hugging Face Hub repo ID. Loaded at configure. Read-only. |
+| `use_sim_time` | bool | `false` | Use the `/clock` time. |
+
+Launch arguments: `inference_params_file`, `pretrained_name_or_path`,
+`device`, `use_sim_time`, `log_level`, `configure`, `activate`. `device` sets
+`model.device`.
+
+| Name | Kind | Type |
+|---|---|---|
+| `~/request` | subscription | `rosetta_interfaces/msg/InferenceRequest`, reliable, depth 1 |
+| `~/reply` | publisher | `rosetta_interfaces/msg/InferenceReply`, reliable, depth 10 |
+| `~/capabilities` | publisher | `rosetta_interfaces/msg/InferenceCapabilities`, reliable, transient-local, depth 1 |
+
+With the default namespace these are `/inference/request`,
+`/inference/reply` and `/inference/capabilities`.
+
+At configure the node latches the model's capabilities on `~/capabilities`,
+with the contract the checkpoint was trained on when the model reports one
+(`lerobot` reads the `rosetta_contract.yaml` in the checkpoint directory, or
+in a Hub checkpoint's snapshot). The node reads no contract itself. At the start
+of each run the policy runner reads them, logs `Running <description>`, and
+ends the run with an error before anything moves when the model asks for more
+than one observation frame, or
+was trained on a contract that gives other frames than the runner's (the fps,
+or a stream's key, dtype, shape or `apply`). With no capabilities within
+`inference_timeout_s`, the run ends naming the topic.
+
+Configure loads the model and warms it up. The node predicts on its own
+thread, one request at a time. A request that arrives while the model is busy
+replaces any request still waiting, and the one it replaces is answered at
+once with the error `superseded by request <id> before the model took it`. A
+request from a new session (one run of a runner) resets the model first. A
+request that arrives while the node is not active, or whose prediction
+finishes after the node was deactivated, is answered with the error `the
+inference node is <state>, not active`, so the run ends at once rather than
+at its reply timeout. A request that fails gets a reply carrying the error,
+and the node keeps serving. A failure outside the model, such as a reply that
+can't be published, is logged, and the node keeps serving. Cleanup and shutdown wait for
+a request being predicted before releasing the model.
+
+### LeRobot model parameters
+
+The `lerobot` model declares these at configure, under LeRobot's names.
+`params/inference.yaml` sets the same values.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `model.device` | string | `cuda` | Torch device, such as `cuda`, `cuda:1`, `mps`, `xpu`, `cpu`. A backend this machine lacks falls back to `cpu` with a warning, and a name LeRobot does not know is passed through. Read-only. |
+| `model.revision` | string | `""` | Hub revision of the checkpoint. Empty uses the default branch. Read-only. |
+| `model.tf32` | bool | `true` | Allow TF32 matrix multiplies and convolutions on Ampere and newer GPUs. Read-only. |
+| `execution.n_action_steps` | int | `0` | Actions of each predicted chunk to play. 0 uses the checkpoint's own `n_action_steps`, and a value above its `chunk_size` fails configure. Chunk mode only: set with `execution.rtc_mode`, it fails configure. Read-only. |
+| `execution.rtc_mode` | string | `""` | Predict each chunk with LeRobot's real-time chunking, continuing the plan the request carries. `guided` works with any policy whose `supports_rtc()` is true. `trained` needs a checkpoint trained with `rtc_training_max_delay` above 0, and the delay is capped at it. A checkpoint that can do neither fails configure with `Unsupported execution mode; policy declares (<ExecutionMode.CHUNK: 'chunk'>,).` Each chunk is the whole prediction horizon. Empty predicts plain chunks. Read-only. |
+| `execution.rtc_horizon` | int | `10` | Queued actions each RTC chunk continues, LeRobot's `rtc.execution_horizon`. Read-only. |
+
+The model's inputs come from the checkpoint's `config.json`: one feature per
+`input_features` entry, an image as HWC uint8 RGB at the size it was trained
+on. A request whose feature names or shapes differ is refused by name. The
+model also takes features in device memory. LeRobot's Python log records go
+to the node's logger, so they reach `/rosout` and the launch log.
+
+### Reward classifier checkpoints
+
+A checkpoint whose `config.json` has `type: reward_classifier` answers each
+request with one reward instead of a chunk. Its images are scaled to 0 to 1,
+resized to the size it was trained on, and thresholded at 0.5.
 
 ## Nodes inside the LeRobot plugins
 
@@ -324,5 +436,4 @@ The robot plugin's node subscribes to the observation topics and publishes the
 action topics. The teleop plugin's node subscribes to the `teleop` input and
 events topics and publishes the feedback topics. Neither node has Rosetta
 services or actions, only the standard lifecycle, parameter and logger
-services. Inside `policy_runner_node`, the robot
-plugin uses the runner's node and starts none of its own.
+services.

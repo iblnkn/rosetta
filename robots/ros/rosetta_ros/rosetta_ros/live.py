@@ -182,13 +182,13 @@ class RosConnection:
     def send_safety_action(self) -> None:
         self._live().bridge.send_safety_action()
 
-    def reset_state(self) -> None:
-        self._live().bridge.reset_state()
-
     # Connection.
 
     def events(self) -> dict[str, bool]:
         return self._live().events()
+
+    def reset_state(self) -> None:
+        self._live().bridge.reset_state()
 
     def close(self) -> None:
         # Deactivating sends the safety action. trigger_* runs on the calling

@@ -102,15 +102,17 @@ ros2 launch rosetta_ros policy_runner_launch.py \
     use_sim_time:=true
 ```
 
-Wait for `Policy server ready on 127.0.0.1:8080`, then
-`Configured: contract=..., framework=lerobot`. Two other lines tell you
-something went differently:
+The launch starts the policy runner and an inference node that holds the
+model. Wait for `Configured: contract=..., runner=chunk` from the runner
+and `Loaded francocipollone/rospai_act_sim_arm101_place_cubes_on_tray on
+cuda` from the inference node. Two other lines tell you something went
+differently:
 
-- `Requested policy device 'cuda' but the requested backend is unavailable; using 'cpu' instead.`
-  The machine has no usable NVIDIA GPU. The policy runs on the CPU.
-- `Policy server failed to start within 120.0s` ends the configure. The
-  first download took longer than the demos params file allows. Run the
-  launch command again.
+- `Device 'cuda' is unavailable on this machine; using 'cpu'`. The machine
+  has no usable NVIDIA GPU. The policy runs on the CPU.
+- `No inference node is listening on /inference/request` ends a goal sent
+  before the model finished loading. Wait for the `Loaded` line and send it
+  again.
 
 In another `pixi shell`, send a goal with the task the bags were
 recorded with:
@@ -176,7 +178,7 @@ lerobot-train \
     --job_name=act_tutorial \
     --policy.device=cuda \
     --policy.push_to_hub=false \
-    --wandb.enable=false \
+    --trackio.enable=false \
     --steps=3000 \
     --batch_size=32 \
     --save_freq=1500 \
@@ -188,8 +190,7 @@ The checkpoint ends up at
 
 ## 7. Deploy your policy
 
-Stop the policy runner from step 4 with Ctrl+C. It can print a
-`KeyboardInterrupt` traceback while it stops the policy server. Reset the
+Stop the policy runner from step 4 with Ctrl+C. Reset the
 cubes as in step 4, then start the runner again on your checkpoint:
 
 ```bash

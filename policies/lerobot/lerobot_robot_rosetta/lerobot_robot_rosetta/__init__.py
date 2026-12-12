@@ -21,8 +21,8 @@ to LeRobot's Robot interface. It is auto-discovered by LeRobot via the
 `register_third_party_plugins()` mechanism when the package name starts with
 `lerobot_robot_`.
 
-The rosetta-side LeRobot backend (dataset writer, policy runner, inference
-servers) lives in the `lerobot_rosetta` package.
+The rest of Rosetta's LeRobot support is the dataset writer in
+`lerobot_dataset_rosetta` and the policy model in `lerobot_rosetta`.
 
 Usage:
     # Auto-discovered when using LeRobot - just specify type in config:
@@ -34,6 +34,9 @@ Usage:
     from lerobot_robot_rosetta import Rosetta, RosettaConfig
 """
 
+# One of two rosetta packages whose __init__ imports: LeRobot's
+# register_third_party_plugins() imports this package by name, and importing
+# config_rosetta is what registers the `rosetta` robot type.
 from .config_rosetta import RosettaConfig
 from .rosetta import Rosetta
 

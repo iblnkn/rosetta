@@ -24,6 +24,12 @@ Forthcoming
   ``lerobot-train`` checkpoint takes a copy by hand or ``contract_path``.
   ``sidecar`` keeps ``LEROBOT_CONTRACT_SIDECAR_PATH`` and
   ``READER_DATASET_NAMESPACE``.
+* Requires ``lerobot[training]>=0.7,<0.8``. LeRobot 0.7 replaces Weights &
+  Biases with Trackio, so pass ``--trackio.enable=false`` where
+  ``--wandb.enable=false`` went.
+* ``rosetta-lerobot-train`` refuses ``--rosetta.shuffle=block`` with an eval
+  split while it reads its arguments, before LeRobot's own check names a
+  ``--dataset.streaming`` the user never typed.
 * ``LeRobotView`` serves any ``rosetta.data.readers.FrameReader`` as a LeRobot
   training dataset: each policy's windows, ``<key>_is_pad``, task and index
   columns, and metadata with the reader's stats. It is read by index, as a

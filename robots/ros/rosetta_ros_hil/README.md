@@ -24,10 +24,11 @@ ros2 launch rosetta_ros_hil hil_launch.py \
 ```
 
 `hil_launch.py` includes `rosetta_ros`'s `policy_runner_launch.py` (in
-namespace `robot_policy`, its output under `/hil/policy`) and
-`episode_recorder_launch.py`, and starts the manager next to them. With
-`enable_reward_classifier:=true` it includes the policy runner a second time,
-as a classifier in namespace `reward_classifier`. Run `--show-args` for every
+namespace `robot_policy`, its output under `/hil/policy`), which starts the
+policy runner and its inference node, and `episode_recorder_launch.py`, and
+starts the manager next to them. With `enable_reward_classifier:=true` it
+includes the policy runner a second time, as a classifier with its own
+inference node in namespace `reward_classifier`. Run `--show-args` for every
 argument.
 
 Start an episode, take over with the `is_intervention` button, and end it

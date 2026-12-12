@@ -28,7 +28,7 @@ instead of ``--dataset.repo_id``::
   argument. Rerun's are ``catalog_url``, ``dataset``, ``token``, ``segments``
   (comma-separated), ``manifest``, ``shuffle`` and ``shuffle_buffer``.
 
-LeRobot 0.6.1 has no hook for another dataset, so this runs LeRobot's own
+LeRobot 0.7 has no hook for another dataset, so this runs LeRobot's own
 ``lerobot_train.main()`` with two of its functions replaced:
 ``make_train_eval_datasets`` returns a :class:`~.view.LeRobotView` over the
 reader, and ``save_checkpoint`` also copies the contract into each
@@ -82,6 +82,12 @@ def _has_flag(argv: list[str], flag: str) -> bool:
     return any(arg == flag or arg.startswith(flag + "=") for arg in argv)
 
 
+def _flag_value(argv: list[str], flag: str) -> str | None:
+    """The value of the last ``flag=value`` in ``argv``, or None."""
+    values = [arg.split("=", 1)[1] for arg in argv if arg.startswith(flag + "=")]
+    return values[-1] if values else None
+
+
 def _reader_options(cls: type, options: dict[str, str], cfg: Any) -> dict[str, Any]:
     """The reader's keyword options, plus ``num_workers`` when it takes one (Rerun's manifest must match)."""
     accepted = inspect.signature(cls).parameters
@@ -105,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"Contract not found: {contract}")
     missing = [name for name in PATCHED if not hasattr(lerobot_train, name)]
     if missing:
-        raise SystemExit(f"This LeRobot's lerobot_train has no {missing}; rosetta-lerobot-train needs lerobot<0.6.2.")
+        raise SystemExit(f"This LeRobot's lerobot_train has no {missing}; rosetta-lerobot-train needs lerobot 0.7.")
 
     if not _has_flag(rest, "--dataset.repo_id"):
         rest.append(f"--dataset.repo_id={READER_DATASET_NAMESPACE}/{reader_name}")
@@ -113,6 +119,13 @@ def main(argv: list[str] | None = None) -> None:
     # sampler: streaming an indexed view would train in episode order.
     streams = options.get("shuffle") == "block"
     if streams:
+        # Checked here, before LeRobot's own check names a --dataset.streaming
+        # the user never typed.
+        if _flag_value(rest, "--dataset.eval_split") not in (None, "0", "0.0"):
+            raise SystemExit(
+                "--rosetta.shuffle=block streams, and streaming has no eval split. Pass --dataset.eval_split=0, "
+                "or drop --rosetta.shuffle=block to read by index."
+            )
         rest = [a for a in rest if not a.startswith("--dataset.streaming")]
         rest.append("--dataset.streaming=true")
     elif any(a.startswith("--dataset.streaming") and not a.endswith("=false") for a in rest):
@@ -126,11 +139,6 @@ def main(argv: list[str] | None = None) -> None:
 
         from .view import LeRobotStreamView, LeRobotView, train_eval_views
 
-        if streams and cfg.dataset.eval_split > 0:
-            raise ValueError(
-                "--rosetta.shuffle=block streams, and streaming has no eval split. Pass --dataset.eval_split=0, "
-                "or drop --rosetta.shuffle=block to read by index."
-            )
         if streams and cfg.dataset.episodes is not None:
             raise ValueError(
                 "--rosetta.shuffle=block streams every episode; drop --dataset.episodes, or drop "

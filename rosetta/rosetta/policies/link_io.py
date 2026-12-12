@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 
+from ..arrays import to_host
 from ..contract.schema import parse_contract
 from ..contract.sidecar import frame_digest
 from ..errors import ContractValidationError
@@ -53,17 +54,18 @@ def declare_inference_node(host) -> str:
 
 
 def model_features(frame: dict, categories: dict[str, str]) -> dict[str, Any]:
-    """The frame as model features: images as they are, numbers as float32 vectors.
+    """The frame as model features: images as they are, numbers as float32 vectors on the host.
 
     ``categories`` maps each observation key to its category. String keys
-    don't travel; a checkpoint that wants one says so by name.
+    don't travel; a checkpoint that wants one says so by name. A number in
+    device memory is copied to the host first.
     """
     features = {}
     for key, category in categories.items():
         if category == "image":
             features[key] = frame[key]
         elif category == "numeric":
-            features[key] = np.asarray(frame[key], dtype=np.float32).ravel()
+            features[key] = np.asarray(to_host(frame[key]), dtype=np.float32).ravel()
     return features
 
 

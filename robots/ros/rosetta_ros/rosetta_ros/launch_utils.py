@@ -60,7 +60,7 @@ def contract_output_remaps(contract_path: str, prefix: str) -> list[tuple[str, s
     """Remaps that move every topic a policy runner can publish under ``prefix``.
 
     Those are the contract's action and reward topics: a runner publishes one
-    or the other (rewards when ``is_classifier`` is set), and a remap for a
+    or the other (rewards for the classifier runner), and a remap for a
     topic a node never uses has no effect, so both are remapped. Use it to put
     something between the runner and the robot, such as a mux. An empty
     ``prefix`` returns no remaps, and a prefix needs an explicit ``contract_path``.

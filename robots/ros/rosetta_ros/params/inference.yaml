@@ -1,0 +1,44 @@
+# Inference Node Parameters (the model of a policy run)
+# This file is the source of truth for node configuration.
+#
+# Usage:
+#   ros2 launch rosetta_ros inference_launch.py
+#
+# Override at launch (launch-arg form):
+#   ros2 launch rosetta_ros inference_launch.py pretrained_name_or_path:=/path/to/model device:=cpu
+#
+# Or when running the node directly:
+#   ros2 run rosetta_ros inference_node --ros-args --params-file <this file> \
+#       -p pretrained_name_or_path:=/path/to/model
+
+inference:
+  ros__parameters:
+    # The policy model to load, by its rosetta.policy_models name.
+    framework: "lerobot"
+
+    # Path to trained model (local path or HuggingFace repo_id). Required:
+    # set it here, in a params file or as a launch argument. A reward
+    # classifier checkpoint (config type reward_classifier) answers with a
+    # reward instead of a chunk of actions.
+    pretrained_name_or_path: ""
+
+    # LeRobot's model settings, under LeRobot's names.
+    model:
+      # "cuda", "xpu", "mps", "cpu", or specific like "cuda:0". One this
+      # machine lacks falls back to cpu, with a warning.
+      device: "cuda"
+      # Hub revision of the checkpoint. Empty = the default branch.
+      revision: ""
+      # TF32 matmuls and convolutions on Ampere and newer GPUs.
+      tf32: true
+
+    execution:
+      # Actions of each predicted chunk to play. 0 = the checkpoint's own
+      # n_action_steps. Chunk mode only.
+      n_action_steps: 0
+      # Continue the queued actions with LeRobot's real-time chunking (RTC):
+      # "guided" for any policy that supports RTC (pi0, pi0.5, SmolVLA, ...),
+      # "trained" for a checkpoint trained for it. Empty = plain chunks.
+      rtc_mode: ""
+      # Queued actions each RTC chunk continues.
+      rtc_horizon: 10

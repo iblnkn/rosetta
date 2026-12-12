@@ -61,7 +61,8 @@ Forthcoming
   compressed_depth_image_transport's ``16UC1`` and ``32FC1`` PNGs behind
   its header, with no return as NaN. A depth encoding on an RGB key, a
   colour encoding on a depth key, ``mono16``, and the ``rvl`` codec are
-  errors that name the fix. ``DepthEncodingNotSupported`` is gone.
+  errors that name the fix. ``DepthEncodingNotSupported`` is gone. The
+  inference request carries a float32 depth map as ``32FC1``.
 * A ``16UC1`` depth pixel of zero is no return (REP 118) and decodes to NaN,
   raw or as a PNG, as a ``32FC1`` image says it. A big-endian depth image
   decodes to the same metres, and one shorter than it declares raises
@@ -73,6 +74,12 @@ Forthcoming
   ``--vcodec``, ``--streaming-encoding`` and the writer-specific flags are
   gone. ``--format`` defaults to the one installed writer and is required
   when several are. ``write_dataset`` is ``rosetta.data.porting.write_dataset``.
+* The inference request transport carries the runner's arrays unchanged: a
+  3-D uint8 image travels as ``mono8``, ``rgb8`` or ``rgba8`` by its channel
+  count and comes back at that shape, a 1-D vector as float32, and any
+  other array is refused by name. It no longer runs images through the
+  robot interface's image decoder. The depth refusal in ``decoders.py``
+  cites Rosetta's own image rule, ``(height, width, 3)`` uint8, not LeRobot.
 * Breaking: ``iter_bag_frames(bag_dir, plan)`` takes an
   ``rosetta.frames.recording.EpisodePlan`` in place of ``specs``,
   ``warmup_keys``, ``task_topics`` and ``warn_empty_keys``; ``rosetta_port``
@@ -84,9 +91,47 @@ Forthcoming
   key ``rosetta.task``, beside ``rosetta.contract_yaml`` and
   ``rosetta.goal_id``. ``rosetta_port`` reads only ``rosetta.task`` (core's
   ``recording_task``); a bag recorded under ``lerobot.operator_prompt`` ports
-  with an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
-  ``BAG_TASK_KEY``, and ``provenance_entries`` and ``write_provenance`` take
-  ``task`` instead of ``prompt``.
+  with an empty task.
+* Breaking: ``policy_runner_node``'s ``is_classifier`` parameter is gone.
+  ``runner: classifier`` selects core's classifier runner, and the node
+  publishes the section the runner's ``output`` names.
+* Breaking: the chunk runner has three settings. ``chunk.refill_seconds``
+  and ``chunk.starvation_grace_s`` are the queue's (``inference.refill_seconds``
+  and ``inference.action_starvation_grace_s`` before), and the reply timeout
+  is the node's ``inference_timeout_s`` (``inference.action_timeout_s``
+  before), declared by the host and applied by the link on wall time. ``blend_steps``, ``blend_weight``,
+  ``blend_components`` and ``startup_timeout_s`` are gone.
+  ``params/policy_runner.yaml`` follows.
+* ``policy_runner_node`` resets the bridge at the start of every run, so a
+  run begins from fresh observations, an empty hold cache and a disarmed
+  action watchdog. Latched streams keep their value.
+* ``policy_runner_node`` with an empty ``contract_path`` reads
+  ``rosetta_contract.yaml`` from the ``pretrained_name_or_path`` directory
+  itself, and nowhere else: no Hub fetch, no walk to the training dataset,
+  and no inline-codec warning. A missing file fails configure with
+  ``contract_path parameter required: no rosetta_contract.yaml in
+  pretrained_name_or_path='<value>'``.
+* Breaking: ``policy_runner_node``'s ``framework`` parameter is ``runner``,
+  the name of a ``rosetta.policy_runners`` entry, and defaults to ``chunk``,
+  core's chunk runner. The robot side of a policy run needs no LeRobot
+  package: ``inference_node`` keeps ``framework`` (default ``lerobot``) and
+  is where the model's framework is installed.
+* **``inference_node``** runs a ``rosetta.policy_models`` model, one request
+  at a time, on ``~/request`` and ``~/reply``. It has no contract and no robot
+  topics. A request waiting behind a busy model is replaced by a newer one,
+  and the one replaced is answered at once with an error. A request the node
+  can't serve because it isn't active, on arrival or when its prediction
+  finishes, is answered with an error naming the node's state. A new session
+  resets the model, a failed request gets a reply carrying the error, and a
+  failure outside the model is logged while the node keeps serving. ``runner_host.RosRunnerHost``, the node's ``RunnerHost``, gives
+  a runner a link to it with ``inference_link``.
+* ``policy_runner_launch.py`` also starts the inference node, from the new
+  ``inference_launch.py``, and passes it the runner's
+  ``pretrained_name_or_path``. ``launch_inference_node:=false`` leaves it out,
+  ``device`` sets its ``model.device`` and ``inference_params_file`` its
+  params. Both nodes run with ``output="both"``. Breaking: the launch
+  arguments ``policy_type``, ``policy_device``, ``server_address`` and
+  ``launch_local_server`` are gone.
 * The launch files' autostart activates a node only after it configures, so
   ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when
@@ -114,9 +159,6 @@ Forthcoming
 * ``rosetta_port`` checks its arguments up front: a ``--contract`` that is not
   a file, a ``--raw-dir`` that is not a directory, an unknown ``--format`` and
   a bad shard are usage errors.
-* ``policy_runner_launch.py`` starts the runner with ``output="both"``, so
-  its output, and the policy server's, are kept in the launch's log directory
-  as well as shown.
 * A live connection whose ROS context is shut down outside ``close()`` (by
   ``rclpy.shutdown()`` on it, or by rclpy's signal handler in a process that
   installs one) raises on its next call instead of serving its last frames
@@ -132,10 +174,6 @@ Forthcoming
   on Lyrical and warned once per message.
 * Breaking: ``rosetta_port --framework`` is now ``--format``. It picks a
   dataset writer, and LeRobot's comes from the new ``lerobot_dataset_rosetta``.
-* Breaking: ``policy_runner_node`` with no ``contract_path`` runs on the
-  ``rosetta_contract.yaml`` in the ``pretrained_name_or_path`` directory and
-  looks nowhere else. It no longer follows a checkpoint to its training
-  dataset or to the Hub.
 * ``episode_recorder_node`` subscribes raw and writes each message's
   serialized bytes as received, with no deserialize and serialize per message.
 * Every lifecycle node spins on rclpy's single-threaded ``EventsExecutor``.
@@ -147,13 +185,16 @@ Forthcoming
 * ``goals.send_goal`` and ``goals.cancel_goal`` send and cancel goals on other
   action servers from inside a node's own work. A goal the server accepts
   after ``send_goal`` timed out is canceled when its response arrives.
-* ``params/policy_runner.yaml`` sets ``policy_type`` to empty, so the LeRobot
-  runner reads it from the checkpoint.
+* ``inference_node`` latches its model's capabilities on ``~/capabilities``
+  (``InferenceCapabilities``) at configure, with the contract the model
+  reports it was trained on. The node reads no contract itself.
 * Split out of ``rosetta``: the ROS 2 robot interface, its nodes, launch
   files, params, example contracts, ``rosetta_port`` and the node toolkit.
   Earlier history is in the ``rosetta`` changelog.
-* Registers the ``ros2`` robot interface (``Ros2Interface``).
-* ``RosParameterHost`` hosts a policy runner's settings as node parameters.
+* Registers the ``ros2`` robot interface (``interface.Ros2Interface``), and
+  ``live.RosConnection`` is what its ``connect`` opens for a framework that
+  hosts a run.
+* ``RosRunnerHost`` hosts a policy runner's settings as node parameters.
 * ``policy_runner_launch.py output_prefix:=`` publishes every contract action
   and reward topic under a prefix, with remaps from
   ``launch_utils.contract_output_remaps``.

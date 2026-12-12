@@ -58,7 +58,7 @@ def test_safety_action_sent_last_after_runner_stops(node):
 
 class _BrokenFeedbackRunner(FakeRunner):
     def feedback(self):
-        raise RuntimeError("adapter bug")
+        raise RuntimeError("runner bug")
 
 
 class _BrokenTeardownRunner(FakeRunner):
@@ -66,8 +66,8 @@ class _BrokenTeardownRunner(FakeRunner):
         raise RuntimeError("boom")
 
 
-def test_feedback_loop_logs_and_stops_on_adapter_error(rclpy_ctx, monkeypatch):
-    """An adapter whose feedback() raises ends the status thread (logged) rather
+def test_feedback_loop_logs_and_stops_on_runner_error(rclpy_ctx, monkeypatch):
+    """A runner whose feedback() raises ends the status thread (logged) rather
     than spinning on the error or publishing anything."""
     node = PolicyRunnerNode(parameter_overrides=[Parameter("feedback_rate_hz", value=50.0)])
     try:
@@ -82,7 +82,7 @@ def test_feedback_loop_logs_and_stops_on_adapter_error(rclpy_ctx, monkeypatch):
         assert handle.feedback == []
         (logged,) = errors
         assert "Feedback loop stopped" in logged
-        assert "adapter bug" in logged  # the traceback names the adapter's error
+        assert "runner bug" in logged  # the traceback names the runner's error
     finally:
         node.destroy_node()
 

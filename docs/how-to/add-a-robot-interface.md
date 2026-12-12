@@ -157,12 +157,13 @@ Running a robot takes more than loading contracts, all of it in your package:
   `sample_frame()` returns the current observation frame,
   `publish_frame(frame)` publishes one action frame, `warmed_up` is true once
   every observation stream has delivered a value, `send_safety_action()`
-  publishes the contract's safety action, `reset_state()` clears per-episode
-  state, and `clock` is the `RobotClock` the robot runs on. Any framework
-  adapter's `PolicyRunner` runs against it unchanged.
+  publishes the contract's safety action, and `clock` is the `RobotClock`
+  the robot runs on. Any framework's `PolicyRunner` runs against it
+  unchanged.
 - `connect`, which opens that bridge for a framework hosting the run itself
   and returns it as a `Connection`: a `FrameIO` plus `events()`, the latest
-  value of each event in the contract's teleop event map, and `close()`.
+  value of each event in the contract's teleop event map, `reset_state()`,
+  which clears per-episode state between episodes, and `close()`.
   With `use_sim_time`, the connection runs on the simulator's clock and its
   `clock` reports `simulated`.
 - A process that hosts a `PolicyRunner` on that bridge.

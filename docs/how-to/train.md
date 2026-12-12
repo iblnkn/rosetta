@@ -50,5 +50,5 @@ outputs/train/my_policy/checkpoints/last/pretrained_model
 trained on.
 
 The [LeRobot training guide](https://huggingface.co/docs/lerobot/il_robots#train-a-policy)
-covers the policy options, resuming, Weights and Biases logging, and uploading
-checkpoints to the Hub.
+covers the policy options, resuming, run tracking, and uploading checkpoints to
+the Hub.

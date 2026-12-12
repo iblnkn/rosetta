@@ -4,21 +4,37 @@ The ROS 2 robot interface for [Rosetta](https://github.com/iblnkn/rosetta).
 It connects Rosetta's core to a ROS 2 graph and registers as the `ros2` robot
 interface, the value a contract declares as `robot_interface: ros2`.
 
-It provides:
+It has two halves, which share a node toolkit.
+
+Recording writes bags of raw messages. The contract picks the topics, and
+nothing is decoded:
+
+- `episode_recorder_node` and `episode_keyboard_node`, with their launch files
+  and params files
+- `bag_topics`, which topics a bag gets and with what QoS, and
+  `bag_metadata`, the task, contract and goal id stored in each bag
+
+Frames apply the contract to ROS 2 messages, live and from bags, through
+Rosetta's core:
 
 - decoders and encoders for common sensor and command message types
 - `TopicBridge`, which samples subscriptions into frames and publishes actions
-- the nodes `episode_recorder_node`, `policy_runner_node` and
-  `episode_keyboard_node`, with their launch files and params files
+- `policy_runner_node` and `inference_node`, with their launch files and
+  params files
 - `rosetta_port`, which turns recorded bags into a dataset
-- example contracts in `contracts/`: `so_101.yaml`, `turtlebot3.yaml`, and
-  `stone.yaml`, the annotated tour of the contract format
+
+The node toolkit (`RosettaLifecycleNode`, `lifecycle`, `goals` and others) is
+what both halves' nodes, and apps such as
+[`rosetta_ros_hil`](../rosetta_ros_hil), build on. Example contracts are in
+`contracts/`: `so_101.yaml`, `turtlebot3.yaml`, and `stone.yaml`, the annotated
+tour of the contract format.
 
 Learning frameworks connect through dataset writers such as
 [`lerobot_dataset_rosetta`](../../../data/lerobot/lerobot_dataset_rosetta),
-which `rosetta_port` loads by name, and policy runners such as
+which `rosetta_port` loads by name, and policy models such as
 [`lerobot_rosetta`](../../../policies/lerobot/lerobot_rosetta), which
-`policy_runner_node` loads by name.
+`inference_node` loads by name. `policy_runner_node` runs core's chunk runner
+and needs no framework on its machine.
 
 ## Build
 

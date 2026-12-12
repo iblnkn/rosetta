@@ -5,12 +5,17 @@ project(rosetta_interfaces)
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 # Generate interfaces
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/ManageHILEpisode.action"
   "action/RecordEpisode.action"
   "action/RunPolicy.action"
+  "msg/InferenceCapabilities.msg"
+  "msg/InferenceReply.msg"
+  "msg/InferenceRequest.msg"
   "msg/ManageHILEpisodeResult.msg"
   "msg/ManageHILEpisodeStatus.msg"
   "msg/RecordEpisodeResult.msg"
@@ -20,7 +25,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/StartHILEpisode.srv"
   "srv/StartRecording.srv"
   "srv/StartPolicy.srv"
-  DEPENDENCIES action_msgs
+  DEPENDENCIES action_msgs builtin_interfaces sensor_msgs
 )
 
 if(BUILD_TESTING)

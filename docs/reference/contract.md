@@ -58,8 +58,8 @@ map, `(h, w, 1)` float32 in metres, and its source needs `range: [min, max]`,
 the distances in metres its statistics are binned on and a dataset's depth
 encoder quantizes within.
 
-With the `policy_runner_node` parameter `is_classifier` set, the runner
-publishes the policy output on the `rewards` channels instead of `actions`.
+With `policy_runner_node`'s `runner` parameter set to `classifier`, the runner
+publishes one reward per tick on the `rewards` channels instead of `actions`.
 See [Nodes](nodes.md).
 
 ## Source
@@ -124,9 +124,10 @@ when every action channel is `none`.
 
 Never put a position-controlled arm on `zeros`. Zero is a pose, and the arm
 moves there. `hold` carries the same risk until the first command is sent: a
-stop or deactivate before then has nothing to hold and sends zeros. The
-LeRobot `Robot` plugin sends the safety action and clears the held command at
-the end of every policy run, so this applies at the start of every episode.
+stop or deactivate before then has nothing to hold and sends zeros.
+`policy_runner_node` clears the held command at the start of every run, and
+the LeRobot `Robot` plugin on `reset()`, so this applies at the start of
+every episode.
 
 ### `qos`
 
@@ -184,8 +185,9 @@ zero. A stamp further ahead clears the buffer, as a clock reset.
 
 Warmup lasts until every observation source has a sample. Actions and
 record-only sources do not gate it. When porting, ticks during warmup are
-skipped. Live, the LeRobot `Robot` plugin waits up to 5 s for warmup, then
-carries on with a warning.
+skipped. Live, `policy_runner_node` sends no request until warmup holds, and
+the LeRobot `Robot` plugin's `connect()` waits `warmup_timeout_s` (default
+5 s) for it, then closes the robot and raises.
 
 After warmup, a source with no sample at a tick is zero-filled: numeric zeros
 at its width, a black image at its size, or an empty string.
@@ -330,8 +332,9 @@ observation.state:
 - An empty list is an error.
 
 The LeRobot live path accepts one numeric observation key, one action key, and
-no numeric source without `select`, which includes a source with `shape`. The policy runner checks this at
-configure and the LeRobot `Robot` plugin at connect, not at load. See
+no numeric source without `select`, which includes a source with `shape`. The
+LeRobot `Robot` plugin checks this at connect, not at load, and the policy
+runner refuses a second action key at configure. See
 [About the contract](../explanation/design.md#one-numeric-key-on-the-live-path).
 
 ## Tasks
@@ -446,8 +449,9 @@ These pass `load_contract` and fail later:
 | One topic declared with two different types. | Recorder configure, and every episode when porting. |
 | One topic declared with two different `qos`. | Recorder configure. |
 | An action type with a custom encoder but no decoder. | Every episode when porting. |
-| Two numeric observation keys, two action keys, or a numeric source without `select` (a `shape` source included), on the LeRobot live path. | Policy runner configure, or LeRobot `Robot` plugin connect. |
-| `is_classifier` with no `rewards` section. | Policy runner configure. |
+| Two numeric observation keys, two action keys, or a numeric source without `select` (a `shape` source included), on the LeRobot live path. | LeRobot `Robot` plugin connect. |
+| Two action keys for the chunk runner, or two reward keys for the classifier runner. | Policy runner configure. |
+| The classifier runner with no `rewards` section. | Policy runner configure. |
 
 ## Embedding
 

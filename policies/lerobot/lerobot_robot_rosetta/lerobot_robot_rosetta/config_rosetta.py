@@ -14,72 +14,17 @@
 # limitations under the License.
 
 """
-RosettaConfig: LeRobot RobotConfig that loads from contract YAML.
+RosettaConfig: a LeRobot ``RobotConfig`` that loads a Rosetta contract.
 
-Example contract (single topic per key):
-    robot_type: my_robot
-    fps: 30
-
-    observations:
-      - key: observation.state
-        topic: /joint_states
-        type: sensor_msgs/msg/JointState
-        selector:
-          names: [position.joint1, position.joint2]
-
-    actions:
-      - key: action
-        publish:
-          topic: /cmd_joint
-          type: sensor_msgs/msg/JointState
-        selector:
-          names: [position.joint1, position.joint2]
-
-Example contract (multiple topics aggregated to same key):
-    robot_type: mobile_manipulator
-    fps: 30
-
-    observations:
-      # Multiple topics with same key -> concatenated into single tensor
-      # Namespace is auto-derived from topic structure (arm, base)
-      - key: observation.state
-        topic: /arm/joint_states
-        type: sensor_msgs/msg/JointState
-        selector:
-          names: [position.j1, position.j2]
-
-      - key: observation.state
-        topic: /base/odom
-        type: nav_msgs/msg/Odometry
-        selector:
-          names: [twist.twist.linear.x, twist.twist.angular.z]
-
-    actions:
-      - key: action
-        publish:
-          topic: /arm/command
-          type: sensor_msgs/msg/JointState
-        selector:
-          names: [position.j1, position.j2]
-
-      - key: action
-        publish:
-          topic: /base/cmd_vel
-          type: geometry_msgs/msg/Twist
-        selector:
-          names: [linear.x, angular.z]
-
-    # Result: observation.state has names:
-    #   ["arm.position.j1", "arm.position.j2",
-    #    "base.twist.twist.linear.x", "base.twist.twist.angular.z"]
-    # Result: action has names:
-    #   ["arm.position.j1", "arm.position.j2", "base.linear.x", "base.angular.z"]
+``config_path`` names the contract YAML; its format is in
+``docs/reference/contract.md``. ``fps`` and ``id`` default to the contract's
+``fps`` and ``robot_type``. With ``is_classifier``, the contract's reward
+streams take the place of its actions.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from lerobot.robots.config import RobotConfig
 
@@ -101,18 +46,16 @@ class RosettaConfig(RobotConfig):
     config_path: str = ""
     fps: int | None = None
     is_classifier: bool = False
-    # Standalone mode only: the connection runs on the simulator's clock
-    # (ros2: /clock), and the adapter's sim pacing follows it. Injected mode
-    # inherits the host's clock instead.
+    # The connection runs on the simulator's clock (ros2: /clock), and the
+    # robot's pacing follows it.
     use_sim_time: bool = False
+    # connect() waits this long, on the robot's clock, for every observation
+    # stream to deliver, then closes the robot and raises.
+    warmup_timeout_s: float = 5.0
 
     _contract: Contract | None = field(default=None, init=False, repr=False)
     _observation_specs: list[ObservationStreamSpec] | None = field(default=None, init=False, repr=False)
     _action_specs: list[ActionStreamSpec] | None = field(default=None, init=False, repr=False)
-    _external_bridge: Any | None = field(default=None, init=False, repr=False)
-    # Optional threading.Event that releases a sim-paced wait blocked by a
-    # paused sim clock (set by the policy runner alongside _external_bridge).
-    _stop_event: Any | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         super().__post_init__()

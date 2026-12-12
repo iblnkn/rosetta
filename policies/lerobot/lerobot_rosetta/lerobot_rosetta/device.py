@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Policy-device resolution, done by the inference server on the host that runs the model."""
+"""Policy-device resolution, done by the inference node on the host that runs the model."""
 
 from collections.abc import Callable
 

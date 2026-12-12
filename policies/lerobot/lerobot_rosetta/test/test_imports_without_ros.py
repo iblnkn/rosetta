@@ -12,17 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The adapter imports no robot middleware: the robot side reaches it only through frames."""
+"""The model imports no robot middleware: inference requests are all it sees."""
 
 import subprocess
 import sys
 
+import pytest
+
 BLOCKED = ("rclpy", "rosidl_runtime_py", "rosetta_ros")
 
 
-def test_imports_with_ros_unavailable():
+@pytest.mark.parametrize("module", ["lerobot_rosetta.model"])
+def test_imports_with_ros_unavailable(module):
     # A None entry in sys.modules makes any import of that name raise ImportError.
     block = "; ".join(f"sys.modules[{name!r}] = None" for name in BLOCKED)
-    code = f"import sys; {block}; import lerobot_rosetta.policy_runner"
+    code = f"import sys; {block}; import {module}"
     proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr

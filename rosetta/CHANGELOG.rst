@@ -40,6 +40,24 @@ Forthcoming
   ``frame_digest`` hashes what a policy sees from a contract: the fps and each
   stream's key, dtype, shape and ``apply``, not its channel, select names or
   alignment.
+* **The chunk runner is core's.** ``rosetta.policies.chunk_runner.ChunkPolicyRunner``,
+  registered as ``chunk``, plays action chunks from a model behind an
+  ``InferenceLink``, for any framework whose model answers an
+  ``InferenceRequest``. ``rosetta.policies.chunking.ChunkScheduler`` decides
+  when to ask for a chunk, drops the rows of a delivered chunk that already
+  played and replaces the plan with the rest, opens each request with the
+  plan it carries (``ChunkRequest.plan``), holds the robot when the queue
+  runs dry, and ends the run when the hold outlasts its grace, in numpy on an
+  injectable clock. Its settings are ``chunk.refill_seconds`` and
+  ``chunk.starvation_grace_s``. It counts on the robot's clock, so a paused
+  simulator pauses the hold grace; only the reply timeout is wall time. A
+  request that fails for any other reason ends the run naming it. So a
+  ROS 2 machine runs the robot side of a policy with ``rosetta`` and
+  ``rosetta_ros`` alone.
+* **The classifier is its own runner.**
+  ``rosetta.policies.classifier_runner.ClassifierRunner``, registered as
+  ``classifier``, publishes one reward per tick on the contract's rewards and
+  refuses a model that answers with a chunk.
 * **Frame readers.** ``rosetta.data.readers.FrameReader`` applies the contract
   at training time. It serves samples from recordings by index, with the
   windows a trainer asks for (``Windows``), ``<key>_is_pad``, and task and
@@ -53,29 +71,36 @@ Forthcoming
   over contract frames (``count``, ``mean``, ``std``, ``min``, ``max`` and
   quantiles), per episode with ``sufficient_statistics`` and combined with
   ``merge_stats``.
+* **Breaking: three seams, and core in layers.** Core's modules sit in
+  layers: base modules, then ``rosetta.contract``, then ``rosetta.frames``,
+  then the seams ``rosetta.robots``, ``rosetta.data`` and
+  ``rosetta.policies``, which never import each other.
+  ``test/test_layering.py`` fails on an import that points up a layer,
+  crosses seams or closes a cycle. Entry-point group names are unchanged, so
+  registered plugins keep loading.
 * **Breaking: a declared public Python API.** The public modules and the
   names in each one's ``__all__`` are listed in
   ``docs/reference/python-api.md`` and pinned by ``test/test_public_api.py``;
-  every other module is internal.
-* **Breaking: three seams, and core in layers.** ``rosetta.policies`` held
-  both the offline ``DatasetWriter`` and the live ``PolicyRunner``. The writer
-  is now ``rosetta.data``. Core's modules sit in layers (base, contract,
-  frames, then the robots, data and policies seams, which never import each
-  other), and ``test/test_layering.py`` fails on an import that points up a
-  layer, crosses seams or closes a cycle. Entry-point group names are
-  unchanged, so registered plugins keep loading; imports move:
+  every other module is internal. A package's ``__init__`` imports nothing,
+  so each name has one import path, the module that defines it. Imports that
+  moved since 0.2.0:
 
   - ``DatasetWriter``: ``rosetta.data.protocols``.
     ``load_dataset_writer``, ``available_dataset_writers`` and
     ``DATASET_WRITER_GROUP``: ``rosetta.data.registry``.
-  - ``rosetta.contract.errors``: ``rosetta.errors``
-  - ``rosetta.contract.plugins``: ``rosetta.plugins`` (now public)
-  - ``rosetta.contract.operators``: ``rosetta.operators``
-  - ``rosetta.frames.arrays``: ``rosetta.arrays``
-  - ``register_decoder``, ``register_encoder``, ``DecoderFn``, ``EncoderFn``,
-    ``SUPPORTED_NUMERIC_DTYPES`` and ``CODEC_ENTRY_POINT_GROUP`` from
-    ``rosetta.frames.codecs``: ``rosetta.codecs``
-  - ``rosetta.frames.codecs.discover_codecs``:
+  - ``PolicyRunner``, ``RunnerFeedback`` and ``RunnerResult``:
+    ``rosetta.policies.protocols``. ``load_policy_runner``,
+    ``available_policy_runners`` and ``POLICY_RUNNER_GROUP``:
+    ``rosetta.policies.registry``. ``NodeLike`` is removed (see
+    ``RunnerHost`` below).
+  - ``rosetta.contract.errors``: ``rosetta.errors``.
+    ``rosetta.contract.plugins``: ``rosetta.plugins``.
+    ``rosetta.contract.operators``: ``rosetta.operators``.
+  - The codec registry (``register_decoder``, ``register_encoder``,
+    ``has_decoder``, ``has_encoder``, ``DecoderFn``, ``EncoderFn``,
+    ``SUPPORTED_NUMERIC_DTYPES``, ``CODEC_ENTRY_POINT_GROUP``) from
+    ``rosetta.frames.codecs``: ``rosetta.codecs``.
+    ``rosetta.frames.codecs.discover_codecs``:
     ``rosetta.contract.robot_interface.discover_codecs``.
   - ``rosetta.frames.naming``: ``rosetta.contract.naming``, which keeps
     ``IMAGE_KEY_PREFIX`` only. ``camera_name`` and ``sanitize_field_name``
@@ -83,10 +108,9 @@ Forthcoming
   - ``rosetta.robots.registry``: removed. ``load_robot_interface`` is in
     ``rosetta.robots.protocols``; ``ROBOT_INTERFACE_GROUP`` and
     ``available_robot_interfaces`` are in ``rosetta.contract.robot_interface``.
-  - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``
-  - ``rosetta.frames.layout.build_feature``: removed
-  - ``LEROBOT_CONTRACT_SIDECAR_PATH`` from ``rosetta.contract.sidecar``:
-    ``lerobot_dataset_rosetta.sidecar``.
+  - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``.
+    ``rosetta.frames.layout.build_feature`` is removed.
+  - ``LEROBOT_CONTRACT_SIDECAR_PATH``: ``lerobot_dataset_rosetta.sidecar``.
     ``find_contract_for_pretrained``, ``resolve_repo_file`` and
     ``scan_inline_codec_paths`` are removed with their Hub lookups:
     ``rosetta.contract.sidecar.checkpoint_contract(pretrained)`` returns the
@@ -95,10 +119,6 @@ Forthcoming
     drives a ``DatasetWriter`` over episodes of frames from any source, with
     per-episode failure isolation.
 
-  Registry lookups such as ``has_decoder`` no
-  longer run codec discovery; loading a contract still does. ``frames.resample``
-  is public. A missing writer or runner now reads ``No dataset writer 'x'`` or
-  ``No policy runner 'x'`` instead of ``No framework 'x'``.
 * **Breaking: the ROS 2 code moved to the new ``rosetta_ros`` package.**
   ``rosetta.robots.ros2.X`` is now ``rosetta_ros.X``, and the launch files,
   params, example contracts and the four executables moved with it
@@ -112,9 +132,11 @@ Forthcoming
   framework that hosts a run itself, and ``load_robot_interface`` checks for
   it. Breaking: a contract for an interface that isn't installed no longer
   loads; before, the checks were skipped when ROS wasn't installed.
-* **Breaking: ``PolicyRunner.setup(host, contract)``** takes a ``RunnerHost``
-  (``declare``, ``get``, ``logger``) instead of an rclpy node, so framework
-  adapters import no ROS. ``NodeLike`` is removed.
+* **Breaking: ``PolicyRunner.setup(host, contract)``** takes a
+  ``RunnerHost`` (``declare``, ``get``, ``logger``, ``inference_link``)
+  instead of an rclpy node, so a runner imports no ROS. A runner whose output
+  is the contract's rewards declares ``output = "rewards"``, and the host
+  publishes that section in place of the actions.
 * **The rules of an episode are core's.** ``rosetta.frames.recording`` holds
   the ``EpisodePlan`` a contract declares (recorded and policy streams, the
   warmup keys, the keys warned about when silent, the task topics, and what
@@ -130,6 +152,11 @@ Forthcoming
   channel's ``safety``. ``rosetta.frames.pacing.Ticks`` paces a loop at the
   contract's fps on the robot's clock, simulated or not. ``frames.resample``
   is public.
+* **``FrameIO`` is what a policy runner needs and nothing else.** It gains
+  ``clock``, a ``RobotClock`` that says whether the robot runs on a
+  simulator's clock, and ``reset_state`` moves to the new ``Connection``
+  (a ``FrameIO`` plus ``events``, ``reset_state`` and ``close``), which
+  ``RobotInterface.connect`` opens for a framework that hosts a run.
 * **Depth images.** An image key with ``dtype: depth`` is a ``(h, w, 1)``
   float32 depth map in metres; its source declares ``range: [min, max]`` in
   metres. Statistics bin a depth key on its range over 65536 bins
@@ -162,12 +189,14 @@ Forthcoming
   ``ros2 action`` cancel produced different terminal states for the same human
   gesture. The cancel services forward to the action server's own
   ``_action/cancel_goal``, so both paths end ``CANCELED``.
-* ``PolicyRunnerNode``'s stop hook moved from ``_signal_stop`` to
-  ``_unblock_stop``, which never runs while holding the work gate. It calls
-  ``runner.request_stop()``, a foreign framework call that could block.
 * ``RunnerFeedback.status`` removed along with the ROS feedback field it
   existed to fill (see ``rosetta_interfaces``), so adapters no longer invent an
   ``"executing"``/``"idle"`` label nothing reads.
+* Registry lookups such as ``has_decoder`` no longer run codec discovery;
+  loading a contract still does. A missing plugin reads
+  ``No dataset writer 'x' registered under entry-point group ...`` (or policy
+  runner, policy model, frame reader, robot interface) instead of
+  ``No framework 'x'``.
 * Core's docstrings say "message" and "dataset dtype" where they said "ROS
   message" and "LeRobot dtype": the vocabulary is LeRobot-compatible by
   choice, and the codecs take any interface's messages.

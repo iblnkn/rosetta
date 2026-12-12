@@ -71,7 +71,7 @@ def test_connect_subscribes_to_the_contract_events(teleop, ros):
 
 
 def test_double_connect_raises(teleop):
-    # lerobot device convention (and the robot adapter's behavior).
+    # lerobot device convention (and the robot plugin's behavior).
     teleop.connect()
     with pytest.raises(DeviceAlreadyConnectedError):
         teleop.connect()
