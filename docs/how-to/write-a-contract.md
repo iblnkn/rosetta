@@ -162,6 +162,30 @@ observation.state:
 Feature names get a prefix from each topic so they stay unique. This key
 becomes `arm.position.j1`, `arm.position.j2` and `gripper.gripper`.
 
+To name the parts yourself, give every source of the key a `group`. The
+group is the prefix instead of the topic, and it is what a framework that
+cuts the vector into parts calls that part. One topic can feed two groups:
+list it twice, once per group, with the `select` of each.
+
+```yaml
+observation.state:
+  - group: arm
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.j1, position.j2]
+  - group: gripper
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.gripper]
+```
+
+Give the action's sources the same groups, so each part has one name in the
+state and the action. Name each part for what it is, because some
+frameworks read the words. [Train a policy](train.md#name-the-parts-for-lerobot)
+lists LeRobot's rules, and
+[Naming the parts of a robot](../explanation/naming-parts.md) explains the
+design.
+
 ## Set the action's safety
 
 `safety` on an action channel is what the runner publishes when it stops

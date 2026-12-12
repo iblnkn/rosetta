@@ -1,3 +1,7 @@
+# The annotated tour of the contract format, named for the Rosetta Stone. No
+# robot has these topics: it uses every section and feature, each with a
+# comment saying what it demonstrates. Start from so_101.yaml or
+# turtlebot3.yaml for a real robot.
 robot_type: stone
 robot_interface: ros2
 fps: 30
@@ -23,21 +27,27 @@ observations:
     apply: [resize: [224, 224]]
 
   # demonstrates: shared-key concatenation (a list = ordered sources feeding
-  # one key), nested field selects, rad2deg operator, per-entry dtype
+  # one key), named groups (each source's part of the vector: the prefix of
+  # its feature names, and what a framework that cuts the vector into parts
+  # sees; the action's arm and gripper groups below are these two), nested
+  # field selects, rad2deg operator, per-entry dtype
   observation.state:
-    - channel: {topic: /arm/joint_states,
+    - group: arm
+      channel: {topic: /arm/joint_states,
                 type: sensor_msgs/msg/JointState,
                 qos: {reliability: best_effort, history: keep_last, depth: 50}}
       align: {strategy: hold, timeline: header}
       select: [position.shoulder_pan, position.shoulder_lift, position.elbow,
                position.wrist_pitch, position.wrist_roll, position.wrist_yaw]
       apply: [rad2deg]
-    - channel: {topic: /gripper/joint_states,
+    - group: gripper
+      channel: {topic: /gripper/joint_states,
                 type: sensor_msgs/msg/JointState,
                 qos: {reliability: best_effort, history: keep_last, depth: 50}}
       align: {strategy: hold, timeline: header}
       select: [position.gripper]
-    - channel: {topic: /odom, type: nav_msgs/msg/Odometry, dtype: float64,
+    - group: base
+      channel: {topic: /odom, type: nav_msgs/msg/Odometry, dtype: float64,
                 qos: {reliability: best_effort, history: keep_last, depth: 50}}
       align: {strategy: hold, timeline: header}
       select: [twist.twist.linear.x, twist.twist.angular.z]
@@ -69,11 +79,13 @@ observations:
 
 actions:
   # demonstrates: shared-key action splitting (the inverse of concatenation:
-  # one action vector sliced across channels in order), safety behaviors,
-  # inverse operator pipeline (rad2deg runs deg->rad on the way out), binary kind,
-  # custom encoder
+  # one action vector sliced across channels in order), named groups (the
+  # prefix of each source's feature names, and the part a framework that cuts
+  # the vector into parts sees), safety behaviors, inverse operator pipeline
+  # (rad2deg runs deg->rad on the way out), binary kind, custom encoder
   action:
-    - channel: {topic: /arm/joint_commands,
+    - group: arm
+      channel: {topic: /arm/joint_commands,
                 type: sensor_msgs/msg/JointState,
                 qos: {reliability: reliable, history: keep_last, depth: 10},
                 safety: hold}     # on stop/watchdog: republish last command (zeros if none sent yet)
@@ -81,7 +93,8 @@ actions:
       select: [position.shoulder_pan, position.shoulder_lift, position.elbow,
                position.wrist_pitch, position.wrist_roll, position.wrist_yaw]
       apply: [rad2deg]
-    - channel: {topic: /gripper/command, type: std_msgs/msg/Float64,
+    - group: gripper
+      channel: {topic: /gripper/command, type: std_msgs/msg/Float64,
                 qos: {reliability: reliable, history: keep_last, depth: 10},
                 encoder: "rosetta_ros.examples.stone_codecs:encode_gripper",
                 safety: hold}
@@ -113,8 +126,9 @@ tasks:
               qos: {reliability: best_effort, history: keep_last, depth: 1}}
 
 teleop:
-  # Role sections: input/events/feedback are fixed roles the teleoperator
-  # adapter consumes: no frame-key level, unlike the keyed sections above.
+  # Role sections: input/events/feedback are fixed roles a teleop consumer
+  # (the HIL manager, the LeRobot teleoperator plugin) reads: no frame-key
+  # level, unlike the keyed sections above.
   # demonstrates: teleop input, a list of independently-targeted sources.
   # Each entry names the action channel topic it drives via `target`
   # (validated at load time against every declared action topic); a teleop

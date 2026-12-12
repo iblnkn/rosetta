@@ -430,3 +430,28 @@ def test_single_teleop_input_gets_no_namespace():
     teleop = Teleop(input=(TeleopInputSource(source=_source("/leader"), target="/cmd"),), events=None, feedback=())
     (spec,) = _resolve(iter_teleop_input_specs, _contract(actions=[_entry("action", _source("/cmd"))], teleop=teleop))
     assert spec.namespace is None
+
+
+# ---------------------------------------------------------------------------
+# group: the author's namespace, in place of the one derived from the topic
+# ---------------------------------------------------------------------------
+
+
+def test_a_group_is_the_sources_namespace():
+    from dataclasses import replace
+
+    arm = replace(_source("/js", select=("a", "b")), group="arm")
+    gripper = replace(_source("/js", select=("g",)), group="gripper")
+    specs = _resolve(iter_observation_specs, _contract(observations=[_entry("observation.state", arm, gripper)]))
+    assert [(s.namespace, s.namespaced_names) for s in specs] == [
+        ("arm", ["arm.a", "arm.b"]),
+        ("gripper", ["gripper.g"]),
+    ]
+
+
+def test_a_group_prefixes_the_only_source_of_a_key_too():
+    from dataclasses import replace
+
+    only = replace(_source("/js", select=("a",)), group="arm")
+    (spec,) = _resolve(iter_observation_specs, _contract(observations=[_entry("observation.state", only)]))
+    assert spec.namespaced_names == ["arm.a"]

@@ -49,9 +49,12 @@ from rosetta.frames.resample import tick_ns
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
     JOINT_TRAJECTORY_FIELDS,
+    JOINT_TRAJECTORY_SPELLING,
     MULTIDOF_FIELDS,
     build_field_map,
     dot_set,
+    field_canonical,
+    joy_canonical,
     parse_joy_selector,
 )
 
@@ -222,7 +225,11 @@ def _require_full_field_coverage(
 # =============================================================================
 
 
-@register_encoder("sensor_msgs/msg/JointState", requires_select=True)
+@register_encoder(
+    "sensor_msgs/msg/JointState",
+    requires_select=True,
+    canonical=field_canonical(JOINT_STATE_FIELDS, default="position", msg_type="JointState"),
+)
 def _enc_joint_state(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """
     Encode to sensor_msgs/JointState.
@@ -264,6 +271,12 @@ def _enc_joint_state(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: i
     "trajectory_msgs/msg/JointTrajectory",
     requires_select=True,
     rows=True,
+    canonical=field_canonical(
+        JOINT_TRAJECTORY_FIELDS,
+        default="position",
+        msg_type="JointTrajectoryPoint",
+        spelling=JOINT_TRAJECTORY_SPELLING,
+    ),
 )
 def _enc_joint_trajectory(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """
@@ -317,7 +330,7 @@ def _enc_joint_trajectory(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_
 # =============================================================================
 
 
-@register_encoder("sensor_msgs/msg/Joy", requires_select=True)
+@register_encoder("sensor_msgs/msg/Joy", requires_select=True, canonical=joy_canonical)
 def _enc_joy(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """
     Encode to sensor_msgs/Joy.
@@ -366,7 +379,11 @@ def _enc_joy(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | Non
 # =============================================================================
 
 
-@register_encoder("control_msgs/msg/MultiDOFCommand", requires_select=True)
+@register_encoder(
+    "control_msgs/msg/MultiDOFCommand",
+    requires_select=True,
+    canonical=field_canonical(MULTIDOF_FIELDS, default="values", msg_type="MultiDOFCommand"),
+)
 def _enc_multidof_command(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """
     Encode to control_msgs/MultiDOFCommand.

@@ -78,6 +78,7 @@ class FakeConnection:
         self.closed = False
 
     def push(self, index: int, value: Any) -> None:
+        """Set spec ``index``'s latest value."""
         self._values[index] = value
 
     def set_event(self, name: str, value: bool) -> None:

@@ -43,6 +43,7 @@ from .plugins import load_entry_point_plugins
 __all__ = [
     "CODEC_ENTRY_POINT_GROUP",
     "SUPPORTED_NUMERIC_DTYPES",
+    "CanonicalFn",
     "DecoderFn",
     "EncoderFn",
     "Timed",
@@ -62,6 +63,10 @@ DecoderFn = Callable[[Any, Any], Any]
 :class:`~rosetta.contract.specs.ActionStreamSpec`. A ``device_capable`` decoder may also
 return a device array, and a message that carries several values in time
 (a trajectory) decodes to :class:`Timed`."""
+CanonicalFn = Callable[[str], str]
+"""``selector -> selector``: one spelling for every way a type's ``select``
+entry may name the same value (``j1`` and ``positions.j1`` as
+``position.j1``). Raises ``ValueError`` for a selector the type can't read."""
 EncoderFn = Callable[[np.ndarray, Any, int | None], Any]
 """``(action_vec, spec, stamp_ns) -> msg``, where ``spec`` is a
 :class:`~rosetta.contract.specs.ActionStreamSpec`. An encoder registered with
@@ -139,6 +144,10 @@ DECODER_DEVICE_CAPABLE: set[str] = set()
 ENCODERS: dict[str, EncoderFn] = {}
 ENCODER_REQUIRES_SELECT: set[str] = set()
 ENCODER_TAKES_ROWS: set[str] = set()
+CANONICAL: dict[str, CanonicalFn] = {}
+"""Each message type's one ``select`` spelling. It describes the message's
+fields, so a type has one whichever of its codecs gave it, and an override
+that gives none keeps it."""
 
 
 # =============================================================================
@@ -170,6 +179,7 @@ def register_decoder(
     override: bool = False,
     requires_select: bool = False,
     device_capable: bool = False,
+    canonical: CanonicalFn | None = None,
 ):
     """
     Register a decoder for a message type.
@@ -199,6 +209,10 @@ def register_decoder(
         stream's dtype (see :mod:`rosetta.arrays`). It must produce the
         same values it would on the host, and still return numpy for a
         message whose data is on the host.
+    canonical: Maps each ``select`` entry to one spelling. Contract load
+        applies it, so feature names, groups and every name comparison see
+        one name per value however the contract spelled it (see
+        :func:`canonical_select`).
 
     Example:
     -------
@@ -219,6 +233,8 @@ def register_decoder(
         DTYPES[type_str] = dtype
         _record_flag(DECODER_REQUIRES_SELECT, type_str, requires_select)
         _record_flag(DECODER_DEVICE_CAPABLE, type_str, device_capable)
+        if canonical is not None:
+            CANONICAL[type_str] = canonical
         return fn
 
     return _wrap
@@ -230,6 +246,7 @@ def register_encoder(
     override: bool = False,
     requires_select: bool = False,
     rows: bool = False,
+    canonical: CanonicalFn | None = None,
 ):
     """
     Register an encoder for a message type.
@@ -246,6 +263,8 @@ def register_encoder(
         encoder gets ``(n, dim)`` rows, the action to play now and the ones
         planned after it, one per tick at the contract's fps. Every other
         encoder gets the action to play now.
+    canonical: Maps each ``select`` entry to one spelling, as for
+        :func:`register_decoder`.
 
     Encoder signature: (action_vec, spec, stamp_ns=None) -> message
 
@@ -264,6 +283,8 @@ def register_encoder(
         ENCODERS[type_str] = fn
         _record_flag(ENCODER_REQUIRES_SELECT, type_str, requires_select)
         _record_flag(ENCODER_TAKES_ROWS, type_str, rows)
+        if canonical is not None:
+            CANONICAL[type_str] = canonical
         return fn
 
     return _wrap
@@ -338,6 +359,15 @@ def has_encoder(msg_type: str) -> bool:
 def decoder_requires_select(msg_type: str) -> bool:
     """True if the registered decoder for ``msg_type`` needs ``select:`` to declare its fields."""
     return msg_type in DECODER_REQUIRES_SELECT
+
+
+def canonical_select(msg_type: str, selector: str) -> str:
+    """The one spelling of ``selector`` for ``msg_type`` (see :data:`CANONICAL`), else as written.
+
+    Raises ``ValueError`` when the type's codec can't read ``selector``.
+    """
+    canonical = CANONICAL.get(msg_type)
+    return canonical(selector) if canonical else selector
 
 
 def encoder_requires_select(msg_type: str) -> bool:

@@ -210,7 +210,16 @@ def _namespaces_by_topic(sources: Iterable[Source]) -> dict[str, str]:
 
 
 def _sources_with_namespaces(entry: FrameEntry) -> Iterable[tuple[Source, str | None]]:
-    """Yield ``(source, namespace)`` for an entry, in source order."""
+    """Yield ``(source, namespace)`` for an entry, in source order.
+
+    A source's declared ``group`` is its namespace. Without one (the
+    contract loader makes that all of a key's sources or none), the
+    namespace is derived from the topics.
+    """
+    if any(src.group for src in entry.sources):
+        for src in entry.sources:
+            yield src, src.group
+        return
     ns_map = _namespaces_by_topic(entry.sources)
     for src in entry.sources:
         yield src, (ns_map.get(src.channel.topic) or None)
@@ -461,15 +470,14 @@ def iter_reward_as_action_specs(contract: Contract) -> Iterable[ActionStreamSpec
     """
     Yield the rewards section as action specs, all under the key "action".
 
-    Used when is_classifier=True, so a reward classifier's output publishes to
-    reward topics. Raises if ``rewards`` is empty; that is only an error here,
-    not at load.
+    What a runner whose output is rewards (the classifier runner) publishes,
+    and the HIL manager's reward channels. Raises if ``rewards`` is empty;
+    that is only an error here, not at load.
     """
     if not contract.rewards:
         raise ContractValidationError(
-            "is_classifier requires the contract to declare at least one 'rewards' "
-            "entry (its policy output publishes there instead of 'actions'), but "
-            "this contract's 'rewards' section is empty."
+            "Publishing rewards requires the contract to declare at least one 'rewards' "
+            "entry, but this contract's 'rewards' section is empty."
         )
 
     # Every reward source shares the key "action", so namespaces span all of them.
@@ -485,7 +493,7 @@ def iter_reward_as_action_specs(contract: Contract) -> Iterable[ActionStreamSpec
 
         # A select-less reward gets the name "data", so every source under
         # the shared "action" key has a feature name.
-        ns = ns_map.get(ch.topic) or None
+        ns = src.group or ns_map.get(ch.topic) or None
         names = tuple(src.select or ()) or ("data",)
 
         # "data" bypasses FrameLayout's shared-key select check, so two

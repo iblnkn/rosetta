@@ -65,8 +65,8 @@ See [Nodes](nodes.md).
 ## Source
 
 A source is a mapping with the keys `channel`, `align`, `select`, `shape`,
-`apply` and `kind`. `channel` and `align` are required. Any other key is an
-error.
+`range`, `apply`, `kind` and `group`. `channel` and `align` are required.
+Any other key is an error.
 
 ```yaml
 observation.state:
@@ -206,6 +206,13 @@ a field path. For the parallel-array types it is `<field>.<name>`. For
 `std_msgs` scalars and multi-arrays it only names the values. The syntax per
 type is on [Message types and operators](message-types.md#decoders).
 
+Each entry is stored in its codec's one spelling, which is the name in the
+dataset and in every comparison between contracts. The parallel-array types
+spell it `<field>.<name>` with the field singular: `j1`, `position.j1` and,
+for JointTrajectory, `positions.j1` are all `position.j1`. A bare Joy index
+`0` is `axes.0`. Two entries that are one value are an error. A channel with
+a custom `decoder` or `encoder` keeps its entries as written.
+
 `select` is required for these types, and for every source of a multi-source
 key:
 
@@ -289,6 +296,23 @@ example, encoding converts degrees to radians and then clamps radians.
 Operators and their arguments are on
 [Message types and operators](message-types.md#operators).
 
+An action is what its channel carries at each tick, in the units its
+`apply` leaves: positions, velocities, efforts, offsets, or anything else the
+topic means. Rosetta does not interpret or convert it. A policy that predicts actions
+relative to the state (LeRobot's `use_relative_actions`, as π0 and π0.5 can)
+subtracts `observation.state[i]` from `action[i]`, so it needs actions that
+are targets of the state's own quantity, in the same units.
+`rosetta-lerobot-train` and `inference_node` check this for such a policy
+and refuse a contract where a value's units differ. The units
+are the operators that change values one to one, such as `rad2deg`. One that
+only bounds them, such as `clamp`, does not count. Positions the policy keeps
+absolute (`relative_exclude_joints`) are not checked. Different names for a
+pair are logged, not refused: the contract does not say whether
+`position.shoulder_pan_joint` and `shoulder_pan.pos` are one joint, but the
+log shows `position.j1` facing `effort.j1`. Nor does the contract say whether
+an action is a target or an offset, so the check cannot refuse a
+relative-action policy on actions that are already offsets.
+
 ### `kind`
 
 Optional. Names the value's representation and checks the `select` width.
@@ -307,6 +331,44 @@ a warning at load when four consecutive `select` entries end in `x`, `y`, `z`
 and `w` in any order, or when an entry contains `quat`. `kind` is for
 dataset writers and policy runners that normalize or rotate by
 representation. The LeRobot writer and runner ignore it.
+
+### `group`
+
+Optional. What the source's slice of its key is called: the prefix of its
+feature names, in place of the one derived from the topic, and the name
+`KeyLayout.groups()` gives the part, for a framework that cuts the vector
+into parts (starVLA's modality groups, VLA Foundry's fields). An identifier: letters, digits and underscores, not
+starting with a digit. The vocabulary is open.
+
+```yaml
+observation.state:
+  - group: arm
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.j1, position.j2]
+  - group: gripper
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: header}
+    select: [position.gripper]
+```
+
+The feature names are `arm.position.j1`, `arm.position.j2` and
+`gripper.position.gripper`. The rules:
+
+- The sources of a key are all grouped or none. Grouping some is an error.
+- Groups are unique within a key. The same group on two sources is an error.
+- A grouped single-source key gets the prefix too.
+- One topic may feed several groups of a key: list it once per group, each
+  with its own `select`. Live, that is one subscription per source.
+- A group changes names only. It never changes the frame or the frame
+  digest, so a checkpoint deploys on a contract whatever its groups.
+- Only a vector's sources take a group. An image key's source and a teleop
+  source with a `group` are errors.
+- Every reward source publishes under one key from a reward-publishing
+  runner, so the all-or-none and unique rules apply across the whole
+  `rewards` section.
+
+See [Naming the parts of a robot](../explanation/naming-parts.md).
 
 ## Multi-source keys
 
@@ -327,12 +389,13 @@ observation.state:
 - Every source resolves to the same dtype. Set `dtype` explicitly where the
   decoders differ, as on the `Float32` source in the example.
 - An image key takes one source.
-- Feature names get a per-topic prefix: the first topic segment position at
-  which every topic differs, so `/arm/joint_states` and `/gripper/state` give
-  `arm.position.j1` and `gripper.data`. Sources that share one topic get no
-  prefix. Topics that normalize to the same path are an error, and so are two
+- Feature names get a prefix: the source's `group` when the sources declare
+  groups, else the first topic segment position at which every topic
+  differs, so `/arm/joint_states` and `/gripper/state` give `arm.position.j1`
+  and `gripper.data`. Ungrouped sources that share one topic get no prefix.
+  Topics that normalize to the same path are an error, and so are two
   sources that render the same feature name.
-- A single-source key has no prefix.
+- An ungrouped single-source key has no prefix.
 - An empty list is an error.
 
 The LeRobot live path accepts one numeric observation key, one action key, and

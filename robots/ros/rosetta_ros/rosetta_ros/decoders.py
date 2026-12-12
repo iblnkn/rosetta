@@ -86,9 +86,12 @@ from rosetta_ros.buffers import DLPACK_DTYPES, message_bytes, message_tensor
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
     JOINT_TRAJECTORY_FIELDS,
+    JOINT_TRAJECTORY_SPELLING,
     MULTIDOF_FIELDS,
     dot_get,
+    field_canonical,
     gather_named_fields,
+    joy_canonical,
     parse_joy_selector,
 )
 
@@ -426,7 +429,12 @@ def _dec_tensor(msg: Any, spec: StreamSpec) -> Any:
 # =============================================================================
 
 
-@register_decoder("sensor_msgs/msg/JointState", dtype="float64", requires_select=True)
+@register_decoder(
+    "sensor_msgs/msg/JointState",
+    dtype="float64",
+    requires_select=True,
+    canonical=field_canonical(JOINT_STATE_FIELDS, default="position", msg_type="JointState"),
+)
 def _dec_joint_state(msg: Any, spec: StreamSpec) -> np.ndarray:
     """
     Decode sensor_msgs/JointState.
@@ -475,7 +483,12 @@ for _type, _name, _example in (
 # =============================================================================
 
 
-@register_decoder("control_msgs/msg/MultiDOFCommand", dtype="float64", requires_select=True)
+@register_decoder(
+    "control_msgs/msg/MultiDOFCommand",
+    dtype="float64",
+    requires_select=True,
+    canonical=field_canonical(MULTIDOF_FIELDS, default="values", msg_type="MultiDOFCommand"),
+)
 def _dec_multidof_command(msg: Any, spec: StreamSpec) -> np.ndarray:
     """
     Decode control_msgs/MultiDOFCommand.
@@ -495,7 +508,17 @@ def _dec_multidof_command(msg: Any, spec: StreamSpec) -> np.ndarray:
 # =============================================================================
 
 
-@register_decoder("trajectory_msgs/msg/JointTrajectory", dtype="float64", requires_select=True)
+@register_decoder(
+    "trajectory_msgs/msg/JointTrajectory",
+    dtype="float64",
+    requires_select=True,
+    canonical=field_canonical(
+        JOINT_TRAJECTORY_FIELDS,
+        default="position",
+        msg_type="JointTrajectoryPoint",
+        spelling=JOINT_TRAJECTORY_SPELLING,
+    ),
+)
 def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray | Timed:
     """
     Decode trajectory_msgs/JointTrajectory: each point, from when the one before it is due.
@@ -543,7 +566,7 @@ def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray | Timed:
 # =============================================================================
 
 
-@register_decoder("sensor_msgs/msg/Joy", dtype="float32", requires_select=True)
+@register_decoder("sensor_msgs/msg/Joy", dtype="float32", requires_select=True, canonical=joy_canonical)
 def _dec_joy(msg: Any, spec: StreamSpec) -> np.ndarray:
     """
     Decode sensor_msgs/Joy.

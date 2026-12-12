@@ -41,7 +41,9 @@ training data matches inference input sample-for-sample by construction.
 Implementations live in their own packages and register via entry points:
 robot interfaces such as ``rosetta_ros`` (see :mod:`rosetta.robots`), dataset
 writers such as ``lerobot_dataset_rosetta`` (see :mod:`rosetta.data`) and
-policy runners such as ``lerobot_rosetta`` (see :mod:`rosetta.policies`).
+policy models such as ``lerobot_rosetta`` (see :mod:`rosetta.policies`). The
+one policy runner most frameworks need, ``chunk``, is in this package: it
+plays a model's action chunks on the robot without importing the framework.
 
 Public API. Other packages import only these modules, and only the names in
 each module's ``__all__``; every other module is internal:
@@ -52,10 +54,18 @@ each module's ``__all__``; every other module is internal:
 - Contract: ``contract.schema``, ``contract.specs``, ``contract.robot_interface``
   (robot interfaces as contract loading sees them), ``contract.naming``,
   ``contract.sidecar``
-- Frames: ``frames.codecs`` (decoding and encoding), ``frames.layout``,
-  ``frames.protocols``, ``frames.resample`` (fixed-rate resampling)
-- Data: ``data`` (dataset writer plugins)
-- Policies: ``policies`` (policy runner plugins)
+- Frames: ``frames.codecs`` (decoding and encoding), ``frames.ingest``
+  (message timeline, decode and push), ``frames.layout``,
+  ``frames.protocols``, ``frames.recording`` (recordings to dataset frames),
+  ``frames.resample`` (fixed-rate resampling), ``frames.pacing`` (one loop
+  turn per frame period), ``frames.safety`` (what an action stream publishes
+  when the policy stops)
+- Data: ``data`` (dataset writer plugins), ``data.porting`` (a writer driven
+  over episodes), ``data.stats`` (normalization statistics)
+- Policies: ``policies`` (policy runner and model plugins),
+  ``policies.chunk_runner`` (the ``chunk`` runner), ``policies.chunking``
+  (its scheduler), ``policies.classifier_runner`` (one reward per tick),
+  ``policies.link_io`` (what a runner sends its model and accepts back)
 - Robots: ``robots.protocols`` (the live robot interface)
 
 Usage::

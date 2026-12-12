@@ -137,20 +137,17 @@ def test_selector_codecs_require_select(tmp_path, section, msg_type):
 # --- fail-fast on bad selectors and degenerate messages ----------------------
 
 
-def test_joint_state_unknown_field_raises(tmp_path):
-    spec = _obs_spec(tmp_path, select=["torque.j1"])
-    with pytest.raises(ValueError, match="Unknown JointState field 'torque'"):
-        decode_value(_joint_state(["j1"], [1.0]), spec)
+def test_joint_state_unknown_field_fails_load(tmp_path):
+    with pytest.raises(ContractValidationError, match="Unknown JointState field 'torque'"):
+        _obs_spec(tmp_path, select=["torque.j1"])
 
 
-def test_multidof_unknown_field_raises(tmp_path):
-    # "velocity.j1" must raise, not be read as a DOF literally named
+def test_multidof_unknown_field_fails_load(tmp_path):
+    # "velocity.j1" must fail, not be read as a DOF literally named
     # "velocity.j1".
     require_message("control_msgs/msg/MultiDOFCommand")
-    spec = _obs_spec(tmp_path, msg_type="control_msgs/msg/MultiDOFCommand", select=["velocity.j1"])
-    msg = types.SimpleNamespace(dof_names=["j1"], values=[1.0], values_dot=[])
-    with pytest.raises(ValueError, match="Unknown MultiDOFCommand field 'velocity'"):
-        decode_value(msg, spec)
+    with pytest.raises(ContractValidationError, match="Unknown MultiDOFCommand field 'velocity'"):
+        _obs_spec(tmp_path, msg_type="control_msgs/msg/MultiDOFCommand", select=["velocity.j1"])
 
 
 def test_joint_trajectory_empty_points_raises(tmp_path):

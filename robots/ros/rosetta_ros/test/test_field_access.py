@@ -20,7 +20,7 @@ import types
 import numpy as np
 import pytest
 
-from rosetta.codecs import DECODERS
+from rosetta.codecs import DECODERS, canonical_select
 from rosetta.contract.robot_interface import discover_codecs
 from rosetta_ros.field_access import resolve_indexed
 
@@ -84,3 +84,23 @@ def test_trajectory_selector_aliases(selector, expected):
     point = types.SimpleNamespace(positions=[1.0], velocities=[2.0], accelerations=[], effort=[])
     msg = types.SimpleNamespace(joint_names=["elbow"], points=[point])
     np.testing.assert_array_equal(_decode("trajectory_msgs/msg/JointTrajectory", msg, [selector]), [expected])
+
+
+@pytest.mark.parametrize(
+    ("msg_type", "selector", "canonical"),
+    [
+        ("sensor_msgs/msg/JointState", "elbow", "position.elbow"),
+        ("sensor_msgs/msg/JointState", "effort.elbow", "effort.elbow"),
+        ("trajectory_msgs/msg/JointTrajectory", "elbow", "position.elbow"),
+        ("trajectory_msgs/msg/JointTrajectory", "positions.elbow", "position.elbow"),
+        ("trajectory_msgs/msg/JointTrajectory", "velocities.elbow", "velocity.elbow"),
+        ("control_msgs/msg/MultiDOFCommand", "x", "values.x"),
+        ("sensor_msgs/msg/Joy", "1", "axes.1"),
+        ("geometry_msgs/msg/Twist", "linear.x", "linear.x"),
+    ],
+)
+def test_every_spelling_of_a_value_has_one_name(msg_type, selector, canonical):
+    # A JointState state and a JointTrajectory action name a joint's position
+    # alike, so the contract's names compare across them.
+    discover_codecs()
+    assert canonical_select(msg_type, selector) == canonical

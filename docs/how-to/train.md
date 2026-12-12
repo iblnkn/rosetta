@@ -37,6 +37,29 @@ ACT and Diffusion need an `observation.images.*` key or
 `observation.state`, training stops with
 `ValueError: You must provide at least one image or the environment state among the inputs.`
 
+## Name the parts for LeRobot
+
+Some LeRobot policies read what a dimension is from its name. A source's
+`group` is the prefix of every name in it (see
+[Write a contract](write-a-contract.md)), so name each group for what it is:
+
+- Put `gripper` in a gripper's group name. Most LeRobot policies that
+  predict actions relative to the state keep every value whose name contains
+  `gripper` absolute (`relative_exclude_joints` defaults to `["gripper"]`,
+  except in GR00T and G0.5). A Robotiq `finger_joint` in a `gripper` group
+  counts.
+- Start a group's name with `left_` or `right_` for a side. G0.5, on an
+  embodiment without a slot table of its own, reads both words from the
+  names: it puts a `gripper` value in that arm's gripper slot, and a group
+  without `left_` on the right arm.
+- Name a camera key for what it sees, such as `observation.images.wrist`.
+  Policies order cameras in different ways. ACT, Diffusion, π0, π0.5 and
+  SmolVLA take them in the order the contract declares them, which is the
+  dataset's feature order. FastWAM sorts them by key, and so does FLUX3
+  without `camera_keys`. G0.5 (`camera_order`) and WALL-OSS 0.5
+  (`camera_key_mapping`) take a list of their own. Check your policy's
+  configuration before training.
+
 ## Find the checkpoint
 
 Each save writes a numbered directory under `outputs/train/my_policy/checkpoints/`,

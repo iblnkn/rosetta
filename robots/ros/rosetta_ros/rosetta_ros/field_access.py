@@ -20,7 +20,7 @@ convention (see rosetta.contract.schema). This module is its ROS
 interpretation: plain attribute walking. Parallel-array messages like
 JointState are the exception and get dedicated codecs. A non-ROS binding
 (protobuf, dict-backed dataset) would resolve the same selector against its
-own message structure, so this lives in the ros2 adapter, not in core.
+own message structure, so this lives in the ros2 robot interface, not in core.
 
 Pure Python by design, numpy only, no rclpy or rosidl imports. The codec
 modules (decoders/encoders) depend on this, so their ROS-less importability
@@ -107,6 +107,14 @@ JOINT_TRAJECTORY_FIELDS = {
     "effort": "effort",
 }
 MULTIDOF_FIELDS = {"values": "values", "values_dot": "values_dot"}
+# The spelling a contract's names use for each JointTrajectoryPoint array:
+# singular, as JointState's, so a state and a trajectory action name a joint alike.
+JOINT_TRAJECTORY_SPELLING = {
+    "positions": "position",
+    "velocities": "velocity",
+    "accelerations": "acceleration",
+    "effort": "effort",
+}
 
 
 def parse_field_selector(selector: str, fields: dict[str, str], *, default: str, msg_type: str) -> tuple[str, str]:
@@ -129,6 +137,29 @@ def parse_field_selector(selector: str, fields: dict[str, str], *, default: str,
             f"Valid fields: {', '.join(sorted(set(fields)))}"
         )
     return attr, name
+
+
+def field_canonical(fields: dict[str, str], *, default: str, msg_type: str, spelling: dict[str, str] | None = None):
+    """A codec's ``canonical`` for a parallel-array family: ``<field>.<name>``, the field spelled by ``spelling``.
+
+    ``spelling`` maps each message attribute to the field name the contract
+    uses for it; without it the attribute's own name. So with
+    :data:`JOINT_TRAJECTORY_SPELLING`, ``j1``, ``position.j1`` and
+    ``positions.j1`` are all ``position.j1``, as a JointState names it.
+    """
+    spelled = {attr: attr for attr in fields.values()} | dict(spelling or {})
+
+    def canonical(selector: str) -> str:
+        attr, name = parse_field_selector(selector, fields, default=default, msg_type=msg_type)
+        return f"{spelled[attr]}.{name}"
+
+    return canonical
+
+
+def joy_canonical(selector: str) -> str:
+    """The Joy codecs' ``canonical``: ``<field>.<index>``, so ``0`` is ``axes.0``."""
+    field, idx = parse_joy_selector(selector)
+    return f"{field}.{idx}"
 
 
 def gather_named_fields(

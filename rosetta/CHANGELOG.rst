@@ -4,6 +4,89 @@ Changelog for package rosetta
 
 Forthcoming
 -----------
+Changes since 0.2.0, in today's names. ``rosetta`` is now the core alone: it
+imports no robot middleware and no learning framework, and depends only on
+``numpy`` and ``pyyaml``. The ROS 2 code is the new ``rosetta_ros`` package
+and the human-in-the-loop manager the new ``rosetta_ros_hil``; their changes
+since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
+
+* **Breaking: a value has one name.** ``register_decoder`` and
+  ``register_encoder`` take ``canonical=``, a function giving each ``select``
+  entry its message type's one spelling (``codecs.CANONICAL``, one per type
+  whichever codec gave it), and contract load applies it. Feature
+  names, groups and dataset ``names`` use that spelling, so a contract that
+  wrote a bare or plural selector (``j1``, ``positions.j1``) records
+  ``position.j1`` now. Two entries that are one value, and an entry the codec
+  can't read, fail load. A channel with a custom decoder or encoder keeps its
+  names as written.
+* **Breaking: the ROS 2 code moved to ``rosetta_ros``.**
+  ``rosetta.robots.ros2.X`` is ``rosetta_ros.X`` (the modules renamed on the
+  way are listed in ``rosetta_ros``'s changelog), and the launch files,
+  params, example contracts and executables moved with it
+  (``ros2 launch rosetta_ros ...``, ``ros2 run rosetta_ros rosetta_port``).
+  ``hil_episode_manager_node``, ``hil_launch.py`` and ``so_101_hil.yaml`` are in
+  ``rosetta_ros_hil``.
+* **Breaking: three seams, and core in layers.** Core's modules sit in
+  layers: base modules, then ``rosetta.contract``, then ``rosetta.frames``,
+  then the seams ``rosetta.robots``, ``rosetta.data`` and
+  ``rosetta.policies``, which never import each other.
+  ``test/test_layering.py`` fails on an import that points up a layer,
+  crosses seams or closes a cycle. Entry-point group names are unchanged, so
+  registered plugins keep loading.
+* **Breaking: a declared public Python API.** The public modules and the
+  names in each one's ``__all__`` are listed in
+  ``docs/reference/python-api.md`` and pinned by ``test/test_public_api.py``;
+  every other module is internal. A package's ``__init__`` imports nothing,
+  so each name has one import path, the module that defines it. Imports that
+  moved since 0.2.0:
+
+  - ``DatasetWriter``: ``rosetta.data.protocols``.
+    ``load_dataset_writer``, ``available_dataset_writers`` and
+    ``DATASET_WRITER_GROUP``: ``rosetta.data.registry``.
+  - ``PolicyRunner``, ``RunnerFeedback`` and ``RunnerResult``:
+    ``rosetta.policies.protocols``. ``load_policy_runner``,
+    ``available_policy_runners`` and ``POLICY_RUNNER_GROUP``:
+    ``rosetta.policies.registry``. ``NodeLike`` is removed (see
+    ``RunnerHost`` below).
+  - ``rosetta.contract.errors``: ``rosetta.errors``.
+    ``rosetta.contract.plugins``: ``rosetta.plugins``.
+    ``rosetta.contract.operators``: ``rosetta.operators``.
+  - The codec registry (``register_decoder``, ``register_encoder``,
+    ``has_decoder``, ``has_encoder``, ``DecoderFn``, ``EncoderFn``,
+    ``SUPPORTED_NUMERIC_DTYPES``, ``CODEC_ENTRY_POINT_GROUP``) from
+    ``rosetta.frames.codecs``: ``rosetta.codecs``.
+    ``rosetta.frames.codecs.discover_codecs``:
+    ``rosetta.contract.robot_interface.discover_codecs``.
+  - ``rosetta.frames.naming``: ``rosetta.contract.naming``, which keeps
+    ``IMAGE_KEY_PREFIX`` only. ``camera_name`` and ``sanitize_field_name``
+    had no caller and are removed.
+  - ``rosetta.robots.registry``: removed. ``load_robot_interface`` is in
+    ``rosetta.robots.protocols``; ``ROBOT_INTERFACE_GROUP`` and
+    ``available_robot_interfaces`` are in ``rosetta.contract.robot_interface``.
+  - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``.
+    ``rosetta.frames.layout.build_feature`` is removed.
+  - ``LEROBOT_CONTRACT_SIDECAR_PATH``: ``lerobot_dataset_rosetta.sidecar``.
+    ``find_contract_for_pretrained``, ``resolve_repo_file`` and
+    ``scan_inline_codec_paths`` are removed with their Hub lookups:
+    ``rosetta.contract.sidecar.checkpoint_contract(pretrained)`` returns the
+    ``rosetta_contract.yaml`` in a local checkpoint directory, or ``None``.
+  - ``write_dataset``, from the bag porter: ``rosetta.data.porting``. It
+    drives a ``DatasetWriter`` over episodes of frames from any source, with
+    per-episode failure isolation.
+
+* **Robot interfaces are plugins.** A contract's ``robot_interface`` names a
+  class registered under ``rosetta.robot_interfaces``. Contract loading asks
+  it the ``rosetta.contract.robot_interface.ContractInterface`` questions
+  (message types, timelines, qos) and has it register its built-in codecs.
+  ``rosetta.robots.protocols.RobotInterface`` adds ``connect``, for a
+  framework that hosts a run itself, and ``load_robot_interface`` checks for
+  it. Breaking: a contract for an interface that isn't installed no longer
+  loads; before, the checks were skipped when ROS wasn't installed.
+* **Breaking: ``PolicyRunner.setup(host, contract)``** takes a
+  ``RunnerHost`` (``declare``, ``get``, ``logger``, ``inference_link``)
+  instead of an rclpy node, so a runner imports no ROS. A runner whose output
+  is the contract's rewards declares ``output = "rewards"``, and the host
+  publishes that section in place of the actions.
 * **Policy models and inference.** ``rosetta.policies.protocols.PolicyModel``
   is a model a host runs on its own, registered under
   ``rosetta.policy_models`` and loaded with ``load_policy_model``. A runner
@@ -16,6 +99,17 @@ Forthcoming
   the reply lands), in robot units, for a model that continues it. The
   reply's row 0 lines up with the plan's. ``rosetta.policies.link_io`` is
   what a runner sends its model and accepts back.
+* **A source can be grouped.** ``group`` on a source names its slice of the
+  key: the prefix of its feature names (in place of the one derived from
+  the topic), and the part a framework that cuts the vector into parts
+  sees. A key's sources are all grouped or none, under distinct names. One
+  topic can feed two groups of a key by appearing twice with different
+  ``select``. An image key's source and a teleop source take no group, and
+  the ``rewards`` section's sources follow the rules together, since a
+  reward-publishing runner sends them as one key. ``KeyLayout.groups()``
+  gives every key's parts as ``Group(name, start, end, kind, names)``, each
+  name an identifier: the declared group, else the derived namespace, else
+  the key's last segment.
 * ``FrameReader.read`` takes ``keys=`` to read only some keys of each
   sample. Breaking: a frame reader must accept ``keys``.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and
@@ -102,72 +196,6 @@ Forthcoming
   over contract frames (``count``, ``mean``, ``std``, ``min``, ``max`` and
   quantiles), per episode with ``sufficient_statistics`` and combined with
   ``merge_stats``.
-* **Breaking: three seams, and core in layers.** Core's modules sit in
-  layers: base modules, then ``rosetta.contract``, then ``rosetta.frames``,
-  then the seams ``rosetta.robots``, ``rosetta.data`` and
-  ``rosetta.policies``, which never import each other.
-  ``test/test_layering.py`` fails on an import that points up a layer,
-  crosses seams or closes a cycle. Entry-point group names are unchanged, so
-  registered plugins keep loading.
-* **Breaking: a declared public Python API.** The public modules and the
-  names in each one's ``__all__`` are listed in
-  ``docs/reference/python-api.md`` and pinned by ``test/test_public_api.py``;
-  every other module is internal. A package's ``__init__`` imports nothing,
-  so each name has one import path, the module that defines it. Imports that
-  moved since 0.2.0:
-
-  - ``DatasetWriter``: ``rosetta.data.protocols``.
-    ``load_dataset_writer``, ``available_dataset_writers`` and
-    ``DATASET_WRITER_GROUP``: ``rosetta.data.registry``.
-  - ``PolicyRunner``, ``RunnerFeedback`` and ``RunnerResult``:
-    ``rosetta.policies.protocols``. ``load_policy_runner``,
-    ``available_policy_runners`` and ``POLICY_RUNNER_GROUP``:
-    ``rosetta.policies.registry``. ``NodeLike`` is removed (see
-    ``RunnerHost`` below).
-  - ``rosetta.contract.errors``: ``rosetta.errors``.
-    ``rosetta.contract.plugins``: ``rosetta.plugins``.
-    ``rosetta.contract.operators``: ``rosetta.operators``.
-  - The codec registry (``register_decoder``, ``register_encoder``,
-    ``has_decoder``, ``has_encoder``, ``DecoderFn``, ``EncoderFn``,
-    ``SUPPORTED_NUMERIC_DTYPES``, ``CODEC_ENTRY_POINT_GROUP``) from
-    ``rosetta.frames.codecs``: ``rosetta.codecs``.
-    ``rosetta.frames.codecs.discover_codecs``:
-    ``rosetta.contract.robot_interface.discover_codecs``.
-  - ``rosetta.frames.naming``: ``rosetta.contract.naming``, which keeps
-    ``IMAGE_KEY_PREFIX`` only. ``camera_name`` and ``sanitize_field_name``
-    had no caller and are removed.
-  - ``rosetta.robots.registry``: removed. ``load_robot_interface`` is in
-    ``rosetta.robots.protocols``; ``ROBOT_INTERFACE_GROUP`` and
-    ``available_robot_interfaces`` are in ``rosetta.contract.robot_interface``.
-  - ``FrameLayout.lerobot_features()``: ``FrameLayout.features()``.
-    ``rosetta.frames.layout.build_feature`` is removed.
-  - ``LEROBOT_CONTRACT_SIDECAR_PATH``: ``lerobot_dataset_rosetta.sidecar``.
-    ``find_contract_for_pretrained``, ``resolve_repo_file`` and
-    ``scan_inline_codec_paths`` are removed with their Hub lookups:
-    ``rosetta.contract.sidecar.checkpoint_contract(pretrained)`` returns the
-    ``rosetta_contract.yaml`` in a local checkpoint directory, or ``None``.
-  - ``write_dataset``, from the bag porter: ``rosetta.data.porting``. It
-    drives a ``DatasetWriter`` over episodes of frames from any source, with
-    per-episode failure isolation.
-
-* **Breaking: the ROS 2 code moved to the new ``rosetta_ros`` package.**
-  ``rosetta.robots.ros2.X`` is now ``rosetta_ros.X``, and the launch files,
-  params, example contracts and the four executables moved with it
-  (``ros2 launch rosetta_ros ...``, ``ros2 run rosetta_ros rosetta_port``).
-  ``rosetta`` now depends only on ``numpy`` and ``pyyaml``.
-* **Robot interfaces are plugins.** A contract's ``robot_interface`` names a
-  class registered under ``rosetta.robot_interfaces``. Contract loading asks
-  it the ``rosetta.contract.robot_interface.ContractInterface`` questions
-  (message types, timelines, qos) and has it register its built-in codecs.
-  ``rosetta.robots.protocols.RobotInterface`` adds ``connect``, for a
-  framework that hosts a run itself, and ``load_robot_interface`` checks for
-  it. Breaking: a contract for an interface that isn't installed no longer
-  loads; before, the checks were skipped when ROS wasn't installed.
-* **Breaking: ``PolicyRunner.setup(host, contract)``** takes a
-  ``RunnerHost`` (``declare``, ``get``, ``logger``, ``inference_link``)
-  instead of an rclpy node, so a runner imports no ROS. A runner whose output
-  is the contract's rewards declares ``output = "rewards"``, and the host
-  publishes that section in place of the actions.
 * **The rules of an episode are core's.** ``rosetta.frames.recording`` holds
   the ``EpisodePlan`` a contract declares (recorded and policy streams, the
   warmup keys, the keys warned about when silent, the task topics, and what
@@ -202,29 +230,15 @@ Forthcoming
   key with no return in any pixel of any frame fails statistics naming the
   key, instead of an ``IndexError``.
 * **Breaking: teleop event names are open.** Core accepts any name in
-  ``teleop.events.select`` and ``TELEOP_EVENT_NAMES`` is removed; each
+  ``teleop.events.select``, and ``TELEOP_EVENT_NAMES`` is removed. Each
   consumer acts on the names it knows.
 * **Fixed: teleop columns are named like the source they drive.** A teleop
-  input or feedback aimed at one source of a multi-source entry now takes that
-  source's namespace (e.g. ``arm.``), so leader-side names match the robot's
-  action and observation names. This changes the recorded
-  ``teleop.input.*``/``teleop.feedback.*`` feature names for such contracts.
-* **Breaking: the human-in-the-loop manager moved to its own package.**
-  ``hil_episode_manager_node``, ``hil_launch.py`` and ``so_101_hil.yaml`` are in
-  ``rosetta_ros_hil``.
-* **Fixed: a failed bag write reported a successful recording.** The write
-  exception is caught inside the subscription callback, so it never reached
-  ``_record``'s handler: the loop exited normally and the goal SUCCEEDED while
-  handing back a truncated bag. Now ``ABORTED`` with
-  ``termination_reason: error`` naming the topic that failed.
-* **Fixed: the cancel services now really cancel.** ``~/cancel_recording`` used
-  to set a flag that ended the goal ``ABORTED``, so a dashboard button and a
-  ``ros2 action`` cancel produced different terminal states for the same human
-  gesture. The cancel services forward to the action server's own
-  ``_action/cancel_goal``, so both paths end ``CANCELED``.
-* ``RunnerFeedback.status`` removed along with the ROS feedback field it
-  existed to fill (see ``rosetta_interfaces``), so adapters no longer invent an
-  ``"executing"``/``"idle"`` label nothing reads.
+  input or feedback aimed at one source of a multi-source entry takes that
+  source's namespace (e.g. ``arm.``), so leader-side names match the robot's.
+  This changes the recorded ``teleop.input.*``/``teleop.feedback.*`` feature
+  names for such contracts.
+* Breaking: ``RunnerFeedback.status`` is removed, with the ROS feedback field
+  it filled.
 * Registry lookups such as ``has_decoder`` no longer run codec discovery;
   loading a contract still does. A missing plugin reads
   ``No dataset writer 'x' registered under entry-point group ...`` (or policy

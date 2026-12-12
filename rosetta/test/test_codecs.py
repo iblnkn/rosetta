@@ -22,10 +22,11 @@ codec produced or consumes it. The gate tests run on the fake robot interface.
 
 import numpy as np
 import pytest
-from fake_interface import FakeVector
+from fake_codecs import decode_vector
+from fake_interface import VECTOR, FakeVector
 
 from rosetta.codecs import DECODERS, DTYPES, ENCODERS, register_decoder, register_encoder
-from rosetta.contract.schema import Align, Channel, Contract, FrameEntry, Source, load_contract
+from rosetta.contract.schema import Align, Channel, Contract, ContractValidationError, FrameEntry, Source, load_contract
 from rosetta.contract.specs import iter_action_specs, iter_observation_specs
 from rosetta.frames.codecs import NonFiniteActionError, decode_value, encode_value
 
@@ -261,3 +262,45 @@ def test_rad2deg_reaches_the_wire_in_radians(fake_interface, tmp_path):
     msg = encode_value([90.0, 45.0], act)
     assert np.allclose([msg.fields["a"], msg.fields["b"]], [np.pi / 2, np.pi / 4])
     assert np.allclose(decode_value(msg, act), [90.0, 45.0])
+
+
+# --- canonical select names ------------------------------------------------------
+
+
+def _last_segment(selector):
+    if selector.startswith("-"):
+        raise ValueError(f"cannot read '{selector}'")
+    return selector.rsplit(".", 1)[-1]
+
+
+@pytest.fixture
+def canonical_vector(scratch_registries, fake_interface):
+    """fake/Vector's decoder with a canonical spelling: a selector's last dotted segment."""
+    register_decoder(VECTOR, dtype="float64", requires_select=True, override=True, canonical=_last_segment)(
+        decode_vector
+    )
+
+
+@pytest.mark.usefixtures("canonical_vector")
+def test_a_contract_names_each_value_in_its_codec_spelling(tmp_path):
+    obs, _ = _specs(tmp_path, obs_select="[x.a, b]")
+    assert obs.names == ("a", "b")
+
+
+@pytest.mark.usefixtures("canonical_vector")
+@pytest.mark.parametrize(
+    ("obs_select", "match"),
+    [
+        pytest.param("[a, x.a]", r"select\[1\].*\('x\.a'\) is 'a', which select already names", id="two-spellings"),
+        pytest.param("[-a]", r"select\[0\].*cannot read '-a'", id="unreadable"),
+    ],
+)
+def test_select_its_codec_cannot_name_fails_load(tmp_path, obs_select, match):
+    with pytest.raises(ContractValidationError, match=match):
+        _specs(tmp_path, obs_select=obs_select)
+
+
+@pytest.mark.usefixtures("canonical_vector")
+def test_a_custom_decoder_reads_select_as_written(tmp_path):
+    obs, _ = _specs(tmp_path, decoder="test_codecs:_two_wide_decoder", obs_select="[x.a, y.b]")
+    assert obs.names == ("x.a", "y.b")
