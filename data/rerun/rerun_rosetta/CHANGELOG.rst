@@ -6,6 +6,7 @@ Forthcoming
 -----------
 * Requires ``rerun-sdk>=0.41,<0.42``. ``rerun-sdk`` 0.46 no longer exports
   ``rerun.experimental.dataloader.Manifest``, which the reader imports.
+* Stats layers hold a depth key's 65536-bin histogram, merged through core.
 * ``RerunReader``, the ``rerun`` frame reader: ``rosetta-lerobot-train
   --rosetta.reader=rerun`` trains any LeRobot policy on a Rerun catalog. It
   serves samples by index through Rerun's map-style dataset, one catalog query

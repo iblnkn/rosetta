@@ -336,6 +336,11 @@ def _metadata(
 ) -> LeRobotDatasetMetadata:
     """A LeRobotDatasetMetadata describing the reader's data, with no files behind it."""
     features = {key: dict(f) for key, f in reader_features.items() if f["dtype"] != "string"}
+    for feature in features.values():
+        # A reader's depth image is a one-channel video. LeRobot knows a depth
+        # map by this mark, which its own recorder and Rosetta's writer set.
+        if feature["dtype"] == "video" and feature["shape"][-1] == 1:
+            feature["info"] = {"is_depth_map": True}
     meta = LeRobotDatasetMetadata.__new__(LeRobotDatasetMetadata)
     meta.repo_id = repo_id
     meta._requested_root = None
@@ -367,12 +372,13 @@ def _metadata(
 
 
 def _lerobot_stats(stats: dict[str, dict[str, np.ndarray]], features: dict[str, dict[str, Any]]) -> dict:
-    """Rosetta stats in LeRobot's form: tensors, images per channel (C, 1, 1) in [0, 1]."""
+    """Rosetta stats in LeRobot's form: tensors, RGB images per channel (C, 1, 1) in [0, 1], depth in its units."""
     out: dict[str, dict[str, torch.Tensor]] = {}
     for key, key_stats in stats.items():
         if key not in features:
             continue
         image = features[key]["dtype"] in ("video", "image")
+        depth = (features[key].get("info") or {}).get("is_depth_map", False)  # as LeRobot's compute_stats reads it
         out[key] = {}
         for name, value in key_stats.items():
             array = np.asarray(value, dtype=np.float64)
@@ -380,6 +386,6 @@ def _lerobot_stats(stats: dict[str, dict[str, np.ndarray]], features: dict[str, 
                 out[key][name] = torch.from_numpy(array)
                 continue
             if image:
-                array = array.reshape(-1, 1, 1) / 255.0
+                array = array.reshape(-1, 1, 1) / (1.0 if depth else 255.0)
             out[key][name] = torch.from_numpy(array.astype(np.float32))
     return out

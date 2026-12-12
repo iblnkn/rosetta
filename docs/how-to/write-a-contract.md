@@ -136,7 +136,10 @@ apply: [clamp: {min: -3.14159, max: 3.14159}, rad2deg]
 ```
 
 Every image observation needs `resize: [h, w]`, which fixes the stored image
-size. `resize` has no inverse, so it can't go on an action.
+size. `resize` has no inverse, so it can't go on an action. A depth camera is
+an image key with `dtype: depth` on its channel and `range: [min, max]` in
+metres on the source; it decodes to one float32 channel in metres, from the
+raw `Image` topic or its `compressed` or `compressedDepth` PNG.
 
 ## Merge streams into one key
 

@@ -47,7 +47,7 @@ from rerun.experimental.dataloader import NoShuffle
 
 from rosetta.contract.schema import load_contract
 from rosetta.contract.specs import iter_policy_specs
-from rosetta.data.stats import LEVELS, histogram_stats, sufficient_statistics, value_stats
+from rosetta.data.stats import image_levels, merge_stats, sufficient_statistics
 from rosetta.frames.layout import FrameLayout
 
 from .dataset import ContractFrames, NoSamplesError
@@ -175,19 +175,24 @@ def load_stats(
 def _stats_from_layers(
     frames: list[int], rows: dict[str, list[Any]], frame_layout: FrameLayout
 ) -> dict[str, dict[str, np.ndarray]]:
-    """Merge per-segment stats layers into stats over every frame.
+    """Merge per-segment stats layers into stats over every frame, with core's ``merge_stats``.
 
-    A segment with no samplable tick has a layer with 0 frames and no values
-    (its rows are None), and adds nothing.
+    Each layer's rows are the sufficient statistics flattened; this restores
+    their shapes. A segment with no samplable tick has a layer with 0 frames
+    and no values (its rows are None), and adds nothing.
     """
-    stats: dict[str, dict[str, np.ndarray]] = {}
-    for key, key_rows in rows.items():
-        present = [np.asarray(row) for row in key_rows if row is not None]
+
+    def shaped(key: str, row: Any) -> np.ndarray:
         if frame_layout[key].category == "image":
-            stats[key] = histogram_stats(sum(row.reshape(-1, LEVELS) for row in present), sum(frames))
-        else:
-            stats[key] = value_stats(np.concatenate([row.reshape(-1, *frame_layout[key].shape) for row in present]))
-    return stats
+            return np.asarray(row).reshape(-1, len(image_levels(frame_layout[key])))
+        return np.asarray(row).reshape(-1, *frame_layout[key].shape)
+
+    parts = [
+        (count, {key: shaped(key, key_rows[i]) for key, key_rows in rows.items()})
+        for i, count in enumerate(frames)
+        if count
+    ]
+    return merge_stats(parts, frame_layout)
 
 
 def _segment_layers(dataset_entry: DatasetEntry) -> dict[str, list[str]]:

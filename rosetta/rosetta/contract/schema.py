@@ -35,6 +35,7 @@ This module imports no robot middleware.
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Hashable
 from enum import StrEnum
@@ -312,6 +313,22 @@ def _parse_shape(raw: Any, select: tuple[str, ...] | None, ctx: str) -> tuple[in
     return dims
 
 
+def _parse_range(raw: Any, ctx: str) -> tuple[float, float] | None:
+    """Parse ``range``: a depth image's ``[min, max]`` in metres, min below max."""
+    if raw is None:
+        return None
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 2
+        or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw)
+    ):
+        raise ContractValidationError(f"'range' in {ctx} must be [min, max] in metres, got {raw!r}")
+    lo, hi = float(raw[0]), float(raw[1])
+    if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+        raise ContractValidationError(f"'range' in {ctx} must have min below max, both finite, got {raw!r}")
+    return lo, hi
+
+
 def _parse_select_map(raw: Any, ctx: str) -> dict[str, str]:
     """Parse the dict form of ``select`` (teleop events): event name -> field path."""
     if not isinstance(raw, dict):
@@ -363,7 +380,7 @@ def _parse_apply(raw: Any, ctx: str, *, require_serveable: bool = False) -> list
     return operators
 
 
-_SOURCE_KEYS = frozenset({"channel", "align", "select", "shape", "apply", "kind"})
+_SOURCE_KEYS = frozenset({"channel", "align", "select", "shape", "range", "apply", "kind"})
 
 _ALIGN_KEYS = frozenset({"strategy", "timeline", "tolerance_ms"})
 
@@ -437,6 +454,7 @@ def _parse_source(data: Any, ctx: str, section: str) -> Source:
 
     select = _parse_select_paths(data.get("select"), ctx)
     shape = _parse_shape(data.get("shape"), select, ctx)
+    range_ = _parse_range(data.get("range"), ctx)
     apply = _parse_apply(data.get("apply"), ctx, require_serveable=section in _SERVEABLE)
     kind = _validate_kind(data.get("kind"), select, ctx)
 
@@ -445,6 +463,7 @@ def _parse_source(data: Any, ctx: str, section: str) -> Source:
         align=align,
         select=select,
         shape=shape,
+        range=range_,
         apply=tuple(apply),
         kind=kind,
     )

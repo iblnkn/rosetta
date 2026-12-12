@@ -70,9 +70,23 @@ __all__ = [
 ]
 
 
-DECODED_IMAGE_CHANNELS = 3
-"""Channels of every decoded image. Decoders normalize all supported encodings
-to RGB (alpha dropped, mono replicated), and depth is rejected at decode."""
+IMAGE_DTYPES: dict[str, tuple[str, int]] = {"video": ("uint8", 3), "depth": ("float32", 1)}
+"""An image key's dtypes, each with its pixel dtype and channel count.
+
+``video`` is an RGB image, ``(height, width, 3)`` uint8: a robot interface's
+decoders normalize their colour encodings to it (alpha dropped, mono
+replicated). ``depth`` is a depth map, ``(height, width, 1)`` float32 in
+metres, from a sensor's 16-bit millimetre or 32-bit metre encoding."""
+
+
+def image_channels(dtype: str) -> int:
+    """Channels of an image key of ``dtype``."""
+    return IMAGE_DTYPES[dtype][1]
+
+
+def image_pixel_dtype(dtype: str) -> str:
+    """Pixel dtype of an image key of ``dtype``."""
+    return IMAGE_DTYPES[dtype][0]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -99,16 +113,27 @@ class StreamSpec:
     def shape(self) -> tuple[int, ...]:
         """The shape of one decoded value.
 
-        An image is ``(h, w, 3)`` from its resize. A stream with ``select`` is
+        An image is ``(h, w, channels)`` from its resize, 3 channels for
+        ``video`` and 1 for ``depth``. A stream with ``select`` is
         ``(len(select),)``. A stream without one takes its declared ``shape``,
         and is otherwise a scalar, ``(1,)``. Frame assembly enforces it.
         """
         image_resize = getattr(self, "image_resize", None)
         if self.is_image and image_resize is not None:
-            return (*image_resize, DECODED_IMAGE_CHANNELS)
+            return (*image_resize, image_channels(self.dtype))
         if self.names:
             return (len(self.names),)
         return self.source.shape or (1,)
+
+    @property
+    def is_depth(self) -> bool:
+        """Whether this is a depth image (an image key with ``dtype: depth``)."""
+        return self.is_image and self.dtype == "depth"
+
+    @property
+    def depth_range(self) -> tuple[float, float] | None:
+        """A depth image's declared ``range`` in metres, ``(min, max)``. None for any other stream."""
+        return self.source.range if self.is_depth else None
 
     @property
     def dim(self) -> int:
@@ -202,6 +227,9 @@ def _resolve_spec_dtype(
 ) -> str:
     """Resolve a stream's dtype: explicit > video (images) > float64 (custom decoder) > native codec.
 
+    An image key takes ``video`` (the default) or ``depth``; neither is valid
+    elsewhere.
+
     With ``decode_required`` (streams decoded at ingest), an undecodable type
     is an error even when ``dtype`` is explicit. Without it (publishing
     streams), a type with only a custom encoder resolves to float64.
@@ -216,14 +244,14 @@ def _resolve_spec_dtype(
             f"'decoder:' on the channel."
         )
     if explicit:
-        if is_image and explicit != "video":
+        if is_image and explicit not in IMAGE_DTYPES:
             raise ContractValidationError(
                 f"Explicit dtype '{explicit}'{where} conflicts with the image key: "
-                f"image streams are always dtype 'video' (omit dtype, or declare 'video')."
+                f"image streams are dtype 'video' (RGB, the default) or 'depth'."
             )
-        if not is_image and explicit == "video":
+        if not is_image and explicit in IMAGE_DTYPES:
             raise ContractValidationError(
-                f"Explicit dtype 'video'{where} on a non-image key: 'video' is "
+                f"Explicit dtype '{explicit}'{where} on a non-image key: 'video' and 'depth' are "
                 f"reserved for observation.images.* streams. Use a numeric dtype, "
                 f"or move the entry under an image key."
             )
@@ -312,6 +340,13 @@ def _build_observation_spec(
     if not is_image:
         _require_select_for_decoder(src, context)
     _require_numeric_apply(resolved_dtype, operators, key)
+    if is_image and resolved_dtype == "depth" and src.range is None:
+        raise ContractValidationError(
+            f"Depth image '{key}' needs 'range: [min, max]', its distances in metres: statistics are binned on "
+            f"it and a dataset's depth encoder quantizes within it."
+        )
+    if src.range is not None and not (is_image and resolved_dtype == "depth"):
+        raise ContractValidationError(f"'range' on '{key}' is for depth images only (dtype: depth)")
     return ObservationStreamSpec(
         key=key,
         names=names,
@@ -339,6 +374,8 @@ def _build_action_spec(
     All publish, so a type with only a custom encoder is allowed (float64).
     """
     ch = src.channel
+    if src.range is not None:
+        raise ContractValidationError(f"'range' on '{key}' is for depth images only (dtype: depth)")
     resolved_dtype = _resolve_spec_dtype(ch.dtype, ch.decoder, ch.type, decode_required=False, context=context)
     if resolved_dtype not in SUPPORTED_NUMERIC_DTYPES:
         raise ContractValidationError(

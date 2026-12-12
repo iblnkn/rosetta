@@ -83,8 +83,8 @@ Accepting anything else here would defer the failure to bridge configure or
 writer open. It lives beside the decoder registry because a dtype is a
 decoder's output declaration. Schema re-exports it for the contract layer."""
 
-SPECIAL_DTYPES = frozenset(["video", "string"])
-"""Non-numeric contract dtypes: 'video' (image streams), 'string' (task text)."""
+SPECIAL_DTYPES = frozenset(["video", "depth", "string"])
+"""Non-numeric contract dtypes: 'video' (RGB image streams), 'depth' (depth image streams), 'string' (task text)."""
 
 
 def is_valid_dtype(dtype: str) -> bool:

@@ -28,7 +28,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from lerobot.configs import RGBEncoderConfig
+import numpy as np
+from lerobot.configs import DepthEncoderConfig, RGBEncoderConfig
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 from rosetta.contract.schema import Contract
@@ -44,10 +45,14 @@ def build_lerobot_features(specs: list[StreamSpec]) -> dict[str, dict[str, Any]]
 
     Delegates key aggregation to the core FrameLayout (specs sharing a key
     concatenate; the feature dtype is the spec's resolved dtype, so explicit
-    overrides and custom-decoder streams work). Adds the
-    is_first/is_last/is_terminal boundary markers.
+    overrides and custom-decoder streams work). Marks a depth key as LeRobot's
+    depth map and adds the is_first/is_last/is_terminal boundary markers.
     """
     features = FrameLayout(specs).features()
+    # LeRobot reads a depth map from the feature's info, as its own recorder writes it.
+    for spec in specs:
+        if spec.is_depth:
+            features[spec.key]["info"] = {"is_depth_map": True}
     features["is_first"] = {"dtype": "bool", "shape": (1,), "names": None}
     features["is_last"] = {"dtype": "bool", "shape": (1,), "names": None}
     features["is_terminal"] = {"dtype": "bool", "shape": (1,), "names": None}
@@ -62,6 +67,7 @@ class LeRobotDatasetWriter:
         self._push_to_hub = False
         self._hub_private = True  # publishing must be an explicit choice
         self._tags: list[str] = ["rosetta", "rosbag"]
+        self._depth_floor: dict[str, np.float32] = {}  # per depth key, what a pixel with no return is stored as
 
     def open(
         self,
@@ -84,6 +90,20 @@ class LeRobotDatasetWriter:
         protocol: LeRobot records every column.
         """
         specs = list(iter_specs(contract))
+        # A depth key is encoded within its contract range. LeRobot takes one
+        # depth encoder for the whole dataset, so every depth key shares it.
+        ranges = {s.key: s.depth_range for s in specs if s.is_depth}
+        if len(set(ranges.values())) > 1:
+            raise ValueError(
+                f"LeRobot encodes every depth key within one range, and these differ: "
+                f"{', '.join(f'{k} {v}' for k, v in sorted(ranges.items()))}"
+            )
+        depth_encoder = None
+        self._depth_floor = {}
+        if ranges:
+            (depth_range,) = set(ranges.values())
+            depth_encoder = DepthEncoderConfig(depth_min=depth_range[0], depth_max=depth_range[1])
+            self._depth_floor = dict.fromkeys(ranges, np.float32(depth_range[0]))
         # LeRobot uses root directly as the dataset path, so append repo_id.
         dataset_root = Path(root) / repo_id if root else None
         self._push_to_hub = push_to_hub
@@ -97,6 +117,7 @@ class LeRobotDatasetWriter:
             fps=contract.fps,
             features=build_lerobot_features(specs),
             rgb_encoder=RGBEncoderConfig(vcodec=vcodec),
+            depth_encoder=depth_encoder,
             # Feed frames straight to the encoder instead of round-tripping
             # each one through a PNG on disk; identical output, much faster
             # on image-heavy episodes.
@@ -112,6 +133,13 @@ class LeRobotDatasetWriter:
 
     def add_frame(self, frame: dict[str, Any]) -> None:
         assert self._ds is not None, "open() must be called before add_frame()"
+        if self._depth_floor:
+            # LeRobot's depth video has no code for a pixel with no return, and
+            # quantizing NaN is undefined. It is stored as the range's minimum,
+            # the nearest code to the zero a depth sensor reports it as.
+            frame = dict(frame)
+            for key, floor in self._depth_floor.items():
+                frame[key] = np.nan_to_num(frame[key], nan=floor)
         self._ds.add_frame(frame)
 
     def save_episode(self) -> None:

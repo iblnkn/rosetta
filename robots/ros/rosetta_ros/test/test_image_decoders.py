@@ -27,11 +27,12 @@ import pytest
 
 from rosetta.codecs import DECODERS
 from rosetta.contract.robot_interface import discover_codecs
-from rosetta_ros.decoders import DepthEncodingNotSupported
 
 
-def _image(height, width, encoding, data, step=0):
-    return types.SimpleNamespace(height=height, width=width, encoding=encoding, step=step, data=data)
+def _image(height, width, encoding, data, step=0, is_bigendian=0):
+    return types.SimpleNamespace(
+        height=height, width=width, encoding=encoding, step=step, data=data, is_bigendian=is_bigendian
+    )
 
 
 def _decode(msg_type, msg):
@@ -98,9 +99,9 @@ def test_raw_image_row_padding_is_stripped():
 # --- raw Image: rejections ----------------------------------------------------
 
 
-@pytest.mark.parametrize("encoding", ["mono16", "16uc1", "32fc1", "32fc"])
-def test_raw_image_depth_encoding_raises(encoding):
-    with pytest.raises(DepthEncodingNotSupported):
+@pytest.mark.parametrize("encoding", ["16uc1", "32fc1"])
+def test_a_depth_encoding_on_an_rgb_key_raises_naming_the_fix(encoding):
+    with pytest.raises(ValueError, match="dtype: depth"):
         _decode_raw(_image(2, 2, encoding, bytes(16)))
 
 
@@ -147,10 +148,10 @@ def test_compressed_rgb_order_skips_swap():
 
 
 @pytest.mark.parametrize("fmt", ["16UC1; compressedDepth png", "32FC1; compressedDepth", "16uc1; png"])
-def test_compressed_depth_format_raises(fmt):
+def test_compressed_depth_on_an_rgb_key_raises_naming_the_fix(fmt):
     # Depth PNGs would silently downcast to 8-bit garbage through
-    # IMREAD_COLOR — rejected loudly, like the raw-Image path.
-    with pytest.raises(DepthEncodingNotSupported):
+    # IMREAD_COLOR — rejected loudly, naming the key's dtype.
+    with pytest.raises(ValueError, match="dtype: depth"):
         _decode_compressed(_compressed(bytes(16), fmt))
 
 
@@ -158,3 +159,127 @@ def test_compressed_garbage_bytes_raise():
     pytest.importorskip("cv2")
     with pytest.raises(ValueError, match="imdecode failed"):
         _decode_compressed(_compressed(b"not an image", "jpeg"))
+
+
+# --- depth keys ----------------------------------------------------------------
+
+DEPTH_SPEC = types.SimpleNamespace(key="observation.images.depth", dtype="depth", is_image=True, is_depth=True)
+
+
+def _decode_depth(msg):
+    discover_codecs()
+    return DECODERS["sensor_msgs/msg/Image"](msg, spec=DEPTH_SPEC)
+
+
+def test_16uc1_millimetres_decode_to_float32_metres():
+    mm = np.array([[0, 1500], [65535, 250]], dtype=np.uint16)
+    out = _decode_depth(_image(2, 2, "16UC1", mm.tobytes(), step=4))
+    assert out.dtype == np.float32 and out.shape == (2, 2, 1)
+    # Zero is REP 118's invalid depth: no return, as a 32FC1 image says with NaN.
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("encoding", "stored", "expected"),
+    [("16UC1", ">u2", [[1.5, 0.25]]), ("32FC1", ">f4", [[1500.0, 250.0]])],
+    ids=["16uc1", "32fc1"],
+)
+def test_a_big_endian_depth_image_decodes_to_the_same_metres(encoding, stored, expected):
+    pixels = np.array([[1500, 250]], dtype=stored)
+    out = _decode_depth(_image(1, 2, encoding, pixels.tobytes(), is_bigendian=1))
+    np.testing.assert_allclose(out[..., 0], expected, rtol=1e-6)
+
+
+def test_a_depth_image_shorter_than_it_declares_raises_naming_its_size():
+    with pytest.raises(ValueError, match="holds 6 bytes with step 4, not the 2x2 16uc1 depth map"):
+        _decode_depth(_image(2, 2, "16UC1", bytes(6), step=4))
+
+
+def test_32fc1_metres_decode_as_they_are_with_row_padding_stripped():
+    m = np.array([[0.5, 2.25, 3.0]], dtype=np.float32)
+    rows = np.concatenate([m.view(np.uint8).reshape(1, -1), np.zeros((1, 4), np.uint8)], axis=1)
+    out = _decode_depth(_image(1, 3, "32FC1", rows.tobytes(), step=rows.shape[1]))
+    np.testing.assert_array_equal(out[..., 0], m)
+
+
+@pytest.mark.parametrize("encoding", ["rgb8", "mono8", "mono16"])
+def test_a_depth_key_refuses_what_is_not_a_depth_map(encoding):
+    with pytest.raises(ValueError, match="not a depth map"):
+        _decode_depth(_image(1, 1, encoding, b"\x00\x00\x00"))
+
+
+# --- compressed depth ----------------------------------------------------------
+
+DEPTH_MM = np.array([[0, 1500], [65535, 250]], dtype=np.uint16)
+
+
+def _decode_compressed_depth(data, fmt):
+    discover_codecs()
+    return DECODERS["sensor_msgs/msg/CompressedImage"](_compressed(data, fmt), spec=DEPTH_SPEC)
+
+
+def _png(image16):
+    cv2 = pytest.importorskip("cv2")
+    ok, buf = cv2.imencode(".png", image16)
+    assert ok
+    return buf.tobytes()
+
+
+def _compressed_depth(png, quant_a=0.0, quant_b=0.0):
+    """compressed_depth_image_transport's payload: its 12-byte ConfigHeader, then the PNG."""
+    from rosetta_ros.decoders import COMPRESSED_DEPTH_HEADER
+
+    header = np.array([(0, quant_a, quant_b)], dtype=COMPRESSED_DEPTH_HEADER)
+    return header.tobytes() + png
+
+
+def test_compressed_image_transport_16uc1_png_decodes_to_metres():
+    out = _decode_compressed_depth(_png(DEPTH_MM), "16UC1; png compressed ")
+    assert out.dtype == np.float32 and out.shape == (2, 2, 1)
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
+
+
+def test_compressed_depth_transport_16uc1_skips_its_header():
+    out = _decode_compressed_depth(_compressed_depth(_png(DEPTH_MM)), "16UC1; compressedDepth png")
+    np.testing.assert_allclose(out[..., 0], [[np.nan, 1.5], [65.535, 0.25]], rtol=1e-6)
+
+
+def test_compressed_depth_transport_32fc1_inverts_the_quantization():
+    # The transport's encoder with depth_quantization=100 and depth_max=10:
+    # q = a / d + b, decoded as a / (q - b); 0 is no return.
+    a, b = 100.0 * 101.0, 1.0 - 100.0 * 101.0 / 10.0
+    metres = np.array([[2.0, 0.5], [np.nan, 10.1]], dtype=np.float32)
+    with np.errstate(invalid="ignore"):
+        q = np.where(metres < 10.0, a / metres + b, 0).astype(np.uint16)
+    assert q[1, 0] == 0 and q[1, 1] == 0
+    out = _decode_compressed_depth(_compressed_depth(_png(q), a, b), "32FC1; compressedDepth png")
+    assert out.dtype == np.float32 and out.shape == (2, 2, 1)
+    np.testing.assert_allclose(out[0, :, 0], [2.0, 0.5], rtol=1e-4)
+    assert np.isnan(out[1, :, 0]).all()
+
+
+def test_compressed_depth_rvl_is_refused_by_name():
+    with pytest.raises(ValueError, match="RVL"):
+        _decode_compressed_depth(bytes(32), "16UC1; compressedDepth rvl")
+
+
+def test_a_depth_key_refuses_a_colour_compressed_image():
+    with pytest.raises(ValueError, match="not a depth map"):
+        _decode_compressed_depth(bytes(32), "bgr8; jpeg compressed bgr8")
+
+
+def test_a_32fc1_png_outside_the_depth_transport_is_refused():
+    with pytest.raises(ValueError, match="compressed_depth_image_transport"):
+        _decode_compressed_depth(_png(DEPTH_MM), "32FC1; png compressed ")
+
+
+def test_compressed_depth_with_only_a_header_raises():
+    pytest.importorskip("cv2")
+    with pytest.raises(ValueError, match="no data past"):
+        _decode_compressed_depth(bytes(12), "16UC1; compressedDepth png")
+
+
+def test_compressed_depth_that_is_not_a_16_bit_png_raises():
+    rgb = _png(_rgb_pixels(2, 2))
+    with pytest.raises(ValueError, match="16-bit single-channel PNG"):
+        _decode_compressed_depth(_compressed_depth(rgb), "16UC1; compressedDepth png")

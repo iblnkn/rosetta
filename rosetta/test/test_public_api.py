@@ -100,10 +100,13 @@ PUBLIC_API = {
     "rosetta.frames.protocols": {"Connection", "FrameIO", "RobotClock"},
     "rosetta.frames.resample": {"StreamBuffer", "num_ticks", "step_ns", "tick_ns"},
     "rosetta.data.stats": {
+        "DEPTH_LEVELS",
         "LEVELS",
         "QUANTILES",
         "frame_stats",
         "histogram_stats",
+        "image_histogram",
+        "image_levels",
         "merge_stats",
         "quantile_name",
         "sufficient_statistics",

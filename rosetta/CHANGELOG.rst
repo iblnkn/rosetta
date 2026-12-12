@@ -71,6 +71,17 @@ Forthcoming
 * **Breaking: ``PolicyRunner.setup(host, contract)``** takes a ``RunnerHost``
   (``declare``, ``get``, ``logger``) instead of an rclpy node, so framework
   adapters import no ROS. ``NodeLike`` is removed.
+* **Depth images.** An image key with ``dtype: depth`` is a ``(h, w, 1)``
+  float32 depth map in metres; its source declares ``range: [min, max]`` in
+  metres. Statistics bin a depth key on its range over 65536 bins
+  (``image_histogram``, ``image_levels``, ``DEPTH_LEVELS``), leaving out
+  pixels with no return.
+  ``rosetta.contract.specs.IMAGE_DTYPES`` names each image dtype's pixel dtype
+  and channel count.
+* ``StreamSpec.is_depth`` and ``depth_range``, and ``KeyLayout.depth_range``,
+  say whether a stream or key is a depth image and give its range. A depth
+  key with no return in any pixel of any frame fails statistics naming the
+  key, instead of an ``IndexError``.
 * **Breaking: teleop event names are open.** Core accepts any name in
   ``teleop.events.select`` and ``TELEOP_EVENT_NAMES`` is removed; each
   consumer acts on the names it knows.

@@ -67,7 +67,8 @@ def test_frame_stats_over_contract_frames():
         keys = ("observation.state", "observation.images.cam", "task")
 
         def __getitem__(self, key):
-            return type("K", (), {"category": {"observation.state": "numeric", "task": "string"}.get(key, "image")})
+            category = {"observation.state": "numeric", "task": "string"}.get(key, "image")
+            return type("K", (), {"category": category, "depth_range": None})
 
     rng = np.random.default_rng(0)
     frames = [
@@ -95,7 +96,8 @@ def test_merged_episodes_match_their_union():
         keys = ("observation.state", "observation.images.cam")
 
         def __getitem__(self, key):
-            return type("K", (), {"category": "numeric" if key == "observation.state" else "image"})
+            category = "numeric" if key == "observation.state" else "image"
+            return type("K", (), {"category": category, "depth_range": None})
 
     rng = np.random.default_rng(1)
     episodes = [
@@ -113,3 +115,54 @@ def test_merged_episodes_match_their_union():
     for key, stats in whole.items():
         for name, value in stats.items():
             np.testing.assert_array_equal(merged[key][name], value, err_msg=f"{key} {name}")
+
+
+def _depth_layout(lo=0.2, hi=4.0):
+    from test_frame_layout import depth_spec
+
+    from rosetta.frames.layout import FrameLayout
+
+    return FrameLayout([depth_spec("observation.images.depth", range_=(lo, hi))])
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_depth_histogram_stats_match_every_pixel_to_within_one_bin(seed):
+    from rosetta.data.stats import DEPTH_LEVELS, image_histogram, image_levels, sufficient_statistics
+
+    lo, hi = 0.2, 4.0
+    layout = _depth_layout(lo, hi)
+    key = layout["observation.images.depth"]
+    rng = np.random.default_rng(seed)
+    frames = [{"observation.images.depth": rng.uniform(lo, hi, (8, 8, 1)).astype(np.float32)} for _ in range(3)]
+    count, payload = sufficient_statistics(frames, layout)
+    assert count == 3 and payload["observation.images.depth"].shape == (1, DEPTH_LEVELS)
+    assert payload["observation.images.depth"].sum() == 3 * 64
+
+    got = histogram_stats(payload["observation.images.depth"], count, image_levels(key))
+    want = _numpy_stats(
+        np.concatenate([f["observation.images.depth"].reshape(-1, 1) for f in frames]).astype(np.float64)
+    )
+    bin_width = (hi - lo) / DEPTH_LEVELS
+    for name, value in want.items():
+        np.testing.assert_allclose(got[name], value, rtol=0, atol=bin_width, err_msg=name)
+    assert image_histogram(np.full((2, 2, 1), hi + 1.0, np.float32), key)[0, -1] == 4  # clipped into the last bin
+
+
+def test_depth_pixels_with_no_return_are_left_out_of_the_histogram():
+    # Depth decoders give NaN where the sensor saw nothing. Before, binning
+    # NaN made np.bincount raise, which failed stats for the whole dataset.
+    from rosetta.data.stats import image_histogram
+
+    key = _depth_layout(0.2, 4.0)["observation.images.depth"]
+    image = np.full((2, 2, 1), 1.0, np.float32)
+    image[0, 0, 0] = np.nan
+    assert image_histogram(image, key).sum() == 3
+
+
+def test_a_depth_key_that_never_saw_a_return_fails_stats_naming_the_key():
+    from rosetta.data.stats import merge_stats, sufficient_statistics
+
+    layout = _depth_layout(0.2, 4.0)
+    blind = [{"observation.images.depth": np.full((2, 2, 1), np.nan, np.float32)}]
+    with pytest.raises(ValueError, match="observation.images.depth: no pixels to take stats from"):
+        merge_stats([sufficient_statistics(blind, layout)], layout)

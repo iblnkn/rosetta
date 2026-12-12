@@ -235,9 +235,9 @@ class Rosetta(Robot):
         """Feature spec: individual state values as float, images as (H, W, C) tuples.
 
         Image shapes come from FrameLayout.features(), which declares the
-        DECODED shape (h, w, 3) — decoders always emit 3-channel RGB, so
-        declaring the source encoding's channel count (1 for mono8, 4 for
-        rgba8) mismatched every delivered frame.
+        decoded shape: (h, w, 3) for an RGB key, whatever the source encoding
+        (mono8 and rgba8 are normalized to it), and (h, w, 1) for a depth key,
+        which LeRobot's recorder then stores as a depth map.
         """
         features: dict[str, type | tuple] = {}
         feats = self._obs_layout.features()

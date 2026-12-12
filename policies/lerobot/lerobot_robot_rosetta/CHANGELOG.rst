@@ -4,6 +4,8 @@ Changelog for package lerobot_robot_rosetta
 
 Forthcoming
 -----------
+* A ``dtype: depth`` key is reported to LeRobot as a ``(h, w, 1)`` camera,
+  which its recorder stores as a depth map.
 * **Fixed: a failed lifecycle transition was silent.** ``configure()`` and
   ``connect()`` called ``trigger_configure()``/``trigger_activate()`` and
   discarded the result. ``trigger_*`` returns the transition's outcome rather

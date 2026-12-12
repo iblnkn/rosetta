@@ -139,6 +139,7 @@ class Source:
     align: Align
     select: tuple[str, ...] | None = None  # field paths to project (list form in YAML)
     shape: tuple[int, ...] | None = None  # declared value shape, for a stream without select
+    range: tuple[float, float] | None = None  # a depth image's (min, max) in metres
     apply: tuple[tuple[str, Any], ...] = ()  # ordered operators: ((name, args), ...)
     kind: FieldKind = FieldKind.CONTINUOUS  # representation for VLA frameworks
 

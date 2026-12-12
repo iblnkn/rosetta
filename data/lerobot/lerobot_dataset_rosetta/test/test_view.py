@@ -102,6 +102,30 @@ def test_imagenet_stats_replace_camera_stats(episodes):
     np.testing.assert_allclose(meta.stats["observation.images.cam"]["mean"].flatten().numpy(), [0.485, 0.456, 0.406])
 
 
+def test_a_depth_key_is_a_lerobot_depth_map_and_keeps_its_stats_in_metres():
+    # A reader's depth image is a one-channel video with stats in metres.
+    # LeRobot knows a depth map by its info mark: without it, ImageNet's
+    # three-channel RGB stats replaced the depth key's.
+    from lerobot_dataset_rosetta.view import _metadata
+
+    image = {"dtype": "video", "names": ["height", "width", "channels"]}
+    features = {
+        "observation.images.cam": {**image, "shape": (8, 8, 3)},
+        "observation.images.depth": {**image, "shape": (8, 8, 1)},
+    }
+    stats = {
+        "observation.images.cam": {"count": np.array([4]), "mean": np.full(3, 127.5)},
+        "observation.images.depth": {"count": np.array([4]), "mean": np.array([1.5])},
+    }
+    info = ReaderInfo(fps=10, robot_type="test", episode_lengths=(4,), episode_tasks=("t",), tasks=("t",), pads=True)
+
+    meta = _metadata(info, features, stats, "rosetta/test", use_imagenet_stats=True)
+
+    assert meta.depth_keys == ["observation.images.depth"]
+    np.testing.assert_allclose(meta.stats["observation.images.depth"]["mean"].flatten().numpy(), [1.5])
+    np.testing.assert_allclose(meta.stats["observation.images.cam"]["mean"].flatten().numpy(), [0.485, 0.456, 0.406])
+
+
 def test_samples_are_lerobot_shaped(episodes):
     view = LeRobotView(MemoryReader(episodes), _diffusion())
     item = view[0]
