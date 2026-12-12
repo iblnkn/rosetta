@@ -32,6 +32,7 @@ from typing import Callable
 
 from rosidl_runtime_py.utilities import get_message
 
+from rosetta.codecs import Timed
 from rosetta.contract.schema import Contract
 from rosetta.contract.specs import (
     StreamSpec,
@@ -146,7 +147,7 @@ class CommandForwarder:
         if self._control() != Control.TELEOP:
             return
         try:
-            command = encode_value(decode_value(msg, teleop_spec), action_spec, self._now_ns())
+            command = _forward(msg, teleop_spec, action_spec, self._now_ns())
         except Exception as e:
             self._node.get_logger().error(
                 f"Teleop input {teleop_spec.source.channel.topic} -> {action_spec.source.channel.topic} failed: {e}",
@@ -157,10 +158,23 @@ class CommandForwarder:
 
     def _on_feedback_origin(self, msg, origin_spec, feedback_spec, pub) -> None:
         try:
-            pub.publish(encode_value(decode_value(msg, origin_spec), feedback_spec, self._now_ns()))
+            pub.publish(_forward(msg, origin_spec, feedback_spec, self._now_ns()))
         except Exception as e:
             self._node.get_logger().error(
                 f"Teleop feedback {origin_spec.source.channel.topic} -> {feedback_spec.source.channel.topic} "
                 f"failed: {e}",
                 throttle_duration_sec=1.0,
             )
+
+
+def _forward(msg, source_spec, out_spec, stamp_ns: int):
+    """Decode ``msg`` under ``source_spec`` and encode it under ``out_spec``.
+
+    A trajectory decodes to its schedule (:class:`~rosetta.codecs.Timed`),
+    which goes out as rows one tick apart at ``out_spec``'s fps: what a
+    trajectory encoder writes, and row 0 for any other.
+    """
+    value = decode_value(msg, source_spec)
+    if isinstance(value, Timed):
+        value = value.on_ticks(out_spec.fps)
+    return encode_value(value, out_spec, stamp_ns)

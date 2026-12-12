@@ -129,6 +129,10 @@ stop or deactivate before then has nothing to hold and sends zeros.
 the LeRobot `Robot` plugin on `reset()`, so this applies at the start of
 every episode.
 
+On a `JointTrajectory` channel, `none` leaves the arm playing the last
+trajectory sent, up to a chunk ahead, after the policy stops. `hold` sends
+the action that was playing as a one-point trajectory, which replaces it.
+
 ### `qos`
 
 | Key | Values | Default |

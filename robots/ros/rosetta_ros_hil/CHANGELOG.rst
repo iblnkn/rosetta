@@ -69,3 +69,6 @@ First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
   over Rosetta's defaults. The tuning launch arguments ``actions_per_chunk``,
   ``chunk_size_threshold``, ``aggregate_fn_name``, ``obs_similarity_atol``,
   ``feedback_rate_hz`` and ``default_max_duration_s`` moved into those files.
+* A teleop ``JointTrajectory`` forwarded to a ``JointTrajectory`` action is
+  retimed onto the action's ticks: each point holds until it is due, and the
+  trajectory ends when it did.

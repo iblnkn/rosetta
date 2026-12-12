@@ -27,6 +27,9 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
+from ..codecs import Timed
 from ..contract.model import ResamplePolicy
 
 if TYPE_CHECKING:
@@ -70,8 +73,11 @@ class StreamBuffer:
     """
     Thread-safe, constant-memory online resampler.
 
-    One value is held at a time. ``sample(tick)`` returns it or ``None`` per
-    the policy:
+    One message is held at a time. A message is one value, or a
+    :class:`~rosetta.codecs.Timed` schedule of them (a trajectory), which is
+    served as if each row had arrived at its own time: the latest row whose
+    time has come, or the first while all are ahead. ``sample(tick)``
+    returns the value or ``None`` per the policy:
 
     - "hold": return the last value, whatever its age.
     - "asof": return the last value only if it lands within ``tol_ns`` of the
@@ -117,30 +123,44 @@ class StreamBuffer:
                 self.last_ts, self.last_val = ts_ns, val
 
     def sample(self, tick_ns: int) -> Any | None:
-        """Sample according to policy at a given tick."""
+        """Sample according to policy at a given tick. None when nothing is served."""
         with self._lock:
             if self.last_ts is None:
                 return None
+            if isinstance(self.last_val, Timed):
+                return self._sample_timed(tick_ns)
+            return self._sample_one(self.last_ts, self.last_val, tick_ns)
 
-            # Tell clock skew apart from a clock reset. A stamp slightly in the
-            # future (sensor host clock ahead) is the freshest data, so serve it
-            # as age 0. A jump beyond reset_tol_ns means the sampling clock was
-            # reset (sim restart), so the buffered data is stale: clear it.
-            ahead = self.last_ts - tick_ns
-            if ahead > self.reset_tol_ns:
-                self._clear_unsafe()  # Already holding lock
-                return None
-            if ahead > 0:
-                # Age 0 under every policy: hold trivially, drop since 0 < step,
-                # asof since 0 <= tol. last_ts is left untouched so a
-                # persistently-ahead sensor keeps serving on each tick.
-                return self.last_val
+    def _sample_timed(self, tick_ns: int) -> Any | None:
+        """The row of the held schedule in force at ``tick_ns``, under the policy."""
+        timed = self.last_val
+        times = self.last_ts + np.asarray(timed.offsets_ns, np.int64)
+        i = max(int(np.searchsorted(times, tick_ns, side="right")) - 1, 0)
+        return self._sample_one(int(times[i]), timed.rows[i], tick_ns)
 
-            if self.policy == ResamplePolicy.DROP.value:
-                return self.last_val if (self.last_ts > tick_ns - self.step_ns) else None
-            if self.policy == ResamplePolicy.ASOF.value:
-                return self.last_val if (tick_ns - self.last_ts <= self.tol_ns) else None
-            return self.last_val  # hold: no freshness gate
+    def _sample_one(self, last_ts: int, last_val: Any, tick_ns: int) -> Any | None:
+        """One held value at ``last_ts``, served or not at ``tick_ns``. Called holding the lock."""
+        # Tell clock skew apart from a clock reset. A stamp slightly in the
+        # future (sensor host clock ahead) is the freshest data, so serve it
+        # as age 0. A jump beyond reset_tol_ns means the sampling clock was
+        # reset (sim restart), so the buffered data is stale: clear it.
+        ahead = last_ts - tick_ns
+        if ahead > self.reset_tol_ns:
+            self._clear_unsafe()
+            return None
+        if ahead > 0:
+            # Age 0 under every policy: hold trivially, drop since 0 < step,
+            # asof since 0 <= tol. last_ts is left untouched so a
+            # persistently-ahead sensor keeps serving on each tick.
+            return last_val
+
+        if self.policy == ResamplePolicy.DROP.value:
+            fresh = last_ts > tick_ns - self.step_ns
+        elif self.policy == ResamplePolicy.ASOF.value:
+            fresh = tick_ns - last_ts <= self.tol_ns
+        else:
+            fresh = True  # hold: no freshness gate
+        return last_val if fresh else None
 
     def _clear_unsafe(self) -> None:
         """Clear buffered data without acquiring lock (internal use only)."""

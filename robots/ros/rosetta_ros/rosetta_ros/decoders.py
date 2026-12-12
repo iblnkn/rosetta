@@ -80,7 +80,7 @@ except ImportError:
     cv2 = None  # type: ignore[assignment]
 
 from rosetta.arrays import take, to_host
-from rosetta.codecs import register_decoder
+from rosetta.codecs import Timed, register_decoder
 from rosetta.contract.specs import image_channels, image_pixel_dtype
 from rosetta_ros.buffers import DLPACK_DTYPES, message_bytes, message_tensor
 from rosetta_ros.field_access import (
@@ -496,12 +496,19 @@ def _dec_multidof_command(msg: Any, spec: StreamSpec) -> np.ndarray:
 
 
 @register_decoder("trajectory_msgs/msg/JointTrajectory", dtype="float64", requires_select=True)
-def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray:
+def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray | Timed:
     """
-    Decode trajectory_msgs/JointTrajectory (first point only).
+    Decode trajectory_msgs/JointTrajectory: each point, from when the one before it is due.
+
+    One point decodes to its values. Several decode to a
+    :class:`~rosetta.codecs.Timed` schedule: point ``i`` is the target from
+    when point ``i - 1`` is due (from the stamp for point 0) until it is
+    due itself, so a frame at each tick gets the point being moved toward.
+    A recording of whole trajectories then ports to the action playing at
+    each tick.
 
     Selector names like ["position.joint1", "velocity.joint2"] extract fields
-    by joint name from the first trajectory point; a bare name means position.
+    by joint name from each point; a bare name means position.
 
     Field name aliases (both singular and plural are accepted):
       position / positions, velocity / velocities,
@@ -514,14 +521,21 @@ def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray:
         # the selected fields — raise so ingest drops this message with
         # context instead of poisoning the stream with a wrong-width value.
         raise ValueError(f"JointTrajectory message has no points; cannot decode {list(spec.names)}")
-    return gather_named_fields(
-        spec.names,
-        msg.joint_names,
-        msg.points[0],
-        JOINT_TRAJECTORY_FIELDS,
-        default="position",
-        msg_type="JointTrajectoryPoint",
-    )
+    rows = [
+        gather_named_fields(
+            spec.names,
+            msg.joint_names,
+            point,
+            JOINT_TRAJECTORY_FIELDS,
+            default="position",
+            msg_type="JointTrajectoryPoint",
+        )
+        for point in msg.points
+    ]
+    if len(rows) == 1:
+        return rows[0]
+    due = [point.time_from_start.sec * 1_000_000_000 + point.time_from_start.nanosec for point in msg.points]
+    return Timed(np.array([0, *due[:-1]], np.int64), np.stack(rows), due[-1])
 
 
 # =============================================================================

@@ -22,6 +22,8 @@ encoder/decoder pair has no sample here, so a new pair cannot be added without
 a round-trip case.
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 from codec_helpers import load_specs, require_message
@@ -29,6 +31,7 @@ from codec_helpers import load_specs, require_message
 from rosetta.codecs import DECODERS, ENCODERS
 from rosetta.contract.robot_interface import discover_codecs
 from rosetta.frames.codecs import decode_value, encode_value
+from rosetta.frames.resample import StreamBuffer, tick_ns
 
 # Every type that has BOTH an encoder and a decoder is round-trippable and must
 # have a sample below. type -> (select, sample_vector, atol).
@@ -150,6 +153,63 @@ def test_joint_trajectory_partial_field_coverage_raises(tmp_path):
     )
     with pytest.raises(ValueError, match="field 'velocities'.*missing.*j2"):
         encode_value([0.1, 0.2, 1.1], spec)
+
+
+@pytest.mark.parametrize("fps", [30, 50])
+def test_a_joint_trajectory_command_is_due_one_tick_after_its_stamp(tmp_path, fps):
+    # A controller such as joint_trajectory_controller rejects a stamped
+    # trajectory that already ended when it arrives, so the point must lie ahead.
+    require_message("trajectory_msgs/msg/JointTrajectory")
+    spec = dataclasses.replace(_action_spec(tmp_path, "trajectory_msgs/msg/JointTrajectory", ["position.j1"]), fps=fps)
+    msg = encode_value([0.5], spec, stamp_ns=7_000_000_000)
+    (point,) = msg.points
+    assert (msg.header.stamp.sec, msg.header.stamp.nanosec) == (7, 0)
+    assert point.time_from_start.sec * 1_000_000_000 + point.time_from_start.nanosec == 1_000_000_000 // fps
+
+
+def test_rows_encode_to_a_trajectory_one_tick_per_point(tmp_path):
+    require_message("trajectory_msgs/msg/JointTrajectory")
+    spec = dataclasses.replace(_action_spec(tmp_path, "trajectory_msgs/msg/JointTrajectory", ["position.j1"]), fps=50)
+    msg = encode_value(np.array([[0.1], [0.2], [0.3]]), spec, stamp_ns=7_000_000_000)
+    assert [list(p.positions) for p in msg.points] == [[0.1], [0.2], [0.3]]
+    assert [p.time_from_start.nanosec for p in msg.points] == [20_000_000, 40_000_000, 60_000_000]
+
+
+def test_a_type_that_carries_one_action_takes_the_row_playing_now(tmp_path):
+    spec = _action_spec(tmp_path, "sensor_msgs/msg/JointState", ["position.j1", "position.j2"])
+    msg = encode_value(np.array([[0.5, -0.3], [9.0, 9.0]]), spec)
+    assert list(msg.position) == [0.5, -0.3]
+
+
+def test_a_recorded_trajectory_ports_to_the_row_playing_at_each_tick(tmp_path):
+    # What porting a run on a trajectory controller depends on: encode the
+    # rows, decode the message, and each tick of the stream serves its row.
+    require_message("trajectory_msgs/msg/JointTrajectory")
+    action_spec, obs_spec = _specs(
+        tmp_path, "trajectory_msgs/msg/JointTrajectory", ["position.j1", "position.j2"], "[rad2deg]"
+    )
+    rows = np.array([[10.0, -10.0], [20.0, -20.0], [30.0, -30.0]])
+    stamp = 7_000_000_000
+    buffer = StreamBuffer.from_spec(obs_spec)
+    buffer.push(stamp, decode_value(encode_value(rows, action_spec, stamp_ns=stamp), obs_spec))
+
+    ticks = [tick_ns(stamp, k, obs_spec.fps) for k in range(5)]
+    served = np.array([buffer.sample(t) for t in ticks])
+    np.testing.assert_allclose(served, rows[[0, 1, 2, 2, 2]], atol=1e-9)  # then the last point holds
+
+
+def test_a_trajectory_re_encoded_at_the_same_fps_is_the_trajectory_it_was(tmp_path):
+    # A HIL teleop forward decodes a trajectory and encodes it again: its rows,
+    # their due times and its end must survive.
+    require_message("trajectory_msgs/msg/JointTrajectory")
+    action_spec, obs_spec = _specs(tmp_path, "trajectory_msgs/msg/JointTrajectory", ["position.j1"], "[]")
+    rows = np.array([[0.1], [0.2], [0.3]])
+    sent = encode_value(rows, action_spec, stamp_ns=7_000_000_000)
+
+    again = encode_value(decode_value(sent, obs_spec).on_ticks(action_spec.fps), action_spec, stamp_ns=7_000_000_000)
+
+    assert [list(p.positions) for p in again.points] == [list(p.positions) for p in sent.points]
+    assert [p.time_from_start for p in again.points] == [p.time_from_start for p in sent.points]
 
 
 def test_multidof_identical_sets_align(tmp_path):

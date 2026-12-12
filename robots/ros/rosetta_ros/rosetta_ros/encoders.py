@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from rosetta.codecs import register_encoder
+from rosetta.frames.resample import tick_ns
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
     JOINT_TRAJECTORY_FIELDS,
@@ -259,15 +260,27 @@ def _enc_joint_state(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: i
 # =============================================================================
 
 
-@register_encoder("trajectory_msgs/msg/JointTrajectory", requires_select=True)
+@register_encoder(
+    "trajectory_msgs/msg/JointTrajectory",
+    requires_select=True,
+    rows=True,
+)
 def _enc_joint_trajectory(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """
-    Encode to trajectory_msgs/JointTrajectory (single-point trajectory).
+    Encode to trajectory_msgs/JointTrajectory: one point per row, one tick apart.
+
+    ``action_vec`` is one action or ``(n, dim)`` rows, the action playing now
+    and the ones planned after it, so a trajectory controller plays the
+    chunk on its own clock.
 
     Requires select paths like ['position.joint1', 'velocity.joint2']. Values
     map to the named field by joint name. A bare name means position.
 
-    time_from_start defaults to 0 (execute immediately).
+    Row ``i`` is due ``i + 1`` ticks (``1 / spec.fps`` each) after the header
+    stamp: the action of a tick is reached by the next, as a forward
+    controller does in one step, and joint_trajectory_controller
+    interpolates to it. A point due at its stamp has passed when it arrives,
+    and that controller rejects a stamped trajectory that ends in the past.
 
     Field name aliases (both singular and plural are accepted):
       position / positions, velocity / velocities,
@@ -278,22 +291,24 @@ def _enc_joint_trajectory(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_
 
     msg = _get_message("trajectory_msgs/msg/JointTrajectory")()
     _set_header_stamp(msg, stamp_ns)
-    point = _get_message("trajectory_msgs/msg/JointTrajectoryPoint")()  # time_from_start is zero-initialized
-    arr = np.asarray(action_vec, dtype=np.float64).flatten()
-
     field_to_joints, joint_order = build_field_map(
         spec.names, JOINT_TRAJECTORY_FIELDS, default="position", msg_type="JointTrajectoryPoint"
     )
     _require_full_field_coverage("JointTrajectory", field_to_joints, joint_order)
-
     msg.joint_names = joint_order
 
-    # Coverage is validated above. Unselected point arrays stay empty
-    # (unspecified) rather than fabricated zeros.
-    for attr, joint_map in field_to_joints.items():
-        setattr(point, attr, [float(arr[joint_map[j]]) for j in joint_order])
-
-    msg.points = [point]
+    point_type = _get_message("trajectory_msgs/msg/JointTrajectoryPoint")
+    points = []
+    for i, row in enumerate(np.atleast_2d(np.asarray(action_vec, dtype=np.float64))):
+        point = point_type()
+        # On the tick grid core frames use (rosetta.frames.resample.tick_ns), so a port lands on the same rows.
+        point.time_from_start.sec, point.time_from_start.nanosec = divmod(tick_ns(0, i + 1, spec.fps), 1_000_000_000)
+        # Coverage is validated above. Unselected point arrays stay empty
+        # (unspecified) rather than fabricated zeros.
+        for attr, joint_map in field_to_joints.items():
+            setattr(point, attr, [float(row[joint_map[j]]) for j in joint_order])
+        points.append(point)
+    msg.points = points
     return msg
 
 

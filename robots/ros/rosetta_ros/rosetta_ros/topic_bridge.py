@@ -44,11 +44,11 @@ from rosidl_runtime_py.utilities import get_message
 
 from rosetta.contract.schema import Channel, SafetyBehavior
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
-from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason
+from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason, takes_rows
 from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.recording import TaskSource, warmed_up
-from rosetta.frames.resample import StreamBuffer
+from rosetta.frames.resample import StreamBuffer, tick_ns
 from rosetta.frames.safety import safety_command
 from rosetta_ros.buffers import device_memory_unavailable
 from rosetta_ros.lifecycle import lifecycle_state_label
@@ -170,6 +170,12 @@ class TopicBridge:
         # stale read only delays or advances one safety action by one tick.
         self._last_action_ns: int | None = None
         self._last_sent: list[np.ndarray | None] = []
+        # Per action channel, resolved in setup(): its encoder takes rows (a trajectory).
+        self._takes_rows: list[bool] = []
+        # Per trajectory channel: the plan it is sending (the rows of the last
+        # new chunk), the index of the row playing now, and the stamp the plan
+        # was first sent with. None: no plan to continue.
+        self._sent_rows: list[tuple[np.ndarray, int, int] | None] = []
 
         # Host node, set in setup() and cleared in teardown().
         self._node: LifecycleNode | None = None
@@ -227,6 +233,8 @@ class TopicBridge:
             )
             self._act_publishers.append((spec, pub))
         self._last_sent = [None] * len(self._act_publishers)
+        self._takes_rows = [takes_rows(spec) for spec, _ in self._act_publishers]
+        self._sent_rows = [None] * len(self._act_publishers)
 
         # The period comes from contract fps because the timer and the timeout
         # check both run on the ROS clock, which honors use_sim_time and /clock.
@@ -281,6 +289,8 @@ class TopicBridge:
         self._missing_streams.clear()
         self._ingest.reset()
         self._last_sent = []
+        self._takes_rows = []
+        self._sent_rows = []
         self._task, self._task_from = TaskSource(), None
         self._last_action_ns = None
         self._node = None
@@ -325,6 +335,7 @@ class TopicBridge:
         for pub, msg in to_publish:
             pub.publish(msg)
         self._last_action_ns = None
+        self._sent_rows = [None] * len(self._act_publishers)  # a safety command replaced any trajectory
 
     def reset_state(self) -> None:
         """Clear episode-specific state between policy runs, keeping ROS entities.
@@ -347,6 +358,7 @@ class TopicBridge:
         self._last_action_ns = None
         # Drop the hold cache too, so a new episode never holds a stale command.
         self._last_sent = [None] * len(self._act_publishers)
+        self._sent_rows = [None] * len(self._act_publishers)
 
     # -------------------- Observation / Action --------------------
 
@@ -413,7 +425,14 @@ class TopicBridge:
         ``safety: hold``) therefore only ever holds fully validated frames.
 
         Args:
-            action_frame: ``{contract_key: np.ndarray}`` for this tick.
+            action_frame: ``{contract_key: np.ndarray}`` for this tick: one
+                action, or ``(n, dim)`` rows, the action playing now and the
+                ones after it. A trajectory channel publishes every row,
+                each tick. While the rows continue the plan it sent, their
+                stamp is the plan's first stamp plus the ticks played since,
+                so each resend is the same schedule and tick jitter never
+                reaches the controller. The rest publish row 0, which is
+                also what ``safety: hold`` holds.
 
         Returns:
             The same ``action_frame`` object, unchanged, for call chaining.
@@ -429,9 +448,18 @@ class TopicBridge:
         stamp_ns = self._node.get_clock().now().nanoseconds
         per_spec = self._act_layout.split(action_frame)
 
+        # A trajectory channel resends the rest of its plan every tick, so a
+        # controller that subscribes late, or takes the arm back from a teleop
+        # mid-chunk, has it within a tick. The plan's stamp keeps each resend
+        # the same schedule. New rows (a new chunk) start a new plan, stamped now.
+        plans = [self._plan(i, per_spec[i], stamp_ns) for i in range(len(per_spec))]
+
         # Phase 1: encode everything. A raise here leaves nothing published.
         try:
-            messages = [encode_value(per_spec[i], spec, stamp_ns) for i, (spec, _) in enumerate(self._act_publishers)]
+            messages = [
+                encode_value(per_spec[i], spec, stamp_ns if plans[i] is None else self._plan_stamp(plans[i], spec))
+                for i, (spec, _) in enumerate(self._act_publishers)
+            ]
         except NonFiniteActionError as e:
             self._node.get_logger().error(f"Dropping action frame: {e}", throttle_duration_sec=1.0)
             return action_frame
@@ -443,8 +471,10 @@ class TopicBridge:
         for i, (_, pub) in enumerate(self._act_publishers):
             if not pub.is_activated:
                 continue
+            value = per_spec[i]
             pub.publish(messages[i])
-            self._last_sent[i] = per_spec[i]
+            self._sent_rows[i] = plans[i]
+            self._last_sent[i] = value if value.ndim == 1 else value[0]  # hold the one playing now
             published = True
 
         if published:
@@ -452,6 +482,27 @@ class TopicBridge:
         return action_frame
 
     # -------------------- Private --------------------
+
+    def _plan(self, i: int, value: np.ndarray, stamp_ns: int) -> tuple[np.ndarray, int, int] | None:
+        """The plan trajectory channel ``i`` sends ``value`` under: the last one, a tick on, if ``value`` continues it.
+
+        Otherwise a new plan of ``value``, stamped ``stamp_ns``. None when the
+        channel takes one action or ``value`` is one.
+        """
+        if value.ndim != 2 or not self._takes_rows[i]:
+            return None
+        if self._sent_rows[i] is not None:
+            sent, playing, anchor_ns = self._sent_rows[i]
+            rest = sent[playing + 1 :]
+            if len(rest) >= len(value) and np.array_equal(value, rest[: len(value)]):
+                return sent, playing + 1, anchor_ns
+        return value, 0, stamp_ns
+
+    @staticmethod
+    def _plan_stamp(plan: tuple[np.ndarray, int, int], spec: ActionStreamSpec) -> int:
+        """The stamp that keeps the plan's schedule: its first stamp plus the ticks played since."""
+        _, playing, anchor_ns = plan
+        return tick_ns(anchor_ns, playing, spec.fps)
 
     def _should_use_watchdog(self) -> bool:
         """True unless there is nothing to guard: no action specs, or all ``safety: none``."""

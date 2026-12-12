@@ -14,8 +14,10 @@
 
 """Tests for StreamBuffer resampling policies and clock-reset handling."""
 
+import numpy as np
 import pytest
 
+from rosetta.codecs import Timed
 from rosetta.contract.schema import ResamplePolicy
 from rosetta.frames.resample import StreamBuffer
 
@@ -110,3 +112,34 @@ def test_reset_tolerance_floor_scales_with_step():
     assert buf.sample(10 * SEC) == 4.2
     buf.push(13 * SEC, 4.3)
     assert buf.sample(10 * SEC) is None
+
+
+def test_a_timed_message_serves_the_row_in_force_at_each_tick():
+    # A trajectory: row i holds from its offset after the stamp, so a ported
+    # recording gets the row that was playing at each tick.
+    buf = StreamBuffer(ResamplePolicy.HOLD.value, STEP)
+    buf.push(1000, Timed(np.array([0, STEP, 2 * STEP]), np.array([[1.0], [2.0], [3.0]])))
+    assert [float(buf.sample(t)[0]) for t in (990, 1000, 1099, 1100, 1200, 9000)] == [1.0, 1.0, 1.0, 2.0, 3.0, 3.0]
+
+    buf.push(1150, Timed(np.array([0, STEP]), np.array([[7.0], [8.0]])))  # a newer trajectory replaces it
+    assert [float(buf.sample(t)[0]) for t in (1200, 1250)] == [7.0, 8.0]
+
+
+@pytest.mark.parametrize(
+    ("end_ns", "fps", "expected"),
+    [
+        (200_000_000, 20, [1.0, 1.0, 2.0, 2.0]),  # each row until it is due, the last until the end
+        (200_000_000, 10, [1.0, 2.0]),
+        (0, 20, [1.0, 1.0, 2.0]),  # no end: the last row is due a tick after it starts
+    ],
+)
+def test_a_timed_schedule_on_ticks_is_the_row_in_force_at_each_tick(end_ns, fps, expected):
+    timed = Timed(np.array([0, 100_000_000]), np.array([[1.0], [2.0]]), end_ns)
+    assert timed.on_ticks(fps).ravel().tolist() == expected
+
+
+def test_a_timed_row_is_as_fresh_as_its_own_time():
+    buf = StreamBuffer(ResamplePolicy.DROP.value, STEP)
+    buf.push(1000, Timed(np.array([0, STEP]), np.array([[1.0], [2.0]])))
+    assert float(buf.sample(1100 + STEP - 1)[0]) == 2.0
+    assert buf.sample(1100 + STEP + 1) is None

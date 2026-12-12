@@ -198,6 +198,33 @@ request already carries what the robot is still going to play. The
 parameters are under
 [LeRobot model parameters](../reference/nodes.md#lerobot-model-parameters).
 
+## Drive a joint_trajectory_controller
+
+To command an arm through ros2_control's `joint_trajectory_controller`, make
+the contract's action channel its `~/joint_trajectory` topic with type
+`trajectory_msgs/msg/JointTrajectory`, one `select` entry per joint:
+
+```yaml
+actions:
+  action:
+    channel:
+      topic: /joint_trajectory_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      safety: hold
+    align: {strategy: hold, timeline: header}
+    select: [position.shoulder_pan_joint, position.shoulder_lift_joint, position.elbow_flex_joint]
+```
+
+Each tick, the rest of the chunk goes to the controller as one trajectory,
+one point per tick, on the schedule the chunk started with. The controller
+plays it on its own clock, so a late tick in the runner doesn't reach the
+arm. With `safety: none` the arm keeps playing the last trajectory after the
+policy stops; `hold` stops it at the action that was playing. Between
+points it interpolates linearly, which only shows when the controller's
+`update_rate` is above the contract's `fps`. Rolling's controller can also
+upsample positions-only points into a smooth spline
+(`positions_upsampling.enable`). Rosetta has not been tested with it.
+
 ## Run with LeRobot's own tools
 
 With `lerobot_robot_rosetta` installed, LeRobot's CLIs list the robot as
