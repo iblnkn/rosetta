@@ -49,14 +49,14 @@ each module's ``__all__``; every other module is internal:
 - Base: ``errors``, ``plugins`` (entry-point loading), ``arrays`` (device
   arrays), ``operators`` (operator plugins), ``codecs`` (codec registry and
   codec plugins)
-- Contract: ``contract.schema``, ``contract.specs``, ``contract.interfaces``
+- Contract: ``contract.schema``, ``contract.specs``, ``contract.robot_interface``
   (robot interfaces as contract loading sees them), ``contract.naming``,
   ``contract.sidecar``
 - Frames: ``frames.codecs`` (decoding and encoding), ``frames.layout``,
   ``frames.protocols``, ``frames.resample`` (fixed-rate resampling)
 - Data: ``data`` (dataset writer plugins)
 - Policies: ``policies`` (policy runner plugins)
-- Robots: ``robots.protocols``, ``robots.registry`` (robot interface plugins)
+- Robots: ``robots.protocols`` (the live robot interface)
 
 Usage::
 

@@ -25,7 +25,7 @@ runs three checks:
    empty-but-present sections and codec paths that don't import are errors.
    Top-level ``x-*`` keys are ignored (they hold YAML anchors).
 2. Interface: the contract's ``robot_interface`` is installed (see
-   :mod:`rosetta.contract.interfaces`), and that interface accepts each
+   :mod:`rosetta.contract.robot_interface`), and that interface accepts each
    channel's type, the timeline it chose and its qos.
 3. Resolution: every spec is resolved once (see :mod:`.specs`), which runs
    the registry-backed rules (decodability, encoders, image geometry).
@@ -47,7 +47,6 @@ from ..codecs import SPECIAL_DTYPES, SUPPORTED_NUMERIC_DTYPES, is_valid_dtype, l
 from ..errors import ContractValidationError
 from ..operators import lookup_operator
 from . import builtin_operators  # noqa: F401 - registers built-in operators
-from .interfaces import ContractInterface, available_robot_interfaces, discover_codecs, load_interface
 
 # Re-exported: callers import the document model from here.
 from .model import (
@@ -71,6 +70,7 @@ from .model import (
     owning_key,
 )
 from .naming import IMAGE_KEY_PREFIX
+from .robot_interface import ContractInterface, available_robot_interfaces, discover_codecs, load_interface
 from .specs import iter_specs, validate_key_groups
 
 __all__ = [

@@ -16,9 +16,9 @@ The contract provides `align`, `select` and `apply` to define the time, shape, a
 ## Before or after recording
 
 LeRobot's `Robot` class makes those decisions in code. `get_observation()`
-hands back a frame. This is nice because it is compact, and ready to train on.
-But anything the class didn't emit is gone. Want a
-different image size, one more joint, a different alignment rule? You might be stuck re-recording.
+hands back a frame that is compact and ready to train on. A recording made
+that way holds the frames the class emitted, so a different image size, one
+more joint or a different alignment rule means recording again.
 
 Rosetta makes the decisions after recording. You record your data raw, as bags, with every message
 at its own rate and stamp, on every topic. The contract enforces transforms only in preparation for training, and again when you run the policy. If you change it, you prepare and train again.
@@ -175,9 +175,8 @@ pair. Readers register under `rosetta.frame_readers` and take options (where
 the recordings are), so `rosetta-lerobot-train --rosetta.reader=rerun` picks
 one by name.
 
-Not every framework needs a view. StarVLA, for one, trains from
-LeRobot-format datasets through its own loaders and has no hook for another
-dataset class, so it fits a writer, early binding, better than a view. A
+Not every framework needs a view. starVLA trains from LeRobot-format
+datasets through its own loaders, so a writer (early binding) fits it. A
 checkpoint trained through a reader has no dataset to point back to, so
 `rosetta-lerobot-train` stores the contract in the checkpoint itself, where
 the LeRobot policy runner looks first.

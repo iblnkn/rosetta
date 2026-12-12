@@ -19,9 +19,9 @@ The contract: one YAML file per robot declaring what to translate.
 - :mod:`.specs`: the runtime ``StreamSpec`` family and ``iter_*_specs``.
 - :mod:`.builtin_operators`: the built-in ``apply`` operators, registered on
   :mod:`rosetta.operators`.
-- :mod:`.interfaces`: the robot interface a contract names, as contract
+- :mod:`.robot_interface`: the robot interface a contract names, as contract
   loading sees it, and codec discovery.
-- :mod:`.naming`: frame-key naming helpers.
+- :mod:`.naming`: ``IMAGE_KEY_PREFIX``, the one key spelling the contract reads.
 - :mod:`.sidecar`: finding a dataset's or checkpoint's contract file.
 
 With :mod:`rosetta.frames`, this is the code the three seams

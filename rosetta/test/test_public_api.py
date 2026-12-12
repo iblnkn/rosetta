@@ -59,7 +59,7 @@ PUBLIC_API = {
         "owning_key",
         "parse_contract",
     },
-    "rosetta.contract.interfaces": {
+    "rosetta.contract.robot_interface": {
         "ContractInterface",
         "ROBOT_INTERFACE_GROUP",
         "available_robot_interfaces",
@@ -96,7 +96,7 @@ PUBLIC_API = {
         "host_only_reason",
     },
     "rosetta.frames.layout": {"FrameLayout", "KeyLayout", "SpecSlice"},
-    "rosetta.contract.naming": {"IMAGE_KEY_PREFIX", "camera_name", "sanitize_field_name"},
+    "rosetta.contract.naming": {"IMAGE_KEY_PREFIX"},
     "rosetta.frames.protocols": {"Connection", "FrameIO", "RobotClock"},
     "rosetta.frames.resample": {"StreamBuffer", "num_ticks", "step_ns", "tick_ns"},
     "rosetta.data.stats": {
@@ -132,8 +132,7 @@ PUBLIC_API = {
         "available_policy_runners",
         "load_policy_runner",
     },
-    "rosetta.robots.protocols": {"RobotInterface"},
-    "rosetta.robots.registry": {"ROBOT_INTERFACE_GROUP", "available_robot_interfaces", "load_robot_interface"},
+    "rosetta.robots.protocols": {"RobotInterface", "load_robot_interface"},
 }
 
 

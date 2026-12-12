@@ -25,7 +25,7 @@ A codec binds to a message type in one of two ways:
 - By type, via the registry in :mod:`rosetta.codecs`. ``@register_decoder`` /
   ``@register_encoder`` key a function by ROS type string. The built-in ros2
   codecs and installed ``rosetta.codecs`` plugins populate it
-  (:func:`rosetta.contract.interfaces.discover_codecs`), so a contract naming only ``type:`` resolves with
+  (:func:`rosetta.contract.robot_interface.discover_codecs`), so a contract naming only ``type:`` resolves with
   no path.
 - Inline, per channel. A spec's ``decoder:`` / ``encoder:`` gives a
   ``"module:function"`` path that wins over the registry for that channel.
@@ -61,7 +61,7 @@ from ..codecs import (
     load_codec,
     width_mismatch_message,
 )
-from ..contract.interfaces import discover_codecs
+from ..contract.robot_interface import discover_codecs
 from ..operators import forward_pipeline, inverse_pipeline
 
 __all__ = [

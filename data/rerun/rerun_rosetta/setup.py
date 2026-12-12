@@ -40,7 +40,7 @@ setup(
         "setuptools",
         "numpy",
         "rosetta",  # contract/specs/frames machinery; parity comes from reusing it
-        "rerun-sdk[dataloader,catalog]>=0.41",
+        "rerun-sdk[dataloader,catalog]>=0.41,<0.42",
         "torch",  # ContractFrames is a torch IterableDataset
     ],
     entry_points={

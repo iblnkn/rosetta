@@ -27,7 +27,7 @@ import sys
 import rosetta
 import rosetta.arrays
 import rosetta.codecs
-import rosetta.contract.interfaces
+import rosetta.contract.robot_interface
 import rosetta.contract.schema
 import rosetta.contract.specs
 import rosetta.errors
@@ -43,7 +43,6 @@ import rosetta.data.readers
 import rosetta.data.stats
 import rosetta.policies
 import rosetta.robots.protocols
-import rosetta.robots.registry
 assert 'rclpy' not in sys.modules, 'rclpy leaked into the core import graph'
 assert 'rosidl_runtime_py' not in sys.modules, 'rosidl leaked into the core import graph'
 assert 'torch' not in sys.modules, 'an accelerator library leaked into the core import graph'

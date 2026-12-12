@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""A live robot interface: what contract loading asks, plus ``connect``.
+"""A live robot interface: what contract loading asks, plus ``connect``, and opening one by name.
 
-:class:`RobotInterface` extends :class:`rosetta.contract.interfaces.ContractInterface`,
+:class:`RobotInterface` extends :class:`rosetta.contract.robot_interface.ContractInterface`,
 the questions contract loading asks an interface (message types, timelines,
 qos, built-in codecs). A framework that hosts a run itself (LeRobot's CLIs
 driving a ``Robot``) also asks the interface for a live robot, through
@@ -27,14 +27,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from rosetta.contract.interfaces import ContractInterface
+from rosetta.contract.robot_interface import ContractInterface, load_interface
+from rosetta.plugins import protocol_problems
 
 if TYPE_CHECKING:
     from rosetta.contract.model import TeleopEventMap
     from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
     from rosetta.frames.protocols import Connection
 
-__all__ = ["RobotInterface"]
+__all__ = ["RobotInterface", "load_robot_interface"]
 
 
 @runtime_checkable
@@ -43,7 +44,7 @@ class RobotInterface(ContractInterface, Protocol):
 
     The entry point is a class with a zero-argument constructor. Every method
     but :meth:`connect` is called during contract loading (see
-    :class:`~rosetta.contract.interfaces.ContractInterface`).
+    :class:`~rosetta.contract.robot_interface.ContractInterface`).
     """
 
     def connect(
@@ -69,3 +70,20 @@ class RobotInterface(ContractInterface, Protocol):
         Returns the open connection, which the caller closes.
         """
         ...
+
+
+def load_robot_interface(name: str) -> RobotInterface:
+    """The :class:`RobotInterface` registered as ``name``, created once per process.
+
+    The same instance :func:`~rosetta.contract.robot_interface.load_interface`
+    returns, checked against the full protocol. Raises ``TypeError`` if the
+    interface answers contract loading but cannot open a live robot.
+    """
+    interface = load_interface(name)
+    if not isinstance(interface, RobotInterface):
+        problems = protocol_problems(RobotInterface, interface)
+        raise TypeError(
+            f"Robot interface '{name}' ({type(interface).__name__}) does not implement "
+            f"RobotInterface (missing or non-callable: {', '.join(problems)})."
+        )
+    return interface

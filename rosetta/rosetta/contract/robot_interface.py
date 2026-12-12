@@ -23,7 +23,7 @@ built-in codecs.
 
 Those questions are :class:`ContractInterface`. A live robot is more:
 :class:`rosetta.robots.protocols.RobotInterface` adds ``connect``, and
-:func:`rosetta.robots.registry.load_robot_interface` returns the same
+:func:`rosetta.robots.protocols.load_robot_interface` returns the same
 instance this module caches, checked against the full protocol. Interface
 packages register a class under :data:`ROBOT_INTERFACE_GROUP`::
 

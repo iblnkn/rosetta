@@ -27,7 +27,7 @@ jobs:
       # rerun-sdk and torch have no rosdep keys. CPU torch keeps the image small.
       BEFORE_BUILD_TARGET_WORKSPACE: >-
         pip install --break-system-packages
-        'rerun-sdk[dataloader,catalog]>=0.41' torch
+        'rerun-sdk[dataloader,catalog]>=0.41,<0.42' torch
         --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
     steps:
       - uses: actions/checkout@v4
