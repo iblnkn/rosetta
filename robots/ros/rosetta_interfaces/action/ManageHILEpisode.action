@@ -1,6 +1,6 @@
 # Goal
 string task                         # Task description for the episode
-float64 max_duration_s              # Max episode duration (0.0 = use contract default)
+float64 max_duration_s              # Max episode duration (0.0 = the node's default_max_duration_s)
 float64 success_reward_threshold    # Reward threshold for auto-success (0.0 = disabled)
 ---
 # Result
@@ -28,11 +28,14 @@ string outcome                      # Task verdict
 string message                      # Detail when something went wrong, or the recording's as "recorder: ..."; empty otherwise
 string bag_path                     # Path to the recorded rosbag
 float64 final_reward                # Last reward value at episode end
-int32 messages_written              # Total messages recorded
+uint32 messages_written             # Total messages recorded
 ---
 # Feedback
+string CONTROL_POLICY="policy"
+string CONTROL_TELEOP="teleop"
+
 float64 elapsed_s                   # Seconds since episode start
 float64 current_reward              # Latest reward value
-string control_source               # "policy" | "teleop"
-string outcome                      # Task verdict so far (Result's OUTCOME_* values)
-int32 messages_written              # Messages recorded so far
+string control_source               # Who drives the robot (one of the CONTROL_* constants)
+string outcome                      # Task verdict so far (one of the Result's OUTCOME_* constants)
+uint32 messages_written             # Messages recorded so far

@@ -3,7 +3,7 @@
 <package format="3">
   <name>rosetta_interfaces</name>
   <version>0.2.0</version>
-  <description>ROS 2 action and message definitions for Rosetta</description>
+  <description>ROS 2 action, service and message definitions for Rosetta</description>
   <maintainer email="isaac.blankenau@gmail.com">Isaac Blankenau</maintainer>
   <license>Apache-2.0</license>
 

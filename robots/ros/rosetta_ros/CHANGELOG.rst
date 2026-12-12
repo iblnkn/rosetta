@@ -34,6 +34,12 @@ Forthcoming
   services ``~/start_policy`` and ``~/cancel_policy``.
 * ``max_duration_s`` on a goal overrides the node's ``default_max_duration_s``
   for that run, and ``policy_runner`` gained ``default_max_duration_s``.
+* ``RosettaLifecycleNode.arm_deadline(seconds)`` ends the work in progress
+  with ``timeout``. ``goal_work`` disarms it on exit, and a deadline that
+  fires after its work ended stops nothing. The recorder and the policy
+  runner use it in place of a timer each. The recorder logs how each
+  recording ended (``Finished (<termination_reason>): <message>``), as the
+  policy runner does.
   ``episode_recorder`` and ``policy_runner`` gained ``default_task`` for a
   goal or service call with an empty task.
 * Breaking: ``episode_keyboard_node``'s ``default_prompt`` parameter and
@@ -45,6 +51,8 @@ Forthcoming
   before has an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
   ``BAG_TASK_KEY`` and ``provenance_entries`` and ``write_provenance`` take
   ``task`` instead of ``prompt``.
+* The launch files' autostart activates a node only after it configures, so
+  ``ros2 lifecycle set <node> deactivate`` sticks.
 * A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when
   launch stops it, instead of 1.
 * ``episode_recorder_node`` names the observation and action topics that

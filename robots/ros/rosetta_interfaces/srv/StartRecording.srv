@@ -1,3 +1,7 @@
+# Request -- mirrors the RecordEpisode goal. The recording runs asynchronously
+# after this call returns, with no action goal: monitor via the node's ~/status
+# topic, stop via the cancel_recording service; the result lands on ~/result and
+# in the node log.
 string task                      # Description of this demonstration episode
 ---
 bool accepted                    # Whether recording was started

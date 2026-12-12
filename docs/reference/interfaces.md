@@ -48,12 +48,12 @@ Server: `episode_recorder_node`, as `/record_episode` by default.
 | `termination_reason` | string | `stopped`, `timeout`, `canceled`, `node_deactivated`, `error` |
 | `message` | string | Detail when something went wrong, then `no messages on: <topics>` when observation or action topics recorded nothing. Empty otherwise. |
 | `bag_path` | string | Bag directory. Set on every path, including errors. |
-| `messages_written` | int32 | Messages written to the bag. |
+| `messages_written` | uint32 | Messages written to the bag. |
 
 | Feedback | Type | Meaning |
 |---|---|---|
 | `elapsed_s` | float64 | Seconds since the recording started. |
-| `messages_written` | int32 | Messages written so far. |
+| `messages_written` | uint32 | Messages written so far. |
 
 ### RunPolicy
 
@@ -91,15 +91,15 @@ Server: `hil_episode_manager_node`, as `/manage_hil_episode` by default.
 | `message` | string | Detail when something went wrong. The recording's own `message`, when it has one, as `recorder: <message>`. Empty otherwise. |
 | `bag_path` | string | Bag directory of the episode's recording. Empty when the manager does not record. |
 | `final_reward` | float64 | Last reward value at episode end. |
-| `messages_written` | int32 | Messages written to the bag. |
+| `messages_written` | uint32 | Messages written to the bag. |
 
 | Feedback | Type | Meaning |
 |---|---|---|
 | `elapsed_s` | float64 | Seconds since the episode started. |
 | `current_reward` | float64 | Latest reward value. |
-| `control_source` | string | `policy` or `teleop` |
+| `control_source` | string | `policy` or `teleop` (`CONTROL_POLICY`, `CONTROL_TELEOP`) |
 | `outcome` | string | Verdict so far, one of the result's `outcome` values. |
-| `messages_written` | int32 | Messages written so far. |
+| `messages_written` | uint32 | Messages written so far. |
 
 `unlabeled` means nobody claimed success or failure. It is a different answer
 from a reward of `0.0`.
@@ -129,4 +129,7 @@ the reason in `message`, such as `Rejected: already busy`.
 | `ManageHILEpisodeResult` | `ManageHILEpisode` result | manager `~/result` |
 
 Each message has the same field names, types and order as the action part it
-mirrors.
+mirrors, and declares the same constants: the `TERMINATION_*` values on each
+result, the `OUTCOME_*` values on `ManageHILEpisodeResult` and
+`ManageHILEpisodeStatus`, and the `CONTROL_*` values on `ManageHILEpisodeStatus`.
+`ros2 interface show` on the message lists them.

@@ -131,13 +131,15 @@ def _flag_condition(name: str, context) -> IfCondition:
 
 
 def autostart_handlers(node, context=None) -> list:
-    """The configure-on-start / activate-on-inactive chain for a LifecycleNode.
+    """The configure-on-start / activate-once-configured chain for a LifecycleNode.
 
     Gated by the ``configure`` and ``activate`` launch configurations (the
     caller declares those arguments), resolved at setup time when ``context``
     is passed — see ``_flag_condition``. The activate event fires only when
     the node actually reaches INACTIVE: emitting it right after the configure
     request would race the transition and be dropped by the state machine.
+    It fires only when INACTIVE is reached by configuring, so a node someone
+    deactivates (``ros2 lifecycle set <node> deactivate``) stays inactive.
     """
     configure_event = EmitEvent(
         event=ChangeState(
@@ -156,6 +158,8 @@ def autostart_handlers(node, context=None) -> list:
     return [
         RegisterEventHandler(OnProcessStart(target_action=node, on_start=[configure_event])),
         RegisterEventHandler(
-            OnStateTransition(target_lifecycle_node=node, goal_state="inactive", entities=[activate_event])
+            OnStateTransition(
+                target_lifecycle_node=node, start_state="configuring", goal_state="inactive", entities=[activate_event]
+            )
         ),
     ]

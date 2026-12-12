@@ -25,6 +25,8 @@ empty LaunchContext.
 import pytest
 from launch import LaunchContext
 from launch_ros.actions import LifecycleNode
+from launch_ros.events.lifecycle import StateTransition
+from lifecycle_msgs.msg import State, TransitionEvent
 
 from rosetta_ros.launch_utils import autostart_handlers, typed_config
 
@@ -59,3 +61,14 @@ def test_unparseable_flag_raises_at_setup_not_silently_false():
         typed_config(_context_with(configure="banana"), "configure", bool)
     with pytest.raises(ValueError, match="Cannot convert value 'banana'"):
         autostart_handlers(_node(), _context_with(configure="banana", activate="true"))
+
+
+@pytest.mark.parametrize(("start", "activates"), [("configuring", True), ("deactivating", False)])
+def test_the_node_is_activated_after_configuring_but_left_inactive_after_a_deactivate(start, activates):
+    node = _node()
+    _, on_inactive = autostart_handlers(node, _context_with(configure="true", activate="true"))
+    event = StateTransition(
+        action=node,
+        msg=TransitionEvent(start_state=State(label=start), goal_state=State(label="inactive")),
+    )
+    assert on_inactive.event_handler.matches(event) is activates
