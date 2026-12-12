@@ -9,5 +9,5 @@ string OUTCOME_UNLABELED="unlabeled"
 string outcome                      # The verdict to latch. "unlabeled" retracts a label, so classifier rewards flow again.
 bool end_episode                    # Also end the episode: the goal succeeds with termination_reason "stopped".
 ---
-bool success                        # false: no active episode, or an unknown outcome
+bool accepted                       # false: no active episode, or an unknown outcome
 string message                      # Rejection reason or confirmation

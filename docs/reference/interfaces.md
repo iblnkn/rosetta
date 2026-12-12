@@ -113,7 +113,7 @@ from a reward of `0.0`.
 | `StartRecording` | `task` string | `accepted` bool, `message` string |
 | `StartPolicy` | `task` string | `accepted` bool, `message` string |
 | `StartHILEpisode` | `task` string, `max_duration_s` float64, `success_reward_threshold` float64 | `accepted` bool, `message` string |
-| `LabelEpisode` | `outcome` string, `end_episode` bool | `success` bool, `message` string |
+| `LabelEpisode` | `outcome` string, `end_episode` bool | `accepted` bool, `message` string |
 
 The start services' request fields mean the same as the matching goal fields.
 `StartRecording` and `StartPolicy` have no duration field, so work they start
@@ -122,8 +122,8 @@ the reason in `message`, such as `Rejected: already busy`.
 
 `LabelEpisode` labels the running HIL episode. `outcome` is `success`,
 `failure` or `unlabeled` (the `OUTCOME_*` constants), and `unlabeled` retracts
-a label. With `end_episode` the episode also ends, with
-`termination_reason: stopped`. `success: false` means no episode is running or
+a label and its reward, which goes back to 0. With `end_episode` the episode
+also ends, with `termination_reason: stopped`. `accepted: false` means no episode is running or
 the outcome is unknown, with the reason in `message`.
 
 ## Messages

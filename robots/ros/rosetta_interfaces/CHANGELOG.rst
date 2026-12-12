@@ -44,7 +44,8 @@ Forthcoming
   comment, and ``package.xml`` says it holds services too.
 * **Added ``LabelEpisode``**, the HIL manager's ``~/label_episode`` service:
   an ``outcome`` (``success``, ``failure`` or ``unlabeled``) and whether to
-  also end the episode.
+  also end the episode, answered with ``accepted`` and ``message`` as
+  ``StartHILEpisode`` is.
 * ``ManageHILEpisode`` and ``StartHILEpisode``: ``max_duration_s`` 0.0 uses the
   node's ``default_max_duration_s``, not a contract default as the comment said.
 * **Added ``InferenceRequest`` and ``InferenceReply``** for a policy runner

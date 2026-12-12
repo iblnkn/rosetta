@@ -7,6 +7,7 @@ Forthcoming
 * ``policy_runner_node`` sends each action stream's safety command when a
   run ends, however it ends, instead of leaving it to the watchdog. Its
   feedback and ``~/status`` report ``inference_s``.
+* ``live.read_events`` reports why a selector failed in ``errors``, by event.
 * Breaking: ``rosetta.robots.ros2.X`` is ``rosetta_ros.X``, with these modules
   renamed or split:
 

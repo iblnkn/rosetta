@@ -121,6 +121,7 @@ def test_a_bad_selector_is_warned_about_once(node, monkeypatch, select, warnings
     for _ in range(3):
         node._on_teleop_events(_joy(), SimpleNamespace(select=select))
     assert len(logged) == warnings
+    assert all("did not resolve: " in m and "out of range" in m for m in logged), logged  # says why
 
 
 def test_override_latches_after_release(node, episode):
@@ -296,7 +297,7 @@ def test_buttons_label_the_episode(node, episode, button, outcome, reward_param,
 )
 def test_the_label_service_labels_like_the_button(node, episode, outcome, reward_param):
     reward = node.get_parameter(reward_param).value
-    assert _label(node, outcome).success is True
+    assert _label(node, outcome).accepted is True
     assert (node._episode.outcome, node._forwarder.rewards, node._stop_event.is_set()) == (outcome, [reward], False)
 
 
@@ -306,19 +307,21 @@ def test_an_unlabeled_label_retracts_the_verdict(node, episode):
     _label(node, OUTCOME_UNLABELED)
     # Not "failure" -- retracting a claim is not making the opposite one.
     assert node._episode.outcome == OUTCOME_UNLABELED
+    # Nor does the recording keep the human's reward.
+    assert (node._episode.reward, node._forwarder.rewards[-1]) == (0.0, 0.0)
 
 
 @pytest.mark.parametrize("outcome", [OUTCOME_FAILURE, OUTCOME_UNLABELED])
 def test_ending_with_a_label_or_none_is_a_deliberate_stop(node, outcome):
     """end_episode ends the episode `stopped`, with the verdict given, or none: a clean stop, not a cancel."""
     _claimed(node)
-    assert _label(node, outcome, end_episode=True).success is True
+    assert _label(node, outcome, end_episode=True).accepted is True
     assert (node._episode.outcome, node.stop_reason) == (outcome, TERMINATION_STOPPED)
 
 
 def test_an_unknown_outcome_is_refused(node, episode):
     response = _label(node, "maybe", end_episode=True)
-    assert response.success is False
+    assert response.accepted is False
     assert "Unknown outcome 'maybe'" in response.message
     assert (node._episode.outcome, node._stop_event.is_set()) == (OUTCOME_UNLABELED, False)
 
@@ -334,7 +337,7 @@ def test_label_buttons_are_ignored_when_idle(node, button):
 @pytest.mark.parametrize("outcome", [OUTCOME_SUCCESS, OUTCOME_UNLABELED])
 def test_the_label_service_refuses_when_idle(node, outcome, end_episode):
     response = _label(node, outcome, end_episode)
-    assert (response.success, response.message) == (False, "No active episode")
+    assert (response.accepted, response.message) == (False, "No active episode")
 
 
 def _run_episode_with(node, monkeypatch, reason, reward_threshold=0.0, during=None):

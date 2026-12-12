@@ -121,7 +121,9 @@ def test_events_report_the_latest_value_per_contract_name(connection, publisher_
 def test_read_events_keeps_the_last_value_on_a_malformed_field():
     select = {"go": "buttons.0", "stop": "buttons.1"}
     state = read_events({}, SimpleNamespace(buttons=[1, 1]), select)
-    assert read_events(state, SimpleNamespace(buttons=[0]), select) == {"go": False, "stop": True}
+    errors = {}
+    assert read_events(state, SimpleNamespace(buttons=[0]), select, errors=errors) == {"go": False, "stop": True}
+    assert list(errors) == ["stop"] and isinstance(errors["stop"], IndexError)
 
 
 def test_use_sim_time_runs_the_connection_on_sim_time(contract):

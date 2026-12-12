@@ -275,7 +275,8 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         # arm-specific service call. Latched, so a subscriber that starts
         # between episodes (a leader arm, a dashboard) learns who has control
         # without waiting for a change.
-        self._intervention_pub = self.create_publisher(Int8, "hil_intervention", INTERVENTION_QOS)
+        # Absolute, as the contract that records it names it (contracts/so_101_hil.yaml).
+        self._intervention_pub = self.create_publisher(Int8, "/hil_intervention", INTERVENTION_QOS)
         self._publish_control()
         # Feedback and result for every episode, including service and button
         # starts, which have no action client to send them to.
@@ -361,6 +362,7 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
             return False, "No active episode"
         if outcome == OUTCOME_UNLABELED:
             self._episode.clear_label()
+            self._forwarder.publish_reward(0.0)  # the recording stops carrying the human's reward
             message = "Label cleared"
         elif outcome in (OUTCOME_SUCCESS, OUTCOME_FAILURE):
             success = outcome == OUTCOME_SUCCESS
@@ -412,12 +414,13 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         acting on levels would let unpressed buttons undo pressed ones.
         """
         select = {name: path for name, path in events_spec.select.items() if name in HIL_EVENT_NAMES}
-        levels = read_events({}, msg, select)
+        errors: dict[str, Exception] = {}
+        levels = read_events({}, msg, select, errors=errors)
         # A selector that fails is a contract error and fails on every message; say so once.
-        for name in sorted(select.keys() - levels.keys() - self._warned_events):
+        for name in sorted(errors.keys() - self._warned_events):
             self._warned_events.add(name)
             self.get_logger().warning(
-                f"Teleop event '{name}': selector '{select[name]}' did not resolve (not repeated)"
+                f"Teleop event '{name}': selector '{select[name]}' did not resolve: {errors[name]} (not repeated)"
             )
         for name, pressed in self._edges.update(levels):
             if pressed:
@@ -492,7 +495,7 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         self, request: LabelEpisode.Request, response: LabelEpisode.Response
     ) -> LabelEpisode.Response:
         """Service: label the running episode, and with ``end_episode`` end it (see :meth:`_label`)."""
-        response.success, response.message = self._label(request.outcome, request.end_episode)
+        response.accepted, response.message = self._label(request.outcome, request.end_episode)
         return response
 
     def _on_cancel_episode(self, _request, response: Trigger.Response) -> Trigger.Response:
@@ -524,18 +527,20 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         children = []
         if self.get_parameter("enable_recording").value:
             goal = RecordEpisode.Goal(task=task)
-            children.append(_Child(RECORDER, self._recorder_client, goal, True, self._on_recorder_feedback))
+            children.append(
+                _Child(RECORDER, self._recorder_client, goal, required=True, feedback=self._on_recorder_feedback)
+            )
         else:
             self.get_logger().info("Recording disabled (enable_recording=false) -- nothing will be saved")
         if self.get_parameter("manage_policy_lifecycle").value:
-            children.append(_Child("Robot policy", self._policy_client, RunPolicy.Goal(task=task), True))
+            children.append(_Child("Robot policy", self._policy_client, RunPolicy.Goal(task=task), required=True))
         else:
             self.get_logger().info(
                 "manage_policy_lifecycle=false -- assuming a policy is already running "
                 "externally; not sending or canceling a policy goal"
             )
         if self.get_parameter("enable_reward_classifier").value:
-            children.append(_Child("Reward classifier", self._reward_client, RunPolicy.Goal(task=task), False))
+            children.append(_Child("Reward classifier", self._reward_client, RunPolicy.Goal(task=task), required=False))
         return children
 
     def _run_episode(

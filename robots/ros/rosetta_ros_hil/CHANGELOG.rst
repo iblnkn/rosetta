@@ -16,7 +16,8 @@ First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
 * Breaking: ``~/label_episode`` (``rosetta_interfaces/srv/LabelEpisode``)
   replaces ``~/stop_episode``, ``~/set_reward_override`` and
   ``~/clear_reward_override``. It labels the episode ``success``, ``failure``
-  or ``unlabeled`` (retracting a label), and with ``end_episode: true`` also
+  or ``unlabeled`` (retracting a label and its reward, which goes back to 0
+  on the reward stream), and with ``end_episode: true`` also
   ends it, ``stopped`` and ``SUCCEEDED``, with that verdict or none.
   ``~/cancel_episode`` (``Trigger``) abandons the episode instead: an action
   goal ends ``CANCELED``.
@@ -75,6 +76,10 @@ First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
   publishes a label's reward. A HIL contract without ``rewards`` configures.
 * ``hil_intervention`` is transient-local and published on every change,
   between episodes too, as well as at the feedback rate during an episode.
+  Breaking: it is the absolute ``/hil_intervention``, the topic
+  ``contracts/so_101_hil.yaml`` records, wherever the node's namespace.
+* A teleop event whose selector fails is warned about once with the reason,
+  such as ``list index out of range``.
 * ``hil_episode`` imports nothing from ROS.
 * Imports the node toolkit from ``rosetta_ros`` and includes its launch files.
 * Owns its teleop event names (``HIL_EVENT_NAMES``) and logs a warning at
