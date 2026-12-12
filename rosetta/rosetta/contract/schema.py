@@ -217,25 +217,55 @@ def _validate_kind(kind: str | None, names: Iterable[str] | None, context: str) 
 
 
 def _validate_codec_path(path: str | None, context: str) -> str | None:
-    """Check that a ``"module:function"`` codec path imports, at load time.
+    """Check the form of a ``"module:function"`` codec path. :func:`_import_codecs` imports it."""
+    if path is None:
+        return None
+    path = _require_str(path, f"codec path in {context}")
+    module, _, function = path.rpartition(":")
+    if not module or not function:
+        raise ContractValidationError(
+            f"Invalid codec path '{path}'. Expected format: 'module.path:function_name' (in {context})"
+        )
+    return path
+
+
+def _contract_channels(contract: Contract) -> Iterable[tuple[Channel, str]]:
+    """Every channel of ``contract``, with where it is declared."""
+    for section, entry in contract.frame_entries():
+        for i, source in enumerate(entry.sources):
+            where = f"{section}.{entry.key}" if len(entry.sources) == 1 else f"{section}.{entry.key}[{i}]"
+            yield source.channel, f"{where}.channel"
+    for task in contract.tasks:
+        yield task.channel, f"tasks.{task.key}.channel"
+    for i, channel in enumerate(contract.adjunct):
+        yield channel, f"adjunct[{i}].channel"
+    if contract.teleop is not None:
+        for i, item in enumerate(contract.teleop.input):
+            yield item.source.channel, f"teleop.input[{i}].channel"
+        if contract.teleop.events is not None:
+            yield contract.teleop.events.channel, "teleop.events.channel"
+        for i, item in enumerate(contract.teleop.feedback):
+            yield item.source.channel, f"teleop.feedback[{i}].channel"
+
+
+def _import_codecs(contract: Contract) -> None:
+    """Import every inline ``decoder`` and ``encoder`` of ``contract``, at load time.
 
     Uses the same resolver as runtime dispatch (``load_codec``), which also
     warms its cache so the first message doesn't pay the import.
     """
-    if path is None:
-        return None
-    path = _require_str(path, f"codec path in {context}")
-
-    try:
-        load_codec(path)
-    except ValueError as e:
-        raise ContractValidationError(f"{e} (in {context})") from e
-    except ImportError as e:
-        raise ContractValidationError(f"Cannot import codec module for '{path}' in {context}: {e}") from e
-    except AttributeError as e:
-        raise ContractValidationError(f"Codec function not found for '{path}' in {context}: {e}") from e
-
-    return path
+    for channel, ctx in _contract_channels(contract):
+        for path, context in ((channel.decoder, f"{ctx}.decoder"), (channel.encoder, f"{ctx}.encoder")):
+            if path is None:
+                continue
+            try:
+                load_codec(path)
+            except ValueError as e:
+                raise ContractValidationError(f"{e} (in {context})") from e
+            except ImportError as e:
+                raise ContractValidationError(f"Cannot import codec module for '{path}' in {context}: {e}") from e
+            except AttributeError as e:
+                raise ContractValidationError(f"Codec function not found for '{path}' in {context}: {e}") from e
 
 
 def _validate_interface(contract: Contract, interface: ContractInterface) -> None:
@@ -668,12 +698,21 @@ def load_contract(path: Path | str) -> Contract:
     return parse_contract(path.read_text(encoding="utf-8"), source=str(path))
 
 
-def parse_contract(text: str, *, source: str = "<contract>") -> Contract:
+def parse_contract(text: str, *, source: str = "<contract>", import_codecs: bool = True) -> Contract:
     """Validate contract YAML from a string; ``source`` labels error messages.
 
     For callers that also keep the text (e.g. the recorder embeds it in bag
     metadata), so the text they hold is exactly the text validated.
+
+    ``import_codecs=False`` reads a contract only to compare it, such as the
+    one a model was trained on, which arrives from another process: its
+    inline ``decoder`` and ``encoder`` paths are checked for form, not
+    imported. Such a contract can't decode or encode a message.
     """
+    return _parse_contract(text, source, import_codecs)
+
+
+def _parse_contract(text: str, source: str, import_codecs: bool) -> Contract:
     try:
         data = yaml.load(text, Loader=_StrictYamlLoader) or {}
     except yaml.YAMLError as e:
@@ -740,6 +779,8 @@ def parse_contract(text: str, *, source: str = "<contract>") -> Contract:
         **sections,
     )
 
+    if import_codecs:
+        _import_codecs(contract)
     _validate_interface(contract, load_interface(robot_interface))
     # Resolve every spec and check how they share frame keys now, so the
     # registry-backed rules (decodability, encoders, image geometry, shared

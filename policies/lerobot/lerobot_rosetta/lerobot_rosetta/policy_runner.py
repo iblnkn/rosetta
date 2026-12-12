@@ -46,7 +46,7 @@ from lerobot_robot_rosetta.rosetta import GATE_SLICE_SEC
 from lerobot_rosetta.classifier_server import REWARD_CLASSIFIER_TYPE
 from rosetta.contract.schema import Contract
 from rosetta.frames.protocols import FrameIO
-from rosetta.policies import RunnerFeedback, RunnerResult
+from rosetta.policies.protocols import RunnerFeedback, RunnerResult
 
 SERVER_STARTUP_TIMEOUT_SEC = 120.0  # default; covers model preload (see param)
 SERVER_STARTUP_POLL_SEC = 0.5

@@ -22,7 +22,7 @@ cleanup or shutdown:
 
 ```python
 # my_runner/runner.py
-from rosetta.policies import RunnerFeedback, RunnerResult
+from rosetta.policies.protocols import RunnerFeedback, RunnerResult
 
 
 class MyRunner:
@@ -91,7 +91,7 @@ Rebuild or reinstall the package after adding the entry point. Check that
 Rosetta finds it:
 
 ```bash
-python3 -c "from rosetta.policies import available_policy_runners; print(available_policy_runners())"
+python3 -c "from rosetta.policies.registry import available_policy_runners; print(available_policy_runners())"
 ```
 
 A class missing part of the protocol is rejected when it loads:

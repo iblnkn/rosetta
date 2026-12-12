@@ -16,9 +16,10 @@ import os
 
 from setuptools import find_packages, setup
 
-# Rosetta's core: the contract, frames, and the protocols and registries robot
-# interfaces (e.g. rosetta_ros), dataset writers (e.g. lerobot_dataset_rosetta)
-# and policy runners (e.g. lerobot_rosetta) plug into. Imports no robot middleware.
+# Rosetta's core: the contract, frames, the chunk policy runner, and the
+# protocols and registries robot interfaces (e.g. rosetta_ros), dataset writers
+# (e.g. lerobot_dataset_rosetta) and policy models (e.g. lerobot_rosetta) plug
+# into. Imports no robot middleware and no learning framework.
 package_name = "rosetta"
 
 setup(
@@ -33,6 +34,15 @@ setup(
     ],
     python_requires=">=3.12",
     install_requires=["numpy", "pyyaml"],
+    entry_points={
+        # The robot side of a chunk policy run, for any framework whose model
+        # answers an InferenceRequest. Frameworks register their own runners
+        # under the same group.
+        "rosetta.policy_runners": [
+            "chunk = rosetta.policies.chunk_runner:ChunkPolicyRunner",
+            "classifier = rosetta.policies.classifier_runner:ClassifierRunner",
+        ],
+    },
     extras_require={"test": ["pytest"]},
     zip_safe=True,
     author="Isaac Blankenau",

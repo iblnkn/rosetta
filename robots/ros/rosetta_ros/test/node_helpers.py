@@ -18,7 +18,7 @@ import threading
 import uuid
 from types import SimpleNamespace
 
-from rosetta.policies import RunnerFeedback, RunnerResult
+from rosetta.policies.protocols import RunnerFeedback, RunnerResult
 
 
 class FakeGoalHandle:

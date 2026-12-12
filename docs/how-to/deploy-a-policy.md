@@ -40,8 +40,9 @@ ros2 action send_goal --feedback /run_policy \
     rosetta_interfaces/action/RunPolicy "{task: 'place cubes on tray'}"
 ```
 
-Feedback reports `published_actions` and `queue_depth`. A run lasts until
-it's canceled, unless the goal sets `max_duration_s` or the node sets
+Feedback reports `published_actions`, `queue_depth` and `inference_s`, the
+seconds the last inference request took. A run lasts until it's canceled,
+unless the goal sets `max_duration_s` or the node sets
 `default_max_duration_s`.
 
 Ctrl+C on `ros2 action send_goal` cancels the run. The client may print

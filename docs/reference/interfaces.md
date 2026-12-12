@@ -73,6 +73,7 @@ Server: `policy_runner_node`, as `/run_policy` by default.
 |---|---|---|
 | `published_actions` | uint32 | Actions published so far in this run. |
 | `queue_depth` | uint32 | Actions waiting in the runner's queue. |
+| `inference_s` | float64 | Seconds the last inference request took to answer. Zero before the first reply. |
 
 ### ManageHILEpisode
 

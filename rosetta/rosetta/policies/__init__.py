@@ -15,22 +15,26 @@
 """
 The policy seam: running a trained policy against a live robot.
 
-A policy runner, to Rosetta, implements :class:`PolicyRunner`: it drives a
+A policy runner, to Rosetta, implements :class:`~.protocols.PolicyRunner`: it drives a
 policy against a live robot through a
 :class:`~rosetta.frames.protocols.FrameIO` (inference). ``policy_runner_node``
-loads the runner it names and hosts it through a :class:`RunnerHost`.
+loads the runner it names and hosts it through a :class:`~.protocols.RunnerHost`.
 
-Implementations live in their own packages (``lerobot_rosetta``, ...) and
-are resolved by name from setuptools entry points, so this package never
-imports a framework, and no framework ever imports the robot side. The
-registered object must be a class with a zero-argument constructor
-implementing the protocol; the loader validates this structurally at load
-time and fails fast otherwise. A package registers itself like so::
+Runners are resolved by name from setuptools entry points, so this package
+never imports a framework, and no framework ever imports the robot side.
+Core registers one, ``chunk`` (:class:`~.chunk_runner.ChunkPolicyRunner`): it plays action
+chunks from a model in another process, for any framework whose model
+answers an :class:`~.inference.InferenceRequest`, so the robot needs no framework
+installed. A framework that runs its policy on the robot itself registers
+its own. The registered object must be a class with a zero-argument
+constructor implementing the protocol; the loader validates this
+structurally at load time and fails fast otherwise. A package registers
+itself like so::
 
     # in the package's setup.py / pyproject.toml
     entry_points={
         'rosetta.policy_runners': [
-            'lerobot = lerobot_rosetta.policy_runner:LeRobotPolicyRunner',
+            'myframework = myframework_rosetta.policy_runner:MyPolicyRunner',
         ],
     }
 
@@ -40,22 +44,18 @@ A framework that hosts a live run itself opens its robot through
 :func:`rosetta.robots.protocols.load_robot_interface` and ``connect``; it
 never imports a robot interface package.
 
+A runner whose framework runs the model elsewhere reaches it through an
+:class:`~.inference.InferenceLink` from its host. The model on the other end is a
+:class:`~.protocols.PolicyModel`, registered under ``rosetta.policy_models`` and hosted
+by ``inference_node``, so inference is its own job and process.
+
 Modules: :mod:`.protocols` is what a runner *implements* (the protocol and
 the value types it exchanges); :mod:`.registry` is how the hosting node
-*resolves* one by name at runtime.
+*resolves* one (or a model) by name at runtime; :mod:`.inference` holds the
+request and reply types a runner and a model exchange, and the link between
+them; :mod:`.chunking` schedules action chunks on the robot,
+:mod:`.chunk_runner` is the runner built on it, and :mod:`.classifier_runner`
+publishes one reward per tick instead; :mod:`.link_io` is what a runner sends
+its model and accepts back. This ``__init__`` imports nothing; import from the
+modules directly.
 """
-
-from __future__ import annotations
-
-from .protocols import PolicyRunner, RunnerFeedback, RunnerHost, RunnerResult
-from .registry import POLICY_RUNNER_GROUP, available_policy_runners, load_policy_runner
-
-__all__ = [
-    "POLICY_RUNNER_GROUP",
-    "PolicyRunner",
-    "RunnerFeedback",
-    "RunnerHost",
-    "RunnerResult",
-    "available_policy_runners",
-    "load_policy_runner",
-]

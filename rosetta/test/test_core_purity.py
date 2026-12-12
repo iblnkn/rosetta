@@ -36,6 +36,7 @@ import rosetta.frames.codecs
 import rosetta.frames.ingest
 import rosetta.frames.layout
 import rosetta.frames.recording
+import rosetta.frames.pacing
 import rosetta.contract.naming
 import rosetta.frames.protocols
 import rosetta.frames.resample
@@ -48,10 +49,18 @@ import rosetta.data.protocols
 import rosetta.data.readers
 import rosetta.data.stats
 import rosetta.policies
+import rosetta.policies.chunk_runner
+import rosetta.policies.chunking
+import rosetta.policies.classifier_runner
+import rosetta.policies.inference
+import rosetta.policies.link_io
+import rosetta.policies.registry
 import rosetta.robots.protocols
 assert 'rclpy' not in sys.modules, 'rclpy leaked into the core import graph'
 assert 'rosidl_runtime_py' not in sys.modules, 'rosidl leaked into the core import graph'
 assert 'torch' not in sys.modules, 'an accelerator library leaked into the core import graph'
+assert 'lerobot' not in sys.modules, 'LeRobot leaked into the core import graph'
+assert 'rerun' not in sys.modules, 'Rerun leaked into the core import graph'
 """
 
 

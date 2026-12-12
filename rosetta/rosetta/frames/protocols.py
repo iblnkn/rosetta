@@ -89,6 +89,11 @@ class FrameIO(Protocol):
         ``fill_missing=False`` a key with any such stream is left out instead,
         for consumers that would act on a made-up zero (a teleop input drives
         motion).
+
+        A frame also carries ``task``, as a ported frame does, once one of the
+        contract's task channels has delivered a string: the latest one. Until
+        then the key is absent, and the run's own task applies (the porter's
+        rule, :class:`~rosetta.frames.recording.TaskSource`).
         """
         ...
 
@@ -103,7 +108,14 @@ class FrameIO(Protocol):
         ...
 
     def publish_frame(self, action_frame: dict[str, Any]) -> dict[str, Any]:
-        """Publish one action frame (``{contract_key: np.ndarray}``). Returns it."""
+        """Publish one action frame (``{contract_key: np.ndarray}``). Returns it.
+
+        A value may be ``(n, dim)`` rows: the action to play now, then the
+        ones planned after it, one per tick at the contract's fps. A
+        channel whose message carries several actions (a trajectory) takes
+        them all, so its controller plays them on its own clock. Every
+        other channel takes row 0.
+        """
         ...
 
     def send_safety_action(self) -> None:

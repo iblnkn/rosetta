@@ -19,6 +19,7 @@ channel cannot provide are load-time errors with a dotted-path context, never
 a silent default. Each test pins one rule.
 """
 
+import sys
 import warnings
 
 import pytest
@@ -629,6 +630,26 @@ def test_qos_anchor_alias_supported_and_not_shared(tmp_path):
 )
 def test_invalid_codec_paths_rejected(path, match, tmp_path):
     _expect_error(tmp_path, _channel(f"decoder: {path}"), match)
+
+
+@pytest.mark.parametrize(
+    ("channel", "where"),
+    [
+        pytest.param(OBS_CHANNEL, r"observations\.observation\.state\.channel\.decoder", id="observation"),
+        pytest.param(ACT_CHANNEL, r"actions\.action\.channel\.decoder", id="action"),
+    ],
+)
+def test_an_unimportable_codec_names_the_channel_it_is_on(channel, where, tmp_path):
+    _expect_error(tmp_path, _channel("decoder: no_such_module_xyz:f", channel), where)
+
+
+def test_a_contract_read_to_compare_checks_codec_paths_without_importing_them():
+    text = _channel("decoder: rosetta_never_imported:decode")
+    contract = parse_contract(text, import_codecs=False)
+    assert contract.observations[0].sources[0].channel.decoder == "rosetta_never_imported:decode"
+    assert "rosetta_never_imported" not in sys.modules
+    with pytest.raises(ContractValidationError, match="Expected format"):
+        parse_contract(_channel("decoder: nofunc"), import_codecs=False)
 
 
 @pytest.mark.parametrize("bad", ["''", "'   '", "' pkg.mod:fn'"])

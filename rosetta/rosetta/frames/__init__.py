@@ -38,6 +38,8 @@ learning-framework dependencies:
   registry itself is :mod:`rosetta.codecs`.
 - :mod:`.protocols` (``FrameIO``, ``Connection``, ``RobotClock``): the
   duck-typed surface a live robot presents to a policy.
+- :mod:`.pacing` (``Ticks``): one loop turn per frame period on the robot's
+  clock, simulated or not, for a runner's tick loop or a framework's.
 
 With :mod:`rosetta.contract`, this package is Rosetta's waist. The seams
 (:mod:`rosetta.robots`, :mod:`rosetta.data`, :mod:`rosetta.policies`) import

@@ -4,6 +4,8 @@ Changelog for package rosetta_interfaces
 
 Forthcoming
 -----------
+* ``RunPolicy`` feedback and ``RunPolicyStatus`` carry ``inference_s``, the
+  seconds the last inference request took to answer.
 * Breaking: the HIL action is ``ManageHILEpisode`` (``ManageEpisode``
   before), with ``ManageHILEpisodeStatus`` and ``ManageHILEpisodeResult``,
   so it says which episode it manages, beside ``StartHILEpisode``.

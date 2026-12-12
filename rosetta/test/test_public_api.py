@@ -70,6 +70,7 @@ PUBLIC_API = {
         "CONTRACT_SIDECAR_FILENAME",
         "checkpoint_contract",
         "contract_digest",
+        "frame_digest",
     },
     "rosetta.contract.specs": {
         "ActionStreamSpec",
@@ -101,6 +102,7 @@ PUBLIC_API = {
     },
     "rosetta.frames.ingest": {"StreamIngest", "TimestampExtractor"},
     "rosetta.frames.layout": {"FrameLayout", "KeyLayout", "SpecSlice"},
+    "rosetta.frames.pacing": {"Ticks"},
     "rosetta.contract.naming": {"IMAGE_KEY_PREFIX"},
     "rosetta.frames.protocols": {"Connection", "FrameIO", "RobotClock"},
     "rosetta.frames.recording": {
@@ -140,15 +142,33 @@ PUBLIC_API = {
         "load_frame_reader",
     },
     "rosetta.data.porting": {"write_dataset"},
-    "rosetta.policies": {
-        "POLICY_RUNNER_GROUP",
+    "rosetta.policies.inference": {"InferenceLink", "InferenceReply", "InferenceRequest", "ModelCapabilities", "Plan"},
+    "rosetta.policies.protocols": {
+        "ModelHost",
+        "PolicyModel",
         "PolicyRunner",
         "RunnerFeedback",
         "RunnerHost",
         "RunnerResult",
+    },
+    "rosetta.policies.registry": {
+        "POLICY_MODEL_GROUP",
+        "POLICY_RUNNER_GROUP",
+        "available_policy_models",
         "available_policy_runners",
+        "load_policy_model",
         "load_policy_runner",
     },
+    "rosetta.policies.chunk_runner": {"ChunkPolicyRunner"},
+    "rosetta.policies.classifier_runner": {"ClassifierRunner"},
+    "rosetta.policies.link_io": {
+        "INFERENCE_NODE_DEFAULT",
+        "check_model",
+        "check_reply",
+        "declare_inference_node",
+        "model_features",
+    },
+    "rosetta.policies.chunking": {"ChunkRequest", "ChunkScheduler", "Observation"},
     "rosetta.robots.protocols": {"RobotInterface", "load_robot_interface"},
 }
 

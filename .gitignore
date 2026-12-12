@@ -40,6 +40,9 @@ logs/
 install/
 log/
 
+# Local recordings and datasets (rosbag2 bags, ported datasets)
+datasets/
+
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt

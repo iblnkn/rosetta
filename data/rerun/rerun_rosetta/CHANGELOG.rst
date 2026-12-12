@@ -22,6 +22,9 @@ Forthcoming
   registers into ``rerun_rosetta.layouts``. The package declares ``pyyaml``,
   which the layout imports.
 * Stats layers hold a depth key's 65536-bin histogram, merged through core.
+* A stats layer is named by core's ``contract_digest``, not a hash of the
+  contract file's text, so editing a comment no longer recomputes it. Layers
+  written before are computed again once under their new name.
 * The reader takes each episode's task from the recording layout
   (``RecordingLayout.task_column`` and ``task``). The ``ros2`` layout reads
   the task the recorder stored under ``rosetta.task``, with core's
