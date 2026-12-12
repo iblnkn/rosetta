@@ -12,7 +12,8 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
 
 * **Breaking: a value has one name.** ``register_decoder`` and
   ``register_encoder`` take ``canonical=``, a function giving each ``select``
-  entry its codec's one spelling, and contract load applies it. Feature
+  entry its message type's one spelling (``codecs.CANONICAL``, one per type
+  whichever codec gave it), and contract load applies it. Feature
   names, groups and dataset ``names`` use that spelling, so a contract that
   wrote a bare or plural selector (``j1``, ``positions.j1``) records
   ``position.j1`` now. Two entries that are one value, and an entry the codec
@@ -103,8 +104,12 @@ since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
   the topic), and the part a framework that cuts the vector into parts
   sees. A key's sources are all grouped or none, under distinct names. One
   topic can feed two groups of a key by appearing twice with different
-  ``select``. ``KeyLayout.groups()`` gives every key's parts as
-  ``Group(name, start, end, kind, names)``.
+  ``select``. An image key's source and a teleop source take no group, and
+  the ``rewards`` section's sources follow the rules together, since a
+  reward-publishing runner sends them as one key. ``KeyLayout.groups()``
+  gives every key's parts as ``Group(name, start, end, kind, names)``, each
+  name an identifier: the declared group, else the derived namespace, else
+  the key's last segment.
 * ``FrameReader.read`` takes ``keys=`` to read only some keys of each
   sample. Breaking: a frame reader must accept ``keys``.
 * **A runner knows the model it drives.** ``PolicyModel.capabilities()`` and

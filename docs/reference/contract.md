@@ -335,9 +335,9 @@ representation. The LeRobot writer and runner ignore it.
 ### `group`
 
 Optional. What the source's slice of its key is called: the prefix of its
-feature names, in place of the one derived from the topic, and the part a
-framework that cuts the vector into parts sees (starVLA's modality groups,
-VLA Foundry's fields). An identifier: letters, digits and underscores, not
+feature names, in place of the one derived from the topic, and the name
+`KeyLayout.groups()` gives the part, for a framework that cuts the vector
+into parts (starVLA's modality groups, VLA Foundry's fields). An identifier: letters, digits and underscores, not
 starting with a digit. The vocabulary is open.
 
 ```yaml
@@ -362,14 +362,13 @@ The feature names are `arm.position.j1`, `arm.position.j2` and
   with its own `select`. Live, that is one subscription per source.
 - A group changes names only. It never changes the frame or the frame
   digest, so a checkpoint deploys on a contract whatever its groups.
+- Only a vector's sources take a group. An image key's source and a teleop
+  source with a `group` are errors.
+- Every reward source publishes under one key from a reward-publishing
+  runner, so the all-or-none and unique rules apply across the whole
+  `rewards` section.
 
-With groups on both keys, the relative-action check pairs each action group
-with the state group of the same name. The two must have one width and one
-set of units, and a state group the action lacks is fine. LeRobot subtracts
-`observation.state[i]` from `action[i]`, so its check also refuses a pair at
-different offsets. Without groups, each action value is paired with the state
-value at its position. Either way, names that differ are logged. See
-[Naming the parts of a robot](../explanation/naming-parts.md).
+See [Naming the parts of a robot](../explanation/naming-parts.md).
 
 ## Multi-source keys
 

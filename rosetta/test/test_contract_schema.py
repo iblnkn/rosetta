@@ -886,3 +886,44 @@ def test_groups_are_unique_within_a_key(tmp_path):
 
 def test_a_key_groups_every_source_or_none(tmp_path):
     _expect_error(tmp_path, GROUPED.replace("    - group: gripper\n      channel", "    - channel"), "every source")
+
+
+def test_an_image_source_takes_no_group(tmp_path):
+    image = """
+  observation.images.cam:
+    group: cam
+    channel: {topic: /cam, type: fake/Vector, dtype: video}
+    align: {strategy: hold, timeline: arrival}
+"""
+    _expect_error(tmp_path, GROUPED.replace("actions:", image.lstrip("\n") + "actions:"), "image sources take no group")
+
+
+def test_a_teleop_source_takes_no_group(tmp_path):
+    teleop = """teleop:
+  input:
+    - target: /cmd
+      group: arm
+      channel: {topic: /leader, type: fake/Vector}
+      align: {strategy: hold, timeline: arrival}
+      select: [a, b, g]
+"""
+    _expect_error(tmp_path, GROUPED + teleop, "teleop sources take no group")
+
+
+def test_the_reward_sources_are_grouped_as_the_one_key_they_publish_as(tmp_path):
+    # A reward-publishing runner sends every reward under one key, so one
+    # reward entry grouped and another not would mix declared and derived names.
+    rewards = """rewards:
+  reward.task:
+    group: task
+    channel: {topic: /reward_task, type: fake/Vector, dtype: float32}
+    align: {strategy: hold, timeline: arrival}
+    select: [r]
+  reward.safety:
+    channel: {topic: /reward_safety, type: fake/Vector, dtype: float32}
+    align: {strategy: hold, timeline: arrival}
+    select: [r]
+"""
+    _expect_error(tmp_path, GROUPED + rewards, r"'rewards' \(published as one key\) groups 1 of its 2 sources")
+    both = rewards.replace("  reward.safety:\n", "  reward.safety:\n    group: safety\n")
+    assert [e.sources[0].group for e in _load(tmp_path, GROUPED + both).rewards] == ["task", "safety"]

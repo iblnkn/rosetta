@@ -49,6 +49,7 @@ from rosetta.frames.resample import tick_ns
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
     JOINT_TRAJECTORY_FIELDS,
+    JOINT_TRAJECTORY_SPELLING,
     MULTIDOF_FIELDS,
     build_field_map,
     dot_set,
@@ -270,7 +271,12 @@ def _enc_joint_state(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: i
     "trajectory_msgs/msg/JointTrajectory",
     requires_select=True,
     rows=True,
-    canonical=field_canonical(JOINT_TRAJECTORY_FIELDS, default="position", msg_type="JointTrajectoryPoint"),
+    canonical=field_canonical(
+        JOINT_TRAJECTORY_FIELDS,
+        default="position",
+        msg_type="JointTrajectoryPoint",
+        spelling=JOINT_TRAJECTORY_SPELLING,
+    ),
 )
 def _enc_joint_trajectory(action_vec: np.ndarray, spec: ActionStreamSpec, stamp_ns: int | None = None) -> Any:
     """

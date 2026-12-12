@@ -15,14 +15,12 @@ the first five values are an arm and the sixth is a gripper, or that the
 state's `position.shoulder_pan_joint` and the action's `shoulder_pan.pos`
 are the same joint.
 
-Rosetta got by without that because LeRobot got by without it. LeRobot
+Rosetta had no names for parts because LeRobot doesn't use them. LeRobot
 trains on the two vectors whole, normalizes them whole, and names their
-dimensions only for display. The frameworks that came after do not get by.
-Each one wants the vectors cut into named parts, and each one asks in its own
-words. Two Rosetta features already ran into the gap: the starVLA data hook
-has to invent group names from topic names, and the relative-action check
-can only warn that two names at the same position differ, because the
-contract does not say whether they are one joint.
+dimensions only for display. Several other frameworks want the vectors cut
+into named parts, and each one asks for them in its own words. Without names for the parts, a hook for one of them has to invent
+them from topic names, and nothing can say whether a state value and an
+action value at the same position are one joint.
 
 ## What each framework asks
 
@@ -39,9 +37,9 @@ and so on) through `state_slots` and `action_slots` in the policy config.
 GR00T N1.7 pads the raw state to 132 values under an embodiment tag and
 reads its own modality configuration from the checkpoint. A dataset's
 `names` may be grouped, as `{"motors": [...]}`, but LeRobot flattens the
-groups before use, so the grouping carries nothing. Relative actions pair
+groups before use, so the grouping doesn't reach the policy. Relative actions pair
 `action[i]` with `state[i]` by position, so the two vectors have to be laid
-out alike. Across the rest of the 0.7 zoo the same two facts recur in other
+out alike. Across LeRobot 0.7's other policies the same two facts recur in other
 spellings: Evo-1 and LAWAM take the gripper's index (`gripper_index`,
 `gripper_dim`), VLA-JEPA resolves that index from names containing
 `gripper`, FLUX3 takes `gripper_flip_dims`, and G0.5 and MolmoAct2 take
@@ -102,12 +100,20 @@ of one key: the SO-ARM101's `/joint_states` can appear twice under
 gripper, and the frame is the same six values in the same order. The layout
 is positional on purpose, and groups keep it so.
 
+A dimension's name is also already one name per value. A codec that reads
+`select` entries in more than one spelling registers the one spelling the
+contract stores (`canonical`), and the contract applies it at load. So
+`j1`, `position.j1` and `positions.j1` are all `position.j1`, and a
+`JointState` state and a `JointTrajectory` action name a joint's position
+alike. Two names that differ then name two different values, which is
+what lets a name be compared at all.
+
 What the contract cannot say is what a slice is called. The derived
 namespace is a topic segment, `joint_states` or `gripper`, meaningful only by
 accident, and a single topic gets no namespace at all, even when it feeds
-two sources. So the starVLA hook names groups after topics, the
-relative-action check cannot pair an arm with an arm, and nobody can match a
-pretrained model's field names.
+two sources. So a hook that cuts the vector names its parts after topics,
+nothing can pair the arm in the state with the arm in the action, and
+nobody can match a pretrained model's field names.
 
 ## A source is a group
 
@@ -150,6 +156,10 @@ A source is a group, and `group` says which. The word is the one ROS
 already uses: MoveIt's SRDF calls a named set of joints a group, and GR00T
 and starVLA call these modality groups. The rules:
 
+- Only a vector's sources take a group. An image key's source, a teleop
+  source and an `adjunct` channel do not. The `rewards` section publishes
+  as one key from a reward-publishing runner, so its sources follow the
+  all-or-nothing rule together.
 - `group` is optional, an identifier (letters, digits and underscores,
   starting with a letter or underscore), unique among the sources of its
   key. Within one key it is all or nothing: if any source declares a group,
@@ -159,15 +169,13 @@ and starVLA call these modality groups. The rules:
 - A grouped source's dimension names take the group as their prefix, in
   place of the namespace derived from the topic:
   `arm.position.shoulder_pan_joint`, `gripper.position.gripper_joint`. That
-  is what multi-topic keys do today with a derived prefix, applied to a
-  chosen one. It holds for the only source of a key too, so a feature name
+  is what a multi-topic key does with a derived prefix, applied to a chosen
+  one. It holds for the only source of a key too, so a feature name
   is always `<group>.<select entry>` once a group exists. The prefix is
   what carries the group to a framework that reads names, which is why
   `gripper` in a group name reaches every dimension in it.
-- A source without a group keeps today's behavior: the derived namespace
-  for a multi-topic key, none otherwise. A framework hook that needs every
-  group named falls back to that namespace, or to the key's last segment
-  (`state`, `action`, `base`) when there is none.
+- A source without a group keeps the derived namespace for a multi-topic
+  key, and none otherwise.
 - To cut one topic into groups, list it once per group with the `select` of
   each, as the SO-ARM101 example does. The cost is one more subscription to the topic live and
   one more decode of each message when porting, which is small. The frame
@@ -190,20 +198,14 @@ that left.
 ## What it answers
 
 One named fact, the group, answers each framework's question in that
-framework's hook, with core adding one view and one rule.
+framework's hook.
 
-Core has `KeyLayout.groups()`: the key's sources as `(group, start, end,
-kind, names)`, where `group` is the declared group, else the derived
-namespace, else the key's last segment. Everything that cuts a vector into
-parts reads this one list, so every framework cuts it the same way. The
-relative-action check, `key_correspondence`, pairs each action group with
-the state group of the same name: the two must have one width and one set
-of units (the operators that change values one to one), and names that
-differ within a pair are a warning, which is how a position facing an effort
-shows. An action group with no namesake is a problem. A state group with
-none is fine, since the state often says more than the action. A consumer
-that subtracts by index passes `by_position`, and a pair must then also sit
-at one offset. The SO-ARM101 example passes with nothing to warn about.
+Core has `KeyLayout.groups()`: the key's sources as `Group(name, start,
+end, kind, names)`, where `name` is the declared group, else the derived
+namespace, else the key's last segment (`state`, `action`, `base`),
+numbered when that would repeat. Every name is an identifier, so a hook can
+use it as a key or a field name. Everything that cuts a vector into parts
+reads this one list, so every framework cuts it the same way.
 
 The LeRobot writer keeps writing flat dimension names, now with the group
 as prefix. That is all LeRobot reads. Its substring rules keep working as
@@ -213,24 +215,14 @@ G0.5's `left_` test. LingBot-VLA 2's `state_slots` stay in the policy
 config, as LeRobot designed them. A hook could propose them when a group's
 name is one of LingBot's canonical names, but that is a convenience to add
 when someone needs it, not a reason to put LingBot's vocabulary in the
-contract. LeRobot subtracts by index, so its relative-action check on the
-training and deploy side passes `by_position`.
-
-The starVLA hook writes one modality group per contract group, named as the
-author named it, with `rotation_type` from `kind` and `binary`
-normalization for `kind: binary`. State groups come from every numeric
-observation key, each group pointing at its own column through
-`original_key`, which starVLA's schema allows and its Franka example uses.
-starVLA's own default pairing, `action.arm` with `state.arm`, then means
-what the author meant. The normalization mode for everything else, the
-embodiment tag, the action horizon and the action type remain starVLA's
-training config.
+contract. [Train a policy](../how-to/train.md#name-the-parts-for-lerobot)
+lists the rules a contract author meets.
 
 Rosetta has no VLA Foundry hook yet. One would write a `lowdim.npz` field
 per group, named by the author, so a contract could name its fields after a
 pretrained checkpoint's and fine-tune it without renaming anything
 downstream. `kind: binary` would turn that field's normalization off, which
-is the one override Foundry's normalizer has, and the contract section
+is one of the overrides Foundry's normalizer takes, and the contract section
 would say which fields are actions and which are proprioception. A TRI
 field name such as `robot__actual__grippers__right::panda_hand` is not an
 identifier, so it can't be a group's name: matching one would take a rename
@@ -254,18 +246,13 @@ Whether an action is a target or an offset stays undeclared. Rosetta does
 not interpret actions, and no framework in this set needs the fact to
 train on them as recorded. starVLA's `absolute` flag only changes how
 chunk edges are padded when it computes delta statistics, and defaults to
-true, which is right for a position target, a velocity or an effort. The
-relative-action check cannot refuse a relative-action policy on actions
-that are already offsets, and groups do not fix that. It is the
-one gap I know of and I would rather leave it visible than add a flag
-nobody reads yet.
+true, which is right for a position target, a velocity or an effort.
 
 A table deriving quantities and units from message types (a `JointState`
 position is a joint angle in radians, a `Twist` is metres and radians per
 second) was in an earlier draft of this design and is out. None of the
-three frameworks consumes a quantity. The relative-action check needs
-units, and it already has them from `apply`. If a consumer needs
-quantities, the table can come then.
+three frameworks consumes a quantity. If a consumer needs quantities, the
+table can come then.
 
 ## Alternatives considered
 
@@ -317,9 +304,9 @@ vocabularies, with nothing to check them against each other.
 ## What is left open
 
 A numeric observation key that is not `observation.state`, such as
-`observation.imu`, is a state group under its own column for starVLA and a
-proprioception field for Foundry, which matches how those frameworks
-already treat extra columns. The LeRobot live path still wants one numeric
+`observation.imu`, fits starVLA as a state group pointing at its own column
+(`original_key`) and Foundry as a proprioception field, which matches how
+those frameworks already treat extra columns. The LeRobot live path still wants one numeric
 observation key, and that limit stays. Whether adjacent sources may one day
 share a group, merging two topics into one part, waits for a framework that
 wants it.

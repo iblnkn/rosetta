@@ -64,6 +64,7 @@ several specs is numpy, as are missing values. No ROS dependency.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -158,12 +159,19 @@ class SpecSlice:
         return self.start + self.dim
 
 
+def _identifier(name: str) -> str:
+    """``name`` usable as an identifier: other characters become ``_``, and a leading digit gets one before it."""
+    name = re.sub(r"[^0-9A-Za-z_]", "_", name)
+    return f"_{name}" if not name or name[0].isdigit() else name
+
+
 @dataclass(frozen=True)
 class Group:
     """One named slice of a key's vector: a source, as a framework that cuts the vector into parts sees it.
 
     ``name`` is the source's declared ``group``, else its derived namespace,
-    else the key's last segment, numbered when that would repeat.
+    else the key's last segment, numbered when that would repeat. It is
+    always an identifier, so a framework can use it as a key or a field name.
     ``[start, end)`` is its slice, ``kind`` its representation and ``names``
     its dimension names.
     """
@@ -215,7 +223,7 @@ class KeyLayout:
         taken: dict[str, int] = {}
         groups = []
         for sl in self.slices:
-            base = sl.spec.namespace or self.key.rsplit(".", 1)[-1]
+            base = _identifier(sl.spec.namespace or self.key.rsplit(".", 1)[-1])
             n = taken.get(base, 0) + 1
             taken[base] = n
             name = base if n == 1 else f"{base}_{n}"

@@ -528,6 +528,10 @@ actions:
     )
     layout = _layout(one_topic_twice)
     assert [g.name for g in layout["observation.state"].groups()] == ["state", "state_2"]  # numbered, never equal
+    # Derived names are identifiers too: a topic segment may start with a digit.
+    digit_topics = two_topics.replace("/arm/", "/2arm/").replace("/gripper/", "/gripper-2/")
+    names = [g.name for g in _layout(digit_topics)["observation.state"].groups()]
+    assert all(name.isidentifier() for name in names), names
 
 
 def _grouped(state, action):

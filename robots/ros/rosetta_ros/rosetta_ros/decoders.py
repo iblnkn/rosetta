@@ -86,6 +86,7 @@ from rosetta_ros.buffers import DLPACK_DTYPES, message_bytes, message_tensor
 from rosetta_ros.field_access import (
     JOINT_STATE_FIELDS,
     JOINT_TRAJECTORY_FIELDS,
+    JOINT_TRAJECTORY_SPELLING,
     MULTIDOF_FIELDS,
     dot_get,
     field_canonical,
@@ -511,7 +512,12 @@ def _dec_multidof_command(msg: Any, spec: StreamSpec) -> np.ndarray:
     "trajectory_msgs/msg/JointTrajectory",
     dtype="float64",
     requires_select=True,
-    canonical=field_canonical(JOINT_TRAJECTORY_FIELDS, default="position", msg_type="JointTrajectoryPoint"),
+    canonical=field_canonical(
+        JOINT_TRAJECTORY_FIELDS,
+        default="position",
+        msg_type="JointTrajectoryPoint",
+        spelling=JOINT_TRAJECTORY_SPELLING,
+    ),
 )
 def _dec_joint_trajectory(msg: Any, spec: StreamSpec) -> np.ndarray | Timed:
     """

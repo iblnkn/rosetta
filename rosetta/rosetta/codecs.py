@@ -144,8 +144,10 @@ DECODER_DEVICE_CAPABLE: set[str] = set()
 ENCODERS: dict[str, EncoderFn] = {}
 ENCODER_REQUIRES_SELECT: set[str] = set()
 ENCODER_TAKES_ROWS: set[str] = set()
-DECODER_CANONICAL: dict[str, CanonicalFn] = {}
-ENCODER_CANONICAL: dict[str, CanonicalFn] = {}
+CANONICAL: dict[str, CanonicalFn] = {}
+"""Each message type's one ``select`` spelling. It describes the message's
+fields, so a type has one whichever of its codecs gave it, and an override
+that gives none keeps it."""
 
 
 # =============================================================================
@@ -159,14 +161,6 @@ def _check_registration(registry: dict, type_str: str, override: bool, kind: str
         raise ValueError(f"{kind} already registered for '{type_str}'. Pass override=True to replace it intentionally.")
     if override and type_str not in registry:
         raise ValueError(f"override=True for '{type_str}' but no {kind.lower()} is registered; nothing to override.")
-
-
-def _record_canonical(registry: dict[str, CanonicalFn], type_str: str, canonical: CanonicalFn | None) -> None:
-    # Like a flag: an override without one drops the replaced codec's.
-    if canonical is None:
-        registry.pop(type_str, None)
-    else:
-        registry[type_str] = canonical
 
 
 def _record_flag(flag_registry: set[str], type_str: str, flag: bool) -> None:
@@ -239,7 +233,8 @@ def register_decoder(
         DTYPES[type_str] = dtype
         _record_flag(DECODER_REQUIRES_SELECT, type_str, requires_select)
         _record_flag(DECODER_DEVICE_CAPABLE, type_str, device_capable)
-        _record_canonical(DECODER_CANONICAL, type_str, canonical)
+        if canonical is not None:
+            CANONICAL[type_str] = canonical
         return fn
 
     return _wrap
@@ -288,7 +283,8 @@ def register_encoder(
         ENCODERS[type_str] = fn
         _record_flag(ENCODER_REQUIRES_SELECT, type_str, requires_select)
         _record_flag(ENCODER_TAKES_ROWS, type_str, rows)
-        _record_canonical(ENCODER_CANONICAL, type_str, canonical)
+        if canonical is not None:
+            CANONICAL[type_str] = canonical
         return fn
 
     return _wrap
@@ -366,11 +362,11 @@ def decoder_requires_select(msg_type: str) -> bool:
 
 
 def canonical_select(msg_type: str, selector: str) -> str:
-    """The one spelling of ``selector`` for ``msg_type``: its decoder's, else its encoder's, else as written.
+    """The one spelling of ``selector`` for ``msg_type`` (see :data:`CANONICAL`), else as written.
 
     Raises ``ValueError`` when the type's codec can't read ``selector``.
     """
-    canonical = DECODER_CANONICAL.get(msg_type) or ENCODER_CANONICAL.get(msg_type)
+    canonical = CANONICAL.get(msg_type)
     return canonical(selector) if canonical else selector
 
 

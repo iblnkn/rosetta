@@ -107,6 +107,14 @@ JOINT_TRAJECTORY_FIELDS = {
     "effort": "effort",
 }
 MULTIDOF_FIELDS = {"values": "values", "values_dot": "values_dot"}
+# The spelling a contract's names use for each JointTrajectoryPoint array:
+# singular, as JointState's, so a state and a trajectory action name a joint alike.
+JOINT_TRAJECTORY_SPELLING = {
+    "positions": "position",
+    "velocities": "velocity",
+    "accelerations": "acceleration",
+    "effort": "effort",
+}
 
 
 def parse_field_selector(selector: str, fields: dict[str, str], *, default: str, msg_type: str) -> tuple[str, str]:
@@ -131,17 +139,19 @@ def parse_field_selector(selector: str, fields: dict[str, str], *, default: str,
     return attr, name
 
 
-def field_canonical(fields: dict[str, str], *, default: str, msg_type: str):
-    """A codec's ``canonical`` for a parallel-array family: ``<field>.<name>`` in the field's shortest spelling.
+def field_canonical(fields: dict[str, str], *, default: str, msg_type: str, spelling: dict[str, str] | None = None):
+    """A codec's ``canonical`` for a parallel-array family: ``<field>.<name>``, the field spelled by ``spelling``.
 
-    So ``j1``, ``position.j1`` and ``positions.j1`` are all ``position.j1``,
-    and a JointState and a JointTrajectory name a joint's position alike.
+    ``spelling`` maps each message attribute to the field name the contract
+    uses for it; without it the attribute's own name. So with
+    :data:`JOINT_TRAJECTORY_SPELLING`, ``j1``, ``position.j1`` and
+    ``positions.j1`` are all ``position.j1``, as a JointState names it.
     """
-    spelling = {attr: min((f for f, a in fields.items() if a == attr), key=len) for attr in fields.values()}
+    spelled = {attr: attr for attr in fields.values()} | dict(spelling or {})
 
     def canonical(selector: str) -> str:
         attr, name = parse_field_selector(selector, fields, default=default, msg_type=msg_type)
-        return f"{spelling[attr]}.{name}"
+        return f"{spelled[attr]}.{name}"
 
     return canonical
 

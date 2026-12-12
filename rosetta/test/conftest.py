@@ -47,8 +47,7 @@ def scratch_registries():
         codecs.DECODER_REQUIRES_SELECT,
         codecs.DECODER_DEVICE_CAPABLE,
         codecs.ENCODER_REQUIRES_SELECT,
-        codecs.DECODER_CANONICAL,
-        codecs.ENCODER_CANONICAL,
+        codecs.CANONICAL,
         OPERATOR_REGISTRY,
     ]
     saved = [r.copy() for r in registries]

@@ -540,6 +540,9 @@ def _parse_source(data: Any, ctx: str, section: str) -> Source:
     apply = _parse_apply(data.get("apply"), ctx, require_serveable=section in _SERVEABLE)
     kind = _validate_kind(data.get("kind"), select, ctx)
     group = _validate_group(data.get("group"), ctx)
+    if group is not None and section.startswith("teleop."):
+        # A teleop source drives or feeds one topic; it is no slice of a key.
+        raise ContractValidationError(f"'group' in {ctx}: teleop sources take no group")
 
     return Source(
         channel=channel,
@@ -582,7 +585,15 @@ def _parse_frame_section(data: Any, section: str) -> tuple[FrameEntry, ...]:
                 f"{section}.{key}: keys under '{IMAGE_KEY_PREFIX}' are only "
                 f"allowed in 'observations' — image streams are observations."
             )
-        entries.append(_parse_entry(key, value, section))
+        entry = _parse_entry(key, value, section)
+        if key.startswith(IMAGE_KEY_PREFIX) and any(src.group for src in entry.sources):
+            # An image is one array, not a vector of slices.
+            raise ContractValidationError(f"{section}.{key}: image sources take no group")
+        entries.append(entry)
+    if section == "rewards":
+        # A reward-publishing runner sends every reward source under one key
+        # (specs.iter_reward_as_action_specs), so their groups are one key's.
+        _validate_groups(tuple(src for entry in entries for src in entry.sources), "'rewards' (published as one key)")
     return tuple(entries)
 
 
