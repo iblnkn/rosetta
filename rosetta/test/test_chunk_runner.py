@@ -109,7 +109,7 @@ class Link:
         self.timeout = timeout
         self.in_flight = 0
         self.overlapped = False  # a request sent while another awaited its reply
-        self.caps = ModelCapabilities(description="a fake model")
+        self.caps = ModelCapabilities(description="a fake model", query_kinds=("vqa", "next_subtask"))
         self.caps_asked = 0
 
     def capabilities(self):
@@ -385,6 +385,34 @@ def test_a_question_without_a_run_is_answered_with_why(rig):
     answers = Answers()
     runner.ask("q1", "vqa", "what do you see?", answers)
     assert answers.got == [("q1", "", "No policy run is in progress")]
+
+
+def test_a_question_of_a_kind_the_model_does_not_answer_is_refused_without_asking_it(rig):
+    runner, link, _, frames = rig
+    link.caps = ModelCapabilities(query_kinds=("vqa",))
+    answers = Answers()
+
+    def drive():
+        if frames.published and not answers.got:
+            runner.ask("q1", "next_subtask", "clear the table", answers)
+        return bool(answers.got)
+
+    _run_until(runner, frames, drive)
+
+    assert answers.got == [("q1", "", "The model answers no 'next_subtask' questions; the kinds it answers: vqa")]
+    assert not any(r.query_kind for r in link.requests)
+
+
+def test_a_question_that_reaches_a_run_as_it_ends_is_answered(rig):
+    # ask() can read the run just before run() closes it; the question must not wait forever.
+    runner, _, _, frames = rig
+    runs = []
+    _run_until(runner, frames, lambda: runs.append(runner._run) or frames.published)
+    answers = Answers()
+
+    runs[-1].ask(("q1", "vqa", "still there?", answers))
+
+    assert answers.got == [("q1", "", "The policy run ended")]
 
 
 def test_a_newer_question_supersedes_one_still_waiting(rig):

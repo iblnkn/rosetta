@@ -169,7 +169,7 @@ def reply_from_msg(msg: InferenceReplyMsg) -> InferenceReply:
     )
 
 
-_CAPABILITY_FIELDS = ("description", "observation_frames", "execution_steps", "language", "contract")
+_CAPABILITY_FIELDS = ("description", "observation_frames", "execution_steps", "contract")
 
 
 def capabilities_to_msg(caps: ModelCapabilities) -> InferenceCapabilitiesMsg:

@@ -58,13 +58,18 @@ Forthcoming
   carries ``task`` once one of the contract's task channels delivers a
   string (``FrameIO.sample_frame``), and the chunk and classifier runners
   send ``TaskSource``'s task on each request: the run's own task until then.
-* **Language and questions.** ``ModelCapabilities`` says whether a model
-  predicts text and which questions it answers (``language``,
-  ``query_kinds``). ``InferenceRequest`` gains ``query_kind`` and
-  ``query_text``; ``rosetta.policies.protocols.AnswersQueries`` is a runner
-  that can ask its model during a run, and ``ChunkPolicyRunner`` is one. A
-  question goes out between chunks, never beside one, and never moves the
-  robot; ``link_io.check_answer`` refuses a reply that doesn't answer it.
+  ``TaskSource.take`` reads a task-topic message and warns once per topic
+  about one with no string ``data``, for the porter and the live bridge
+  alike, and ``TaskSource.clear`` forgets the topic's task.
+* **Language and questions.** ``ModelCapabilities.query_kinds`` names the
+  questions a model answers, in its own words. ``InferenceRequest`` gains
+  ``query_kind`` and ``query_text``; ``rosetta.policies.protocols.AnswersQueries``
+  is a runner that can ask its model during a run, and ``ChunkPolicyRunner``
+  is one. It refuses a kind the model doesn't list without asking it, and
+  answers every question exactly once, a question that reaches a run as it
+  ends included. A question goes out between chunks, never beside one, and
+  never moves the robot; ``link_io.check_answer`` refuses a reply that
+  doesn't answer it.
   A reply carries the text the model predicted beside its actions,
   ``InferenceReply.language``, by annotation style, and
   ``RunnerFeedback.language`` is the text the model last predicted.

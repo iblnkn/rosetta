@@ -264,7 +264,6 @@ class _ChunkPolicy:
         execution = caps.execution_steps if self._mode is ExecutionMode.CHUNK else caps.prediction_steps
         return ModelCapabilities(
             execution_steps=execution,
-            language=bool(caps.language),
             query_kinds=tuple(kind.value for kind in QueryKind) if caps.language else (),
             description=self.description,
         )

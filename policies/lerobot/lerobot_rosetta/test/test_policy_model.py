@@ -130,7 +130,7 @@ def test_a_checkpoint_loads_from_its_own_config_and_answers_with_a_chunk(model):
 def test_the_model_reports_lerobots_capabilities_for_the_checkpoint(model):
     caps = model.capabilities()
     assert (caps.observation_frames, caps.execution_steps) == (1, CHUNK)
-    assert (caps.language, caps.query_kinds) == (False, ())
+    assert caps.query_kinds == ()
     assert "action (2,)" in caps.description
     assert f"{CHUNK} of {CHUNK} steps per chunk" in caps.description
 

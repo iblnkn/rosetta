@@ -143,7 +143,7 @@ class ChunkPolicyRunner:
         self._warn_if_refill_outlasts_a_chunk(caps.execution_steps)
         scheduler = self._make_scheduler(frames.clock)
         self._scheduler = scheduler
-        run = _Run(self, scheduler, frames, task)
+        run = _Run(self, scheduler, frames, task, caps.query_kinds)
         self._run = run
         worker = threading.Thread(target=run.work, args=(self._halt,), name="chunk_inference", daemon=True)
         worker.start()
@@ -167,7 +167,7 @@ class ChunkPolicyRunner:
             self._halt.set()
             worker.join(THREAD_JOIN_TIMEOUT_SEC)
             self._run = None
-            run.drop_question("The policy run ended")
+            run.close("The policy run ended")
         if failed:
             return RunnerResult(False, scheduler.failure)
         return RunnerResult(True, "Stopped")
@@ -177,7 +177,9 @@ class ChunkPolicyRunner:
 
         Served by the run's worker between chunks, from the newest observation,
         so it never moves the robot or its queue and never overlaps a chunk
-        request: the inference node keeps only the newest request waiting.
+        request: the inference node keeps only the newest request waiting. A
+        kind the model doesn't list in its ``query_kinds`` is refused here,
+        without asking it.
         """
         run = self._run
         if run is None:
@@ -232,8 +234,16 @@ class _Run:
     one when the scheduler wants a chunk.
     """
 
-    def __init__(self, runner: ChunkPolicyRunner, scheduler: ChunkScheduler, frames: FrameIO, task: str) -> None:
+    def __init__(
+        self,
+        runner: ChunkPolicyRunner,
+        scheduler: ChunkScheduler,
+        frames: FrameIO,
+        task: str,
+        query_kinds: tuple[str, ...],
+    ) -> None:
         self._runner = runner
+        self._query_kinds = query_kinds
         self._scheduler = scheduler
         self._frames = frames
         # The goal's task, until a task channel brings one (the porter's rule).
@@ -243,6 +253,7 @@ class _Run:
         self._latest: tuple[Observation, dict] | None = None
         self._question: tuple[str, str, str, Callable[[str, str, str], None]] | None = None
         self._question_turn = False  # a chunk was delivered since the last question
+        self._closed = False  # guarded by _lock: the run ended, and takes no more questions
 
     def observe(self, frame: dict) -> None:
         """Keep ``frame`` as the newest observation, dated now on the robot clock, and follow its task."""
@@ -255,14 +266,30 @@ class _Run:
             self._latest = (observation, frame)
 
     def ask(self, question: tuple[str, str, str, Callable[[str, str, str], None]]) -> None:
-        """Wait ``question`` for the worker; a question still waiting is superseded."""
+        """Wait ``question`` for the worker; a question still waiting is superseded.
+
+        Refused at once when the model doesn't answer its kind, or when the run
+        has ended, so every question gets exactly one answer.
+        """
+        query_id, kind, _, answer = question
+        if kind not in self._query_kinds:
+            kinds = ", ".join(self._query_kinds) or "none"
+            answer(query_id, "", f"The model answers no '{kind}' questions; the kinds it answers: {kinds}")
+            return
         with self._lock:
-            older, self._question = self._question, question
-        if older is not None:
+            closed = self._closed
+            older = None
+            if not closed:
+                older, self._question = self._question, question
+        if closed:
+            answer(query_id, "", "The policy run ended")
+        elif older is not None:
             older[3](older[0], "", "Superseded by a newer question")
 
-    def drop_question(self, why: str) -> None:
+    def close(self, why: str) -> None:
+        """Take no more questions, and answer the one still waiting with ``why``."""
         with self._lock:
+            self._closed = True
             question, self._question = self._question, None
         if question is not None:
             question[3](question[0], "", why)
@@ -289,7 +316,7 @@ class _Run:
                     question, self._question = self._question, None
             if question is not None:
                 self._question_turn = False
-                self._answer(question, latest[1], halt)
+                self._answer(question, latest[1])
                 continue
             if latest is None or not wants_chunk:
                 halt.wait(WORKER_IDLE_SEC)
@@ -321,21 +348,22 @@ class _Run:
             if reply.language:
                 self._runner._language = dict(reply.language)
 
-    def _answer(self, question, frame: dict, halt: threading.Event) -> None:
-        """Put ``question`` to the model about ``frame`` and call back with its answer."""
+    def _answer(self, question, frame: dict) -> None:
+        """Put ``question`` to the model about ``frame`` and call back with its answer, whatever happens."""
         query_id, kind, text, answer = question
-        request = InferenceRequest(
-            session_id=self._session,
-            request_id=uuid.uuid4().hex,
-            task=self._task.task,
-            features=self._runner._features(frame),
-            query_kind=kind,
-            query_text=text,
-        )
         try:
-            reply = self._runner._link.infer(request)
-        except TimeoutError as e:
-            answer(query_id, "", str(e))
+            reply = self._runner._link.infer(
+                InferenceRequest(
+                    session_id=self._session,
+                    request_id=uuid.uuid4().hex,
+                    task=self._task.task,
+                    features=self._runner._features(frame),
+                    query_kind=kind,
+                    query_text=text,
+                )
+            )
+        except Exception as e:
+            answer(query_id, "", str(e) if isinstance(e, TimeoutError) else f"{type(e).__name__}: {e}")
             return
         problem = check_answer(reply, kind)
         answer(query_id, "" if problem else reply.language[kind], problem)

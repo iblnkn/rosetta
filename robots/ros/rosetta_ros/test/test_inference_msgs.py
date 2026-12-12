@@ -88,21 +88,18 @@ def test_a_question_round_trips_with_its_kind_and_text():
     assert (back.query_kind, back.query_text) == ("vqa", "how many cubes are left?")
 
 
-def test_the_query_kinds_are_lerobots():
+def test_the_query_constants_are_lerobots_kinds():
     query_kind = pytest.importorskip("lerobot.inference.contracts").QueryKind
-    from rosetta_interfaces.msg import InferenceRequest as RequestMsg
     from rosetta_interfaces.msg import PolicyQuery
 
     lerobot = {kind.value for kind in query_kind}
-    for message in (RequestMsg, PolicyQuery):
-        assert {getattr(message, n) for n in dir(message) if n.startswith("QUERY_")} == lerobot
+    assert {getattr(PolicyQuery, n) for n in dir(PolicyQuery) if n.startswith("QUERY_")} == lerobot
 
 
 def test_capabilities_round_trip_whole():
     caps = ModelCapabilities(
         observation_frames=1,
         execution_steps=50,
-        language=True,
         query_kinds=("vqa", "next_subtask"),
         contract="robot_type: test\n",
         description="lerobot org/model: 50 steps per chunk",

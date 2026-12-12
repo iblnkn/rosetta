@@ -47,7 +47,7 @@ from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
 from rosetta.frames.codecs import NonFiniteActionError, encode_value, host_only_reason
 from rosetta.frames.ingest import StreamIngest
 from rosetta.frames.layout import FrameLayout
-from rosetta.frames.recording import warmed_up
+from rosetta.frames.recording import TaskSource, warmed_up
 from rosetta.frames.resample import StreamBuffer
 from rosetta.frames.safety import safety_command
 from rosetta_ros.buffers import device_memory_unavailable
@@ -132,11 +132,10 @@ class TopicBridge:
     ):
         self._observation_specs = list(observation_specs)
         self._task_channels = list(task_channels)
-        # The latest string on a task channel, None until one arrives. The runner
-        # falls back to the run's own task until then (core's TaskSource).
-        self._task: str | None = None
+        # The latest string on a task channel. The frame carries it once one
+        # arrives; the runner falls back to the run's own task until then.
+        self._task = TaskSource()
         self._task_from: Channel | None = None  # the channel that set it
-        self._task_warned: set[str] = set()
         self._action_specs = list(action_specs)
         self._fps = int(fps)
         self._buffer_backends = tuple(buffer_backends)
@@ -193,6 +192,7 @@ class TopicBridge:
         if self._node is not None:
             raise RuntimeError("TopicBridge.setup() called twice without teardown()")
         self._node = node
+        self._task = TaskSource(warn=node.get_logger().warning)
 
         # One subscription per spec. Several specs may read the same topic with
         # different selectors; each gets its own callback and buffer.
@@ -281,8 +281,7 @@ class TopicBridge:
         self._missing_streams.clear()
         self._ingest.reset()
         self._last_sent = []
-        self._task, self._task_from = None, None
-        self._task_warned.clear()
+        self._task, self._task_from = TaskSource(), None
         self._last_action_ns = None
         self._node = None
 
@@ -339,7 +338,8 @@ class TopicBridge:
             if not _is_latched(spec):
                 buffer.reset()
         if self._task_from is not None and not _latched(self._task_from):
-            self._task, self._task_from = None, None
+            self._task.clear()
+            self._task_from = None
 
         self._missing_streams.clear()
         self._ingest.reset()
@@ -352,14 +352,8 @@ class TopicBridge:
 
     def _on_task(self, msg: Any, *, channel: Channel) -> None:
         """Take a task-channel message's string ``data`` as the task; anything else is ignored, as the porter does."""
-        value = getattr(msg, "data", None)
-        if isinstance(value, str):
-            self._task, self._task_from = value, channel
-        elif channel.topic not in self._task_warned:
-            self._task_warned.add(channel.topic)
-            self._node.get_logger().warning(
-                f"task topic {channel.topic} ({channel.type}) has no string 'data' field; ignoring"
-            )
+        if self._task.take(msg, channel.topic, channel.type):
+            self._task_from = channel
 
     def sample_values(self) -> list[Any]:
         """Sample every observation buffer in spec order, with None for no data yet.
@@ -398,8 +392,8 @@ class TopicBridge:
 
         """
         frame = self._obs_layout.assemble(self.sample_values(), fill_missing=fill_missing)
-        if self._task is not None:
-            frame["task"] = self._task
+        if self._task.current is not None:
+            frame["task"] = self._task.current
         return frame
 
     def publish_frame(self, action_frame: dict[str, Any]) -> dict[str, Any]:

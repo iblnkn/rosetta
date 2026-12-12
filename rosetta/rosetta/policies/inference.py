@@ -39,7 +39,7 @@ transport as one or is copied to the host first.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -123,8 +123,9 @@ class ModelCapabilities:
     ``observation_frames`` is the frames each request should carry, the
     current one included. Rosetta sends one, so a runner refuses a model
     that asks for more. ``execution_steps`` is the rows of each chunk the
-    robot plays (0 when unknown). ``language`` says the model predicts text
-    beside its actions, and ``query_kinds`` the questions it answers.
+    robot plays (0 when unknown). ``query_kinds`` names the questions it
+    answers, in the model's own words (LeRobot's ``vqa`` and
+    ``next_subtask``); a runner refuses any other kind.
     ``contract`` is the text of the contract the model was trained on, empty
     when none was stored with it; a model that resolves its checkpoint
     reports it. A runner whose contract gives other frames refuses to run,
@@ -135,7 +136,6 @@ class ModelCapabilities:
 
     observation_frames: int = 1
     execution_steps: int = 0
-    language: bool = False
     query_kinds: tuple[str, ...] = ()
     contract: str = ""
     description: str = ""

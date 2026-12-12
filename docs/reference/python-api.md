@@ -183,12 +183,14 @@ up with `remaining[0]`. `None` when the queue is empty.
 is a frozen dataclass. `actions` is `(steps, action_dim)` float32 in robot
 units. Its first `execution_steps` rows are the ones to play.
 
-`ModelCapabilities(observation_frames=1, execution_steps=0, contract="", description="")`
+`ModelCapabilities(observation_frames=1, execution_steps=0, query_kinds=(), contract="", description="")`
 is a frozen dataclass. `observation_frames` is how many frames each request
 should carry; the runners refuse a model that asks for more than one.
 `execution_steps` is the rows of each chunk the robot plays, 0 when unknown;
 the `chunk` runner warns when `chunk.refill_seconds` is as long as that many
-ticks. `contract` is the text of the contract the model was trained on, and
+ticks. `query_kinds` names the questions the model answers, in its own words;
+the `chunk` runner refuses a question of any other kind without asking the
+model. `contract` is the text of the contract the model was trained on, and
 the runners refuse a model whose contract gives other frames. `description`
 names the model in the run's log.
 

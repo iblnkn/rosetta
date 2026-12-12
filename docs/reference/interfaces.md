@@ -152,7 +152,7 @@ the robot keeps playing its actions.
 | Field | Type | Meaning |
 |---|---|---|
 | `query_id` | string | Echoed in the answer. |
-| `kind` | string | `vqa`, a question about the scene, or `next_subtask`, a goal whose next subtask the model names (`QUERY_VQA`, `QUERY_NEXT_SUBTASK`). |
+| `kind` | string | The kind of question, in the model's own words: one it lists in its capabilities' `query_kinds`. LeRobot's are `vqa`, a question about the scene, and `next_subtask`, a goal whose next subtask the model names (`QUERY_VQA`, `QUERY_NEXT_SUBTASK`). The runner refuses a kind the model doesn't list. |
 | `text` | string | The question, or the goal. |
 
 `PolicyAnswer`:
@@ -177,7 +177,7 @@ See [inference_node](nodes.md#inference_node).
 | `session_id` | string | The run the request belongs to. A new one resets the model's state. |
 | `request_id` | string | Echoed in the reply. |
 | `task` | string | The task the policy is conditioned on. |
-| `query_kind` | string | `vqa` or `next_subtask` (`QUERY_VQA`, `QUERY_NEXT_SUBTASK`, LeRobot's kinds) for a question about the observation instead of a request for actions. Empty otherwise. |
+| `query_kind` | string | For a question about the observation instead of a request for actions, its kind: one the model lists in `query_kinds`. Empty otherwise. |
 | `query_text` | string | The question, or the goal for `next_subtask`. Empty unless `query_kind` is set. |
 | `image_keys` | string[] | The contract key of each image, such as `observation.images.<camera>`. |
 | `images` | `sensor_msgs/Image`[] | One per image key, HWC, with the encoding its dtype and channel count give: `mono8`, `rgb8` or `rgba8` for uint8, `32FC1` for a float32 depth map in metres. |
@@ -218,6 +218,5 @@ runner that starts later still reads what the node loaded:
 | `description` | string | One line for a log: framework, checkpoint, inputs, outputs, chunk size. |
 | `observation_frames` | uint32 | Frames each request should carry, the current one included. Rosetta sends one. |
 | `execution_steps` | uint32 | Rows of each chunk to play. 0 when unknown. |
-| `language` | bool | The model predicts text beside its actions. |
-| `query_kinds` | string[] | The questions it answers, `InferenceRequest` `QUERY_*` values. |
+| `query_kinds` | string[] | The kinds of question it answers, in its own words. LeRobot's are `PolicyQuery`'s `QUERY_*` values. |
 | `contract` | string | The contract the model reports it was trained on, as YAML. Empty when it reports none. |

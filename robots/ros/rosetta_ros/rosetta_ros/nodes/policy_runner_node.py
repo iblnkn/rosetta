@@ -50,6 +50,7 @@ from action_msgs.srv import CancelGoal
 from diagnostic_msgs.msg import KeyValue
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.action import ActionServer
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
 from rosetta.contract.schema import load_contract
@@ -76,6 +77,10 @@ from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 from rosetta_ros.runner_host import RosRunnerHost
 from rosetta_ros.topic_bridge import TopicBridge
+
+QUERY_QOS = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+"""``~/query`` and ``~/answer``: reliable, so no question or answer is lost, and volatile,
+so a question asked before this node started, or an answer to one, is never delivered late."""
 
 
 class PolicyRunnerNode(RosettaLifecycleNode):
@@ -242,8 +247,8 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         # Questions for the model, answered on ~/answer. Topics, not a service:
         # the answer arrives on this node's one executor thread, which a
         # service callback waiting for it would block.
-        self._answer_pub = self.create_publisher(PolicyAnswer, "~/answer", STATUS_QOS)
-        self._query_sub = self.create_subscription(PolicyQuery, "~/query", self._on_query, STATUS_QOS)
+        self._answer_pub = self.create_publisher(PolicyAnswer, "~/answer", QUERY_QOS)
+        self._query_sub = self.create_subscription(PolicyQuery, "~/query", self._on_query, QUERY_QOS)
 
         self.get_logger().info(f"Configured: contract={contract_path}, runner={runner_name}")
 

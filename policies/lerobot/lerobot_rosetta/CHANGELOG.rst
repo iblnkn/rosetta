@@ -5,8 +5,8 @@ Changelog for package lerobot_rosetta
 Forthcoming
 -----------
 * ``LeRobotPolicyModel.capabilities()`` reports LeRobot's own for the loaded
-  checkpoint: one observation frame, the chunk size, language and its query
-  kinds, and the contract stored with the checkpoint, read where a Hub id
+  checkpoint: one observation frame, the chunk size, the kinds of question
+  it answers with ``model.language`` on, and the contract stored with the checkpoint, read where a Hub id
   resolved to its snapshot.
 * ``execution.rtc_mode`` (``guided`` or ``trained``) predicts each chunk with
   LeRobot's real-time chunking, continuing the plan the request carries. The

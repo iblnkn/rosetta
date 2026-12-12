@@ -38,7 +38,7 @@ is warm, a catalog reader serving samples to a trainer. They live here once.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Mapping, Sequence
+from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
 import numpy as np
 
@@ -207,12 +207,15 @@ class TaskSource:
 
     Hold semantics, so the task may change mid-episode. Only a string is a
     task; :meth:`update` reports whether it took the value, so the caller can
-    say what it ignored.
+    say what it ignored. :meth:`take` reads a task-topic message and warns
+    through ``warn``, once per topic, about one whose ``data`` is no string.
     """
 
-    def __init__(self, fallback: str) -> None:
+    def __init__(self, fallback: str = "", *, warn: Callable[[str], None] | None = None) -> None:
         self.fallback = fallback
         self.current: str | None = None
+        self._warn = warn
+        self._warned: set[str] = set()
 
     @property
     def task(self) -> str:
@@ -224,3 +227,20 @@ class TaskSource:
             return False
         self.current = value
         return True
+
+    def take(self, msg: Any, topic: str, msg_type: str) -> bool:
+        """Take a task-topic message's string ``data`` as the task, as :meth:`update` does.
+
+        Anything else is ignored, and warned about once per topic.
+        """
+        if self.update(getattr(msg, "data", None)):
+            return True
+        if topic not in self._warned:
+            self._warned.add(topic)
+            if self._warn is not None:
+                self._warn(f"task topic {topic} ({msg_type}) has no string 'data' field; ignoring")
+        return False
+
+    def clear(self) -> None:
+        """Forget the topic's task: :attr:`task` is the fallback again."""
+        self.current = None
