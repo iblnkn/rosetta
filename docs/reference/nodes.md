@@ -277,8 +277,10 @@ is later, and names the stream in `message`:
 `Observation observation.images.top (/top/image_raw) has had no new data for
 5.1 s; observation_timeout_s is 5 s`. A stream under `hold` keeps serving its
 last value and looks current to the policy, so this is the only thing that
-notices a dead sensor. Latched streams are exempt. Once the runner stops
-publishing, the action watchdog secures the robot.
+notices a dead sensor. Latched streams are exempt. A stream published only
+when its value changes looks dead to it: raise `observation_timeout_s` past
+the longest quiet spell, or set it to 0. Once the runner stops publishing,
+the action watchdog secures the robot.
 
 The run ends with `termination_reason`:
 

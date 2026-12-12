@@ -142,6 +142,10 @@ Forthcoming
   for 5.1 s; observation_timeout_s is 5 s``. Every ``align`` strategy
   counts, latched streams are exempt, and 0 disables it. Every policy runner
   gets it. A run the node ends this way carries the detail in ``message``.
+  Breaking: it is on by default. A stream published only when its value
+  changes, such as a gripper state or a ``hold`` stream fed by events, ends
+  the run after 5 s without a change. Raise ``observation_timeout_s``, set it
+  to 0, or declare the channel ``transient_local`` if it is latched.
 * ``policy_runner_node`` with an empty ``contract_path`` reads
   ``rosetta_contract.yaml`` from the ``pretrained_name_or_path`` directory
   itself, and nowhere else: no Hub fetch, no walk to the training dataset,
