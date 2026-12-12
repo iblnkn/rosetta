@@ -35,14 +35,14 @@ from rclpy.executors import MultiThreadedExecutor
 from std_srvs.srv import Trigger
 
 from rosetta_interfaces.action import RecordEpisode
-from rosetta_ros.node_utils import TERMINATION_CANCELLED, TERMINATION_ERROR, TERMINATION_TIMEOUT
+from rosetta_ros.goals import TERMINATION_CANCELED, TERMINATION_ERROR, TERMINATION_TIMEOUT
 from rosetta_ros.nodes.episode_keyboard_node import EpisodeKeyboardNode
 
 
 class _FakeRecorder:
     """Serves RecordEpisode and delete_last_bag the way the recorder does, one bag per goal.
 
-    A goal runs until it is cancelled or ``time_out()`` ends it, then waits for
+    A goal runs until it is canceled or ``time_out()`` ends it, then waits for
     ``release()`` before returning its result, as the recorder does while it
     closes the bag. As in the recorder, delete_last_bag during a recording
     marks that recording's bag for deletion when it ends.
@@ -108,7 +108,7 @@ class _FakeRecorder:
             result.termination_reason, result.message = TERMINATION_ERROR, self.fail_with
             goal_handle.abort()
         elif goal_handle.is_cancel_requested:
-            result.termination_reason = TERMINATION_CANCELLED
+            result.termination_reason = TERMINATION_CANCELED
             goal_handle.canceled()
         else:
             result.termination_reason = TERMINATION_TIMEOUT

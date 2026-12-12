@@ -42,7 +42,7 @@ actions:
     select: [position.j1]
 tasks:
   task:
-    channel: {topic: /task_prompt, type: std_msgs/msg/String}
+    channel: {topic: /task, type: std_msgs/msg/String}
 """
 
 
@@ -63,6 +63,6 @@ def test_port_passes_task_topics_warmup_and_action_keys(tmp_path, monkeypatch):
 
     port(raw_dir=tmp_path, repo_id="r", contract_path=contract_path)
 
-    assert seen["task_topics"] == {"/task_prompt": "std_msgs/msg/String"}
+    assert seen["task_topics"] == {"/task": "std_msgs/msg/String"}
     assert seen["warmup_keys"] == {"observation.state"}
     assert seen["warn_empty_keys"] == {"action"}

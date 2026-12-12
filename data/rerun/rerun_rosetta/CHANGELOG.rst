@@ -14,7 +14,7 @@ Forthcoming
   ``timestamp`` count from an episode's first frame after warmup, as the port
   numbers them. ``index`` counts only the sample starts Rerun keeps, so where
   windows trim it runs behind a ported dataset's. Each episode's task is the
-  operator prompt stored in the recording. Windows are trimmed at episode
+  one stored in the recording. Windows are trimmed at episode
   edges, so ``<key>_is_pad`` is always false, and a recording too short for
   the windows isn't an episode. A contract with a ``tasks`` section is
   refused.

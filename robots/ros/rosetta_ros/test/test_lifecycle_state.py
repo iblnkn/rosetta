@@ -17,13 +17,13 @@
 Against a real rclpy LifecycleNode on purpose: rclpy exposes no public
 synchronous state accessor, so the helper reaches into ``_state_machine``, and
 only a real node notices when a ROS release reshapes it. The labels it returns
-feed ``is_active``/``is_configured``, which the LeRobot adapters gate on.
+feed ``is_active``/``is_configured``, which the LeRobot plugins gate on.
 """
 
 import pytest
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 
-from rosetta_ros.rclpy_utils import LIFECYCLE_CONFIGURED_LABELS, lifecycle_state_label
+from rosetta_ros.lifecycle import LIFECYCLE_CONFIGURED_LABELS, lifecycle_state_label
 
 
 class _ObservingNode(LifecycleNode):

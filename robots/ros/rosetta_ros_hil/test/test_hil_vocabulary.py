@@ -12,29 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""ManageEpisode declares every reason and outcome the HIL manager produces.
+"""ManageHILEpisode declares every reason and outcome the HIL manager produces.
 
-The shared reasons come from Rosetta's node toolkit; ManageEpisode must spell
+The shared reasons come from Rosetta's node toolkit; ManageHILEpisode must spell
 them the same way, and add its own on top.
 """
 
-from rosetta_interfaces.action import ManageEpisode
-from rosetta_ros import node_utils
+from rosetta_interfaces.action import ManageHILEpisode
+from rosetta_ros import goals
 from rosetta_ros_hil import hil_episode
 
 PRODUCED = {
-    node_utils.TERMINATION_STOPPED,
-    node_utils.TERMINATION_TIMEOUT,
-    node_utils.TERMINATION_CANCELLED,
-    node_utils.TERMINATION_NODE_DEACTIVATED,
-    node_utils.TERMINATION_ERROR,
+    goals.TERMINATION_STOPPED,
+    goals.TERMINATION_TIMEOUT,
+    goals.TERMINATION_CANCELED,
+    goals.TERMINATION_NODE_DEACTIVATED,
+    goals.TERMINATION_ERROR,
     hil_episode.TERMINATION_TIMEOUT,
     hil_episode.TERMINATION_REWARD_THRESHOLD,
 }
 
 
 def _declared(prefix):
-    return {getattr(ManageEpisode.Result, n) for n in dir(ManageEpisode.Result) if n.startswith(prefix)}
+    return {getattr(ManageHILEpisode.Result, n) for n in dir(ManageHILEpisode.Result) if n.startswith(prefix)}
 
 
 def test_every_reason_the_manager_produces_is_declared():

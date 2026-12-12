@@ -4,6 +4,49 @@ Changelog for package rosetta_ros
 
 Forthcoming
 -----------
+* Breaking: ``rosetta.robots.ros2.X`` is ``rosetta_ros.X``, with these modules
+  renamed or split:
+
+  - ``nodes.node_utils``: ``goals`` (the termination reasons,
+    ``finish_goal``, ``copy_fields``, ``STATUS_QOS``, ``RESULT_QOS``) and
+    ``lifecycle`` (``spin_lifecycle_node``, ``wait_until``,
+    ``positive_rate_descriptor``). ``extract_qos_numeric_values`` and
+    ``qos_to_rosbag2``: ``bag_topics``.
+  - ``rclpy_utils``: ``topics`` (``qos_profile_from_dict``,
+    ``prefixed_topic``) and ``lifecycle`` (``lifecycle_state_label``,
+    ``require_transition_success``).
+  - ``node_host.NodeHost``: ``embedded_node.EmbeddedNode``.
+
+* Breaking: a declared public Python API. The names in each public module's
+  ``__all__`` are pinned by ``test/test_public_api.py``; every other module
+  and name is internal.
+* Breaking: ``RosettaLifecycleNode``'s hooks and helpers drop their
+  underscores (``setup``, ``teardown``, ``goal_work``, ``signal_stop``,
+  ``on_goal``, ``on_cancel``, ...). Every stop names its cause:
+  ``signal_stop(reason)`` records it under the work gate, first writer wins,
+  and a work loop reports the recorded reason instead of re-deriving it.
+* The termination reasons in ``goals`` are bound from the generated
+  ``.action`` constants, so the ``.action`` files are their single source.
+* Added ``~/status`` and ``~/result`` topics to the recorder and the policy
+  runner: the action feedback and result fields for every run however it
+  started, so a client that starts work through a service (such as Foxglove)
+  can follow it. ``~/result`` is transient-local. Added ``policy_runner``
+  services ``~/start_policy`` and ``~/cancel_policy``.
+* ``max_duration_s`` on a goal overrides the node's ``default_max_duration_s``
+  for that run, and ``policy_runner`` gained ``default_max_duration_s``.
+  ``episode_recorder`` and ``policy_runner`` gained ``default_task`` for a
+  goal or service call with an empty task.
+* Breaking: ``episode_keyboard_node``'s ``default_prompt`` parameter and
+  launch argument is ``default_task``. A launch or params file that still
+  sets ``default_prompt`` is ignored and episodes start with an empty task.
+* Breaking: the recorder stores a bag's task under ``rosetta.task`` in
+  ``metadata.yaml`` (``lerobot.operator_prompt`` before), and
+  ``rosetta_port`` and ``RerunReader`` read only that key, so a bag recorded
+  before has an empty task. In ``bag_metadata``, ``BAG_PROMPT_KEY`` is
+  ``BAG_TASK_KEY`` and ``provenance_entries`` and ``write_provenance`` take
+  ``task`` instead of ``prompt``.
+* A node shut down with ``ros2 lifecycle set <node> shutdown`` exits 0 when
+  launch stops it, instead of 1.
 * ``episode_recorder_node`` names the observation and action topics that
   recorded nothing in the result's ``message`` (``no messages on: <topics>``)
   and logs its per-topic summary as a warning. The bag is kept and the goal
@@ -37,7 +80,7 @@ Forthcoming
   not be sent.
 * A live connection that fails to start raises its own error when closing it
   afterwards fails too. The close error is attached as a note.
-* The recorder hands the prompt, contract and goal id to rosbag2 as
+* The recorder hands the task, contract and goal id to rosbag2 as
   ``custom_data`` when it opens a bag, not only after it closes, so a storage
   plugin that keeps the metadata inside the recording (``rosbag2_storage_rrd``)
   records them too.
@@ -56,9 +99,9 @@ Forthcoming
 * ``RosettaLifecycleNode.create_work_action_server`` serves an action whose
   goals run on their own thread, wired to ``on_goal`` and ``on_cancel``. The
   recorder and the policy runner use it, and no longer set callback groups.
-* Breaking: ``child_goals.cancel_goal`` drops ``cancel_timeout``. It sends the
-  cancel and, with ``wait_result``, waits only for the result. Without it, it
-  returns at once.
+* ``goals.send_goal`` and ``goals.cancel_goal`` send and cancel goals on other
+  action servers from inside a node's own work. A goal the server accepts
+  after ``send_goal`` timed out is canceled when its response arrives.
 * ``params/policy_runner.yaml`` sets ``policy_type`` to empty, so the LeRobot
   runner reads it from the checkpoint.
 * Split out of ``rosetta``: the ROS 2 robot interface, its nodes, launch

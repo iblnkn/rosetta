@@ -148,13 +148,13 @@ The node toolkit that `rosetta_ros_hil` builds on, and the live connection behin
 | Module | Names | Use | Imports ROS |
 |---|---|---|---|
 | `rosetta_ros.rosetta_lifecycle_node` | `RosettaLifecycleNode`, `BridgeLifecycleNode` | Base classes for lifecycle nodes. See [Lifecycle nodes](#lifecycle-nodes). | yes |
-| `rosetta_ros.node_utils` | `TERMINATION_STOPPED`, `TERMINATION_TIMEOUT`, `TERMINATION_COMPLETED`, `TERMINATION_CANCELLED`, `TERMINATION_NODE_DEACTIVATED`, `TERMINATION_ERROR`, `finish_goal`, `spin_lifecycle_node`, `wait_until`, `positive_rate_descriptor`, `copy_fields`, `STATUS_QOS`, `RESULT_QOS` | The termination reasons, taken from the `.action` files. `finish_goal(goal_handle, result)` ends a goal `CANCELED` when a cancel was requested, `ABORTED` for `error`, `node_deactivated` or `cancelled`, and `SUCCEEDED` otherwise. `spin_lifecycle_node(factory)` runs a node on rclpy's single-threaded `EventsExecutor` and drives the shutdown transition on Ctrl+C. No callback may block: long work runs on its own thread, through `create_work_action_server` or `handle_start_service`. `positive_rate_descriptor` limits a rate parameter to 0.1 to 1000.0. `STATUS_QOS` is reliable, depth 10. `RESULT_QOS` is reliable, transient local, depth 1. | yes |
-| `rosetta_ros.child_goals` | `send_goal`, `cancel_goal` | Send and cancel goals on other action servers from inside a node's own work. `send_goal` blocks until the goal is accepted. `cancel_goal` sends the cancel and, with `wait_result=True`, blocks until the goal's result arrives. Call them from a work thread, never from a callback: the node's executor completes the futures they wait on. | yes |
+| `rosetta_ros.goals` | `TERMINATION_STOPPED`, `TERMINATION_TIMEOUT`, `TERMINATION_COMPLETED`, `TERMINATION_CANCELED`, `TERMINATION_NODE_DEACTIVATED`, `TERMINATION_ERROR`, `finish_goal`, `copy_fields`, `STATUS_QOS`, `RESULT_QOS`, `send_goal`, `cancel_goal` | The termination reasons, taken from the `.action` files. `finish_goal(goal_handle, result)` ends a goal `CANCELED` when a cancel was requested, `ABORTED` for `error`, `node_deactivated` or `canceled`, and `SUCCEEDED` otherwise. `STATUS_QOS` is reliable, depth 10. `RESULT_QOS` is reliable, transient local, depth 1. `send_goal` and `cancel_goal` send and cancel goals on other action servers from inside a node's own work. `send_goal` blocks until the goal is accepted. `cancel_goal` sends the cancel and, with `wait_result=True`, blocks until the goal's result arrives. Call them from a work thread, never from a callback: the node's executor completes the futures they wait on. | yes |
+| `rosetta_ros.lifecycle` | `spin_lifecycle_node`, `wait_until`, `positive_rate_descriptor`, `require_transition_success`, `lifecycle_state_label` | `spin_lifecycle_node(factory)` runs a node on rclpy's single-threaded `EventsExecutor` and drives the shutdown transition on Ctrl+C. No callback may block: long work runs on its own thread, through `create_work_action_server` or `handle_start_service`. `positive_rate_descriptor` limits a rate parameter to 0.1 to 1000.0. | yes |
 | `rosetta_ros.topic_bridge` | `TopicBridge`, `RosClock` | The ROS 2 `FrameIO`: subscriptions, lifecycle publishers and the action watchdog, created on a host lifecycle node by `setup(node)`. `RosClock` is its `clock`, simulated when the node has `use_sim_time`. | yes |
-| `rosetta_ros.live` | `RosConnection`, `read_events` | The `Connection` that `Ros2Interface.connect` opens: a `BridgeLifecycleNode` on a `NodeHost`, configured and activated, plus a subscription to the event map's channel. `use_sim_time` runs the node on `/clock`. `read_events` resolves an event map's selectors on one message, and a selector that fails keeps the event's last value. | yes |
-| `rosetta_ros.node_host` | `NodeHost` | Runs a node on a private rclpy context with its own executor thread, for processes Rosetta does not own. | yes |
+| `rosetta_ros.live` | `RosConnection`, `read_events` | The `Connection` that `Ros2Interface.connect` opens: a `BridgeLifecycleNode` on an `EmbeddedNode`, configured and activated, plus a subscription to the event map's channel. `use_sim_time` runs the node on `/clock`. `read_events` resolves an event map's selectors on one message, and a selector that fails keeps the event's last value. | yes |
+| `rosetta_ros.embedded_node` | `EmbeddedNode` | Runs a node on a private rclpy context with its own executor thread, for processes Rosetta does not own. | yes |
 | `rosetta_ros.runner_host` | `RosParameterHost` | A `RunnerHost` whose settings are parameters of a node. | yes |
-| `rosetta_ros.rclpy_utils` | `qos_profile_from_dict`, `prefixed_topic`, `require_transition_success`, `lifecycle_state_label` | `qos_profile_from_dict` parses a contract `qos` mapping. `prefixed_topic(prefix, topic)` moves a topic under a prefix: `("/hil/policy", "/cmd_vel")` gives `/hil/policy/cmd_vel`. | yes |
+| `rosetta_ros.topics` | `qos_profile_from_dict`, `prefixed_topic` | `qos_profile_from_dict` parses a contract `qos` mapping. `prefixed_topic(prefix, topic)` moves a topic under a prefix: `("/hil/policy", "/cmd_vel")` gives `/hil/policy/cmd_vel`. | yes |
 | `rosetta_ros.launch_utils` | `typed_config`, `yaml_params`, `autostart_handlers`, `contract_output_remaps` | Helpers for launch files. `yaml_params(path, node_name)` reads one node's parameters from a params file, merging the `/**`, `/**/<node>`, `<node>` and `/<namespace>/<node>` sections in that order. It raises `ValueError` when the file has sections and none applies to the node. `contract_output_remaps(contract_path, prefix)` remaps every action and reward topic under `prefix`, and raises `ValueError` for a prefix with an empty `contract_path`. | yes |
 | `rosetta_ros.offline.rrd_layout` | `Rosbag2RrdLayout`, `MessageView` | The `ros2` recording layout `rerun_rosetta` loads for rosbag2_storage_rrd bags. A channel's messages sit in the reflected column `<topic>:<pkg.msg.Type>:message`, and receive times on the `recv_timestamp` timeline. A topic recorded only in the raw form raises `ValueError`. `MessageView` serves a reflected message to the decoders as read-only attributes. | no |
 | `rosetta_ros.field_access` | `dot_get`, `dot_set`, `resolve_indexed` | Read and write message fields by dotted path. | no |
@@ -181,7 +181,7 @@ Base classes for lifecycle nodes, from `rosetta_ros.rosetta_lifecycle_node`.
 ### RosettaLifecycleNode
 
 `RosettaLifecycleNode` is the base class of `episode_recorder_node`,
-`policy_runner_node` and `hil_manager_node`. It owns the lifecycle
+`policy_runner_node` and `hil_episode_manager_node`. It owns the lifecycle
 transitions and a single work slot, so a node built on it runs one piece of
 work at a time and stops it on deactivate.
 
@@ -198,7 +198,7 @@ work at a time and stops it on deactivate.
 | `stop_reason`, `stop_detail` | properties | The recorded reason, or `None`, and its detail text. |
 | `handle_start_service(response, target, args, *, what)` | method | Claims the slot and runs `target` on a thread, for a plain start service. |
 | `handle_cancel_service(response, cancel_client, *, what)` | method | Cancels the current work for a `Trigger` service. Reports `success: false` when nothing runs. |
-| `cancel_current_work(cancel_client)` | method | Forwards a cancel to the node's own action server, so the goal ends `CANCELED`. Service-started work, which has no goal, is stopped with reason `cancelled`. |
+| `cancel_current_work(cancel_client)` | method | Forwards a cancel to the node's own action server, so the goal ends `CANCELED`. Service-started work, which has no goal, is stopped with reason `canceled`. |
 | `try_claim_work()` | method | Claims the work slot. Returns `None`, or the rejection reason. |
 | `publish_output(publisher, msg)` | method | Publishes status or result from a work thread, and logs instead of raising when the node is already torn down. |
 | `busy`, `is_active`, `is_configured` | properties | Work in progress, and the lifecycle state. |
@@ -218,16 +218,17 @@ the bridge's safety action. `RosConnection` uses it.
 ### Example
 
 This node serves the `RunPolicy` action as `wait`. Each goal waits until it is
-cancelled or `max_duration_s` passes.
+canceled or `max_duration_s` passes.
 
 ```python
-from rosetta_ros.node_utils import TERMINATION_COMPLETED, finish_goal, spin_lifecycle_node
+from rosetta_ros.goals import TERMINATION_COMPLETED, finish_goal
+from rosetta_ros.lifecycle import spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 from rosetta_interfaces.action import RunPolicy
 
 
 class WaitNode(RosettaLifecycleNode):
-    """Runs one goal at a time, until cancelled or for max_duration_s."""
+    """Runs one goal at a time, until canceled or for max_duration_s."""
 
     def __init__(self, **kwargs):
         super().__init__("wait_node", **kwargs)
@@ -260,5 +261,5 @@ if __name__ == "__main__":
 
 After `ros2 lifecycle set /wait_node configure` and `activate`, a goal with
 `max_duration_s: 1.0` ends `SUCCEEDED` with `termination_reason: completed`,
-and a cancelled goal ends `CANCELED` with `termination_reason: cancelled`.
+and a canceled goal ends `CANCELED` with `termination_reason: canceled`.
 `execute` runs on its own thread, so the node handles the cancel while it waits.

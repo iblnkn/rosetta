@@ -1,43 +1,43 @@
-# Train on several backends
+# Train on several setups
 
-Train one policy on episodes from more than one backend, such as Gazebo and
-MuJoCo, or a simulator and the real arm. Record every backend with the same
-contract, then port all the bags into one dataset.
+Train one policy on episodes from more than one setup, a simulator or a real
+robot, such as Gazebo and MuJoCo, or a simulator and the real arm. Record
+every setup with the same contract, then port all the bags into one dataset.
 
-You need a contract every backend can satisfy (see
-[Write a contract](write-a-contract.md)) and a way to drive each backend
+You need a contract every setup can satisfy (see
+[Write a contract](write-a-contract.md)) and a way to drive each setup
 while you record (see [Record episodes](record-episodes.md)).
 
-## Record each backend with one contract
+## Record each setup with one contract
 
-Run the recorder with the same `contract_path` on every backend, and give each
-backend its own `bag_base_dir`:
+Run the recorder with the same `contract_path` on every setup, and give each
+setup its own `bag_base_dir`:
 
 ```bash
 ros2 launch rosetta_ros episode_recorder_launch.py \
     contract_path:=robot.yaml \
-    bag_base_dir:=datasets/two_backends/gazebo \
+    bag_base_dir:=datasets/two_setups/gazebo \
     use_sim_time:=true
 ```
 
-Change `bag_base_dir` to `datasets/two_backends/mujoco` for the next
-backend. Drop `use_sim_time:=true` on the real arm. Keep these directories
+Change `bag_base_dir` to `datasets/two_setups/mujoco` for the next
+setup. Drop `use_sim_time:=true` on the real arm. Keep these directories
 for this dataset only: the port takes every bag under them.
 
-The contract reads the same topics on every backend, so each backend has to
+The contract reads the same topics on every setup, so each setup has to
 publish them:
 
 - Topic names and message types.
 - The joint names each `select` reads.
 
-An observation stream a backend doesn't match fails that backend's episodes
+An observation stream a setup doesn't match fails that setup's episodes
 when you port them. An action stream that doesn't match (a missing topic, a
 wrong type or wrong joint names) ports with zeros and only a warning, so the
 `Completed` line still counts the episode as ported. Read the porter's
 warnings for the action key before you train.
 
 Image resolutions can differ. Every image stream's `apply` needs an operator
-that sets a fixed size, which gives every backend's images the size the
+that sets a fixed size, which gives every setup's images the size the
 contract declares. The built-in one is `resize`, and it stretches a camera
 whose aspect ratio differs from that size.
 
@@ -50,13 +50,13 @@ for a camera, zeros for a numeric stream (see
 
 ## Port into one dataset
 
-Point `--raw-dir` at the directory above the backends' directories:
+Point `--raw-dir` at the directory above the setups' directories:
 
 ```bash
 ros2 run rosetta_ros rosetta_port \
-    --raw-dir datasets/two_backends \
+    --raw-dir datasets/two_setups \
     --contract robot.yaml \
-    --repo-id my_org/two_backends \
+    --repo-id my_org/two_setups \
     --root datasets/lerobot
 ```
 
@@ -70,13 +70,13 @@ the port ends with:
 Completed: 5/5 episodes (0 failed) in 57.1s
 ```
 
-The dataset has one set of features for both backends, the ones the contract
+The dataset has one set of features for both setups, the ones the contract
 declares.
 
 ## Train
 
 Train on the dataset as on any ported dataset (see
-[Train a policy](train.md)). To train on some backends only, pass their
+[Train a policy](train.md)). To train on some setups only, pass their
 episode numbers to `--dataset.episodes`. For the port in
 [Port into one dataset](#port-into-one-dataset),
 `--dataset.episodes='[3,4]'` trains on the two MuJoCo episodes. Check that

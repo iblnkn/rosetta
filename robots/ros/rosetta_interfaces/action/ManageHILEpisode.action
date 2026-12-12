@@ -1,5 +1,5 @@
 # Goal
-string prompt                       # Task description for the episode
+string task                         # Task description for the episode
 float64 max_duration_s              # Max episode duration (0.0 = use contract default)
 float64 success_reward_threshold    # Reward threshold for auto-success (0.0 = disabled)
 ---
@@ -11,7 +11,7 @@ float64 success_reward_threshold    # Reward threshold for auto-success (0.0 = d
 string TERMINATION_STOPPED="stopped"
 string TERMINATION_TIMEOUT="timeout"
 string TERMINATION_REWARD_THRESHOLD="reward_threshold"
-string TERMINATION_CANCELLED="cancelled"
+string TERMINATION_CANCELED="canceled"
 string TERMINATION_NODE_DEACTIVATED="node_deactivated"
 string TERMINATION_ERROR="error"
 

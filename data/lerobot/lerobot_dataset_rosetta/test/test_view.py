@@ -231,7 +231,7 @@ def _parity_bag(bag_dir, episode, ticks):
         events.append(("/cmd", at + step // 2, joint_state(t + 10 * episode, -t)))
         if t >= 2:
             events.append(("/js", at + step // 4, joint_state(0.5 * t + episode, t * t)))
-    write_bag(bag_dir, events, prompt=f"stack {episode}")
+    write_bag(bag_dir, events, task=f"stack {episode}")
 
 
 def test_a_view_gives_lerobot_what_a_ported_dataset_gives_it(tmp_path):

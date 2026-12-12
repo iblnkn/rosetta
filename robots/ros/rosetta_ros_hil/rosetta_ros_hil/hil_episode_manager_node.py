@@ -14,10 +14,10 @@
 # limitations under the License.
 
 r"""
-HilManagerNode: Human-in-the-Loop episode orchestrator.
+HILEpisodeManagerNode: Human-in-the-Loop episode orchestrator.
 
 Coordinates robot policy inference, bag recording, reward classification, and
-teleop muxing. Exposes a ManageEpisode action for unified episode control.
+teleop muxing. Exposes a ManageHILEpisode action for unified episode control.
 
 The node acts as an orchestrator:
 - Action client to policy_runner_node(s) for policy inference (RunPolicy)
@@ -30,9 +30,9 @@ The node acts as an orchestrator:
 Usage:
     ros2 launch rosetta_ros_hil hil_launch.py
 
-    ros2 action send_goal /manage_episode \\
-        rosetta_interfaces/action/ManageEpisode \\
-        "{prompt: 'pick up cube', max_duration_s: 90.0}" --feedback
+    ros2 action send_goal /manage_hil_episode \\
+        rosetta_interfaces/action/ManageHILEpisode \\
+        "{task: 'pick up cube', max_duration_s: 90.0}" --feedback
 """
 
 from __future__ import annotations
@@ -50,23 +50,23 @@ from std_msgs.msg import Int8
 from std_srvs.srv import SetBool, Trigger
 
 from rosetta.contract.schema import load_contract
-from rosetta_interfaces.action import ManageEpisode, RecordEpisode, RunPolicy
-from rosetta_interfaces.msg import ManageEpisodeResult, ManageEpisodeStatus
+from rosetta_interfaces.action import ManageHILEpisode, RecordEpisode, RunPolicy
+from rosetta_interfaces.msg import ManageHILEpisodeResult, ManageHILEpisodeStatus
 from rosetta_interfaces.srv import StartHILEpisode
-from rosetta_ros.child_goals import cancel_goal, send_goal
 from rosetta_ros.field_access import resolve_indexed
-from rosetta_ros.node_utils import (
+from rosetta_ros.goals import (
     RESULT_QOS,
     STATUS_QOS,
     TERMINATION_ERROR,
     TERMINATION_STOPPED,
+    cancel_goal,
     copy_fields,
     finish_goal,
-    positive_rate_descriptor,
-    spin_lifecycle_node,
+    send_goal,
 )
-from rosetta_ros.rclpy_utils import prefixed_topic, qos_profile_from_dict
+from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
+from rosetta_ros.topics import prefixed_topic, qos_profile_from_dict
 from rosetta_ros_hil.forwarding import CommandForwarder
 from rosetta_ros_hil.hil_episode import (
     HIL_EVENT_NAMES,
@@ -85,11 +85,11 @@ INTERVENTION_QOS = QoSProfile(
 )
 
 
-class HilManagerNode(RosettaLifecycleNode):
-    """Lifecycle node that runs one HIL episode at a time behind ManageEpisode."""
+class HILEpisodeManagerNode(RosettaLifecycleNode):
+    """Lifecycle node that runs one HIL episode at a time behind ManageHILEpisode."""
 
     def __init__(self, **kwargs):
-        super().__init__("hil_manager", **kwargs)
+        super().__init__("hil_episode_manager", **kwargs)
 
         self.declare_parameter(
             "contract_path",
@@ -119,18 +119,18 @@ class HilManagerNode(RosettaLifecycleNode):
             True,
             ParameterDescriptor(
                 description="Send a RunPolicy goal to policy_runner_node at episode start and "
-                "cancel it at episode end. When false, hil_manager never sends or cancels a "
+                "cancel it at episode end. When false, hil_episode_manager never sends or cancels a "
                 "policy goal at all -- it assumes a policy is already running, started some "
                 "other way, and just mux/records/labels around it.",
                 read_only=True,
             ),
         )
         self.declare_parameter(
-            "default_prompt",
+            "default_task",
             "",
             ParameterDescriptor(
-                description="Task prompt used when a goal, service call, or the start_episode "
-                "teleop event leaves prompt empty -- a button press carries no text input. "
+                description="Task used when a goal, service call, or the start_episode "
+                "teleop event leaves task empty -- a button press carries no text input. "
                 "Read at each episode start."
             ),
         )
@@ -176,7 +176,7 @@ class HilManagerNode(RosettaLifecycleNode):
         self.declare_parameter(
             "feedback_rate_hz",
             30.0,
-            positive_rate_descriptor("Rate for publishing ManageEpisode feedback"),
+            positive_rate_descriptor("Rate for publishing ManageHILEpisode feedback"),
         )
         self.declare_parameter(
             "default_max_duration_s",
@@ -302,8 +302,8 @@ class HilManagerNode(RosettaLifecycleNode):
         self._publish_control()
         # Feedback and result for every episode, including service and button
         # starts, which have no action client to send them to.
-        self._status_pub = self.create_publisher(ManageEpisodeStatus, "~/status", STATUS_QOS)
-        self._result_pub = self.create_publisher(ManageEpisodeResult, "~/result", RESULT_QOS)
+        self._status_pub = self.create_publisher(ManageHILEpisodeStatus, "~/status", STATUS_QOS)
+        self._result_pub = self.create_publisher(ManageHILEpisodeResult, "~/result", RESULT_QOS)
 
         # Services for callers that cannot use actions. Node-private (~/)
         # names, matching the episode recorder.
@@ -340,14 +340,14 @@ class HilManagerNode(RosettaLifecycleNode):
             self._on_clear_reward_override,
         )
 
-        self._action_server = self.create_work_action_server(ManageEpisode, "manage_episode", self._execute)
+        self._action_server = self.create_work_action_server(ManageHILEpisode, "manage_hil_episode", self._execute)
 
         # Client to this server's own cancel service, so ~/cancel_episode can
         # perform a real cancel. Relative name, so it expands through the same
         # node-namespace rules as the action name above.
         self._cancel_client = self.create_client(
             CancelGoal,
-            "manage_episode/_action/cancel_goal",
+            "manage_hil_episode/_action/cancel_goal",
         )
 
         self.get_logger().info(
@@ -415,7 +415,7 @@ class HilManagerNode(RosettaLifecycleNode):
 
         Events, as named in the contract's ``select``:
           is_intervention    teleop has control while held
-          start_episode      start an episode with default_prompt; ignored if
+          start_episode      start an episode with default_task; ignored if
                              one is running
           success / failure  label the episode without ending it; the label
                              holds until the other button,
@@ -523,7 +523,7 @@ class HilManagerNode(RosettaLifecycleNode):
             self.get_logger().warning(f"Episode button ignored: {reason}")
             return
 
-        # Empty prompt: _run_episode falls back to default_prompt.
+        # Empty task: _run_episode falls back to default_task.
         threading.Thread(
             target=self._run_episode_detached,
             args=("", 0.0, 0.0),
@@ -533,16 +533,16 @@ class HilManagerNode(RosettaLifecycleNode):
 
     # on_goal and on_cancel come from the base.
 
-    def _execute(self, goal_handle) -> ManageEpisode.Result:
+    def _execute(self, goal_handle) -> ManageHILEpisode.Result:
         """Execute a full HIL episode via the action interface."""
-        prompt = goal_handle.request.prompt or ""
+        task = goal_handle.request.task or ""
         max_duration = goal_handle.request.max_duration_s
         reward_threshold = goal_handle.request.success_reward_threshold
 
         with self.goal_work(goal_handle) as stop_event:
-            fields = self._run_episode(prompt, max_duration, reward_threshold, stop_event, goal_handle=goal_handle)
+            fields = self._run_episode(task, max_duration, reward_threshold, stop_event, goal_handle=goal_handle)
 
-            result = ManageEpisode.Result()
+            result = ManageHILEpisode.Result()
             result.termination_reason = fields["termination_reason"]
             result.outcome = fields["outcome"]
             result.message = fields["message"]
@@ -569,16 +569,16 @@ class HilManagerNode(RosettaLifecycleNode):
         return self.handle_start_service(
             response,
             self._run_episode_detached,
-            (request.prompt or "", request.max_duration_s, request.success_reward_threshold),
+            (request.task or "", request.max_duration_s, request.success_reward_threshold),
             what="episode",
         )
 
-    def _run_episode_detached(self, prompt: str, max_duration: float, reward_threshold: float) -> None:
+    def _run_episode_detached(self, task: str, max_duration: float, reward_threshold: float) -> None:
         """Thread target for the service/button path: run under the work guard, log the result."""
         # No goal handle: stop comes from ~/end_episode, ~/cancel_episode, an
         # end_* button, or deactivate.
         with self.goal_work(None) as stop_event:
-            fields = self._run_episode(prompt, max_duration, reward_threshold, stop_event)
+            fields = self._run_episode(task, max_duration, reward_threshold, stop_event)
             self.get_logger().info(
                 f"Episode finished ({fields['termination_reason']}, outcome {fields['outcome']}): "
                 f"{fields['message']} bag={fields['bag_path']!r} "
@@ -661,7 +661,7 @@ class HilManagerNode(RosettaLifecycleNode):
 
     def _run_episode(
         self,
-        prompt: str,
+        task: str,
         max_duration: float,
         reward_threshold: float,
         stop_event: threading.Event,
@@ -671,7 +671,7 @@ class HilManagerNode(RosettaLifecycleNode):
         Run one episode; shared by the action, service, and button paths.
 
         ``stop_event`` comes from the ``goal_work`` block that owns the claim.
-        ``goal_handle`` is the ManageEpisode goal on the action path (it
+        ``goal_handle`` is the ManageHILEpisode goal on the action path (it
         enables feedback) and None otherwise.
 
         Returns:
@@ -680,12 +680,12 @@ class HilManagerNode(RosettaLifecycleNode):
 
         """
         # Resolved here so every entry point falls back the same way.
-        prompt = prompt or self.get_parameter("default_prompt").value
+        task = task or self.get_parameter("default_task").value
         if max_duration <= 0.0:
             max_duration = self.get_parameter("default_max_duration_s").value
 
         self.get_logger().info(
-            f"Starting episode: prompt={prompt!r}, max_duration={max_duration}s, reward_threshold={reward_threshold}"
+            f"Starting episode: task={task!r}, max_duration={max_duration}s, reward_threshold={reward_threshold}"
         )
 
         # A human still holding intervention keeps control: the held button
@@ -712,7 +712,7 @@ class HilManagerNode(RosettaLifecycleNode):
             if enable_recording:
                 recorder_gh = self._send_child_goal(
                     self._recorder_client,
-                    RecordEpisode.Goal(prompt=prompt),
+                    RecordEpisode.Goal(task=task),
                     "Episode recorder",
                     feedback_callback=self._on_recorder_feedback,
                 )
@@ -726,7 +726,7 @@ class HilManagerNode(RosettaLifecycleNode):
             if stop_event.is_set():
                 return self._stopped_while_starting(fields)
             if manage_policy:
-                policy_gh = self._send_child_goal(self._policy_client, RunPolicy.Goal(prompt=prompt), "Robot policy")
+                policy_gh = self._send_child_goal(self._policy_client, RunPolicy.Goal(task=task), "Robot policy")
                 if policy_gh is None:
                     fields["message"] = "Failed to start robot policy"
                     self._cancel_child(self._recorder_goal_handle, "Episode recorder")
@@ -735,7 +735,7 @@ class HilManagerNode(RosettaLifecycleNode):
             else:
                 self.get_logger().info(
                     "manage_policy_lifecycle=false -- assuming a policy is already running "
-                    "externally; not sending or cancelling a policy goal"
+                    "externally; not sending or canceling a policy goal"
                 )
 
             reward_gh = None
@@ -743,9 +743,7 @@ class HilManagerNode(RosettaLifecycleNode):
             if stop_event.is_set():
                 return self._stopped_while_starting(fields)
             if enable_reward:
-                reward_gh = self._send_child_goal(
-                    self._reward_client, RunPolicy.Goal(prompt=prompt), "Reward classifier"
-                )
+                reward_gh = self._send_child_goal(self._reward_client, RunPolicy.Goal(task=task), "Reward classifier")
                 if reward_gh is None:
                     self.get_logger().warning("Failed to start reward classifier, continuing without it")
                 self._reward_goal_handle = reward_gh
@@ -786,7 +784,7 @@ class HilManagerNode(RosettaLifecycleNode):
             self._reward_goal_handle = None
             self._recorder_goal_handle = None
             # Every exit, including the early failure returns above.
-            self.publish_output(self._result_pub, ManageEpisodeResult(**fields))
+            self.publish_output(self._result_pub, ManageHILEpisodeResult(**fields))
 
         self.get_logger().info(f"Episode finished: {fields['message']}")
         return fields
@@ -828,7 +826,7 @@ class HilManagerNode(RosettaLifecycleNode):
             # outcome is the label so far. A reward-threshold end promotes an
             # unlabeled episode to success only after the loop returns, so that
             # never shows here.
-            status = ManageEpisodeStatus(
+            status = ManageHILEpisodeStatus(
                 elapsed_s=elapsed,
                 current_reward=reward,
                 control_source=source,
@@ -837,7 +835,7 @@ class HilManagerNode(RosettaLifecycleNode):
             )
             self.publish_output(self._status_pub, status)
             if goal_handle is not None:
-                goal_handle.publish_feedback(copy_fields(status, ManageEpisode.Feedback()))
+                goal_handle.publish_feedback(copy_fields(status, ManageHILEpisode.Feedback()))
 
         # Whoever set the stop event recorded why in stop_reason.
         return self.stop_reason or TERMINATION_STOPPED
@@ -847,7 +845,7 @@ class HilManagerNode(RosettaLifecycleNode):
 
         A deactivate holds the one executor thread, so a child's send_goal can
         return after the deactivate has already secured the robot. Nothing
-        more starts, and the children already started are cancelled.
+        more starts, and the children already started are canceled.
         """
         fields["termination_reason"] = self.stop_reason or TERMINATION_STOPPED
         fields["message"] = "Stopped while the episode was starting"
@@ -879,15 +877,15 @@ class HilManagerNode(RosettaLifecycleNode):
         )
 
     def _on_recorder_feedback(self, fb) -> None:
-        """Track the recorder's live message count for ManageEpisode feedback."""
+        """Track the recorder's live message count for ManageHILEpisode feedback."""
         # Single int write: GIL-atomic, no lock needed.
         self._recorder_messages_written = fb.feedback.messages_written
 
     def _stop_recorder(self):
         """Cancel the recorder and return its result, which carries bag_path.
 
-        So the recorder's ``termination_reason`` is always ``"cancelled"``,
-        whatever ended the episode. The real reason is on the ManageEpisode
+        So the recorder's ``termination_reason`` is always ``"canceled"``,
+        whatever ended the episode. The real reason is on the ManageHILEpisode
         result.
         """
         result = self._cancel_child(self._recorder_goal_handle, "Episode recorder")
@@ -904,7 +902,7 @@ class HilManagerNode(RosettaLifecycleNode):
 
 def main(args=None):
     """Run the human-in-the-loop manager node."""
-    return spin_lifecycle_node(HilManagerNode, args=args)
+    return spin_lifecycle_node(HILEpisodeManagerNode, args=args)
 
 
 if __name__ == "__main__":

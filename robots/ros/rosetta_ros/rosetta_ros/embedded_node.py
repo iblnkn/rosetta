@@ -12,14 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""NodeHost: own a node on a private rclpy context (init, executor, spin thread).
+"""EmbeddedNode: own a node on a private rclpy context (init, executor, spin thread).
 
 The plumbing behind ``Ros2Interface.connect``, which embeds a node in a
 process rosetta does not own (a framework's, such as LeRobot's CLIs).
-Each host initializes its own rclpy Context, never the global one, so
-multiple hosts in one process (robot + teleoperator) and any other rclpy
+Each EmbeddedNode initializes its own rclpy Context, never the global one,
+so several in one process (robot + teleoperator) and any other rclpy
 user start and stop independently. Initializing a non-default context also
-installs no signal handlers, leaving SIGINT/SIGTERM to the host process.
+installs no signal handlers, leaving SIGINT/SIGTERM to the process that embeds it.
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ from rclpy.executors import Executor, ExternalShutdownException, SingleThreadedE
 from rclpy.node import Node
 
 __all__ = [
-    "NodeHost",
+    "EmbeddedNode",
 ]
 
 THREAD_JOIN_TIMEOUT_SEC = 1.0
 
 
-class NodeHost:
+class EmbeddedNode:
     """Creates a node via a factory, spins it on a daemon thread, owns teardown."""
 
     def __init__(self) -> None:
@@ -51,7 +51,7 @@ class NodeHost:
 
     @property
     def node(self) -> Node | None:
-        """The hosted node, or None before start()/after stop().
+        """The embedded node, or None before start()/after stop().
 
         Raises instead of returning a node whose spin thread has died: a
         dead executor means subscriptions, timers, and any safety watchdog
@@ -63,21 +63,21 @@ class NodeHost:
             # handler where a process installs one. Checked here rather than
             # in _spin, because spin() returns without raising when the
             # context goes down while a callback runs.
-            raise RuntimeError("NodeHost's ROS context was shut down outside stop(); node is not being spun")
+            raise RuntimeError("EmbeddedNode's ROS context was shut down outside stop(); node is not being spun")
         if self._spin_exc is not None:
-            raise RuntimeError("NodeHost spin thread died; node is not being spun") from self._spin_exc
+            raise RuntimeError("EmbeddedNode spin thread died; node is not being spun") from self._spin_exc
         return self._node
 
     @property
     def context_ok(self) -> bool:
-        """True while the host's ROS context is up: started, and not shut down by stop() or from outside."""
+        """True while the private ROS context is up: started, and not shut down by stop() or from outside."""
         return self._context is not None and self._context.ok()
 
     def start(self, make_node: Callable[[Context], Node]) -> Node:
         """Create the node and start spinning it (idempotent).
 
         A second call returns the existing node and ignores the factory.
-        The factory receives the host's private context and must pass it to
+        The factory receives the private context and must pass it to
         the node constructor. The executor exists for subscriptions, timers,
         and external lifecycle service requests. Direct trigger_*() calls are
         synchronous and local, so they do not need it.
@@ -111,7 +111,7 @@ class NodeHost:
         except ExternalShutdownException:
             pass  # context torn down out from under the executor; node checks the context
         except BaseException as e:
-            # A callback raised. Poison the host so the next node access
+            # A callback raised. Poison this object so the next node access
             # fails loudly, then re-raise for the thread excepthook.
             self._spin_exc = e
             raise
@@ -119,7 +119,7 @@ class NodeHost:
     def stop(self) -> None:
         """Shut down executor, spin thread, node, and context. Safe when never started.
 
-        The host is reusable afterwards: a later start() builds a fresh
+        The object is reusable afterwards: a later start() builds a fresh
         context. Raises if the spin thread outlives the join timeout. The
         node must never be destroyed under a still-running executor thread,
         so node and context stay alive for a retry to re-join.
@@ -130,7 +130,7 @@ class NodeHost:
         if self._spin_thread is not None:
             self._spin_thread.join(timeout=THREAD_JOIN_TIMEOUT_SEC)
             if self._spin_thread.is_alive():
-                raise RuntimeError(f"NodeHost spin thread did not exit within {THREAD_JOIN_TIMEOUT_SEC}s")
+                raise RuntimeError(f"EmbeddedNode spin thread did not exit within {THREAD_JOIN_TIMEOUT_SEC}s")
             self._spin_thread = None
         self._executor = None
 

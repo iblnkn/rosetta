@@ -46,7 +46,7 @@ from rosetta.frames.resample import tick_ns as grid_tick_ns
 from rosetta_ros.bag_metadata import (
     BAG_CONTRACT_KEY,
     BAG_METADATA_KEY,
-    BAG_PROMPT_KEY,
+    BAG_TASK_KEY,
     read_bag_metadata,
     read_custom_field,
 )
@@ -188,7 +188,7 @@ class _BagPlan:
     routing: dict[str, list[int]]
     layout: FrameLayout
     warmup_idxs: list[int]
-    prompt: str
+    task: str
     fps: int
     step: int
     start_ns: int
@@ -267,7 +267,7 @@ def _open_and_validate(bag_dir: Path, specs: list[StreamSpec], warmup_keys: set[
             routing=routing,
             layout=FrameLayout(specs),
             warmup_idxs=sorted({i for idxs in routing.values() for i in idxs if entries[i][0].key in warmup_keys}),
-            prompt=read_custom_field(meta, BAG_PROMPT_KEY),
+            task=read_custom_field(meta, BAG_TASK_KEY),
             fps=fps,
             step=step,
             start_ns=start_ns,
@@ -306,7 +306,7 @@ def iter_bag_frames(
     contract's ``tasks`` section) is given, each frame's task is the latest
     string received on a task topic at or before that tick (hold semantics, so
     the task may change mid-episode); frames before the first task message —
-    or whole bags with none — fall back to the operator prompt recorded in the
+    or whole bags with none — fall back to the task recorded in the
     bag metadata. Raises RuntimeError if a warmup stream's topic is absent from
     the bag entirely (fail-fast: a wrong topic name in the contract would
     otherwise train on 100% fabricated zeros) or if warmup never completes
@@ -324,7 +324,7 @@ def iter_bag_frames(
     received = [0] * len(entries)
     routed = {i for idxs in routing.values() for i in idxs}
     warn_empty = [i for i in sorted(routed) if entries[i][0].key in (warn_empty_keys or ())]
-    warmup_idxs, prompt, fps = plan.warmup_idxs, plan.prompt, plan.fps
+    warmup_idxs, recorded_task, fps = plan.warmup_idxs, plan.task, plan.fps
     step, start_ns, n_ticks = plan.step, plan.start_ns, plan.n_ticks
 
     tick_idx = 0
@@ -336,7 +336,7 @@ def iter_bag_frames(
     # construction): decode failures drop the message with a warn-once.
     ingest = StreamIngest(warn=logging.warning, info=logging.info)
 
-    # Per-frame task: topic value preferred, prompt fallback (hold semantics).
+    # Per-frame task: topic value preferred, recorded task fallback (hold semantics).
     task_topics = task_topics or {}
     current_task: str | None = None
     task_warned = False
@@ -372,7 +372,7 @@ def iter_bag_frames(
         is_last = tick_idx == n_ticks - 1
         frame["is_last"] = np.array([is_last], dtype=bool)
         frame["is_terminal"] = np.array([is_last], dtype=bool)
-        frame["task"] = prompt if current_task is None else current_task
+        frame["task"] = recorded_task if current_task is None else current_task
         emitted += 1
         return frame
 

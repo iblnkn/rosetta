@@ -89,7 +89,7 @@ Writer-specific options, passed to the writer only when given:
   `FileExistsError`. Delete it, or pick another `--root` or `--repo-id`,
   before running again.
 - The task string per frame is the newest `tasks` message at or before the
-  tick, or else the prompt stored in the bag's metadata. See
+  tick, or else the task stored in the bag's metadata. See
   [Tasks](contract.md#tasks).
 
 ## Output

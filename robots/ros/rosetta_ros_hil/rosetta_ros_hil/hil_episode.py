@@ -15,8 +15,8 @@
 """Episode state and rules for the HIL manager. Imports nothing from ROS.
 
 The termination reasons and outcomes are spelled here as plain strings;
-``test/test_hil_vocabulary.py`` checks them against ``ManageEpisode`` and
-``rosetta_ros.node_utils``.
+``test/test_hil_vocabulary.py`` checks them against ``ManageHILEpisode`` and
+``rosetta_ros.goals``.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ from __future__ import annotations
 import threading
 from enum import StrEnum
 
-# A shared reason (rosetta_ros.node_utils), and HIL's own, declared by
-# ManageEpisode on top of the shared ones.
+# A shared reason (rosetta_ros.goals), and HIL's own, declared by
+# ManageHILEpisode on top of the shared ones.
 TERMINATION_TIMEOUT = "timeout"
 TERMINATION_REWARD_THRESHOLD = "reward_threshold"
 OUTCOME_SUCCESS = "success"
@@ -37,7 +37,7 @@ OUTCOME_UNLABELED = "unlabeled"
 HIL_EVENT_NAMES = frozenset(
     {
         "is_intervention",  # level: teleop has control while held
-        "start_episode",  # press: start an episode with default_prompt
+        "start_episode",  # press: start an episode with default_task
         "success",  # press: label the episode a success
         "failure",  # press: label the episode a failure
         "end_success",  # press: end the episode, outcome success

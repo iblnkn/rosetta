@@ -1,6 +1,6 @@
 # How an episode ended, published once on the manager's ~/result topic
-# (transient-local), however it was started. Same fields as ManageEpisode's
-# result; termination_reason and outcome take the values ManageEpisode declares.
+# (transient-local), however it was started. Same fields as ManageHILEpisode's
+# result; termination_reason and outcome take the values ManageHILEpisode declares.
 string termination_reason           # Why the episode ended
 string outcome                      # Task verdict
 string message                      # Detail when something went wrong, or the recording's as "recorder: ..."; empty otherwise

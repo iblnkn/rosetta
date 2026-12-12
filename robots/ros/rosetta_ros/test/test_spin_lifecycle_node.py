@@ -36,7 +36,7 @@ import pytest
 from rclpy.exceptions import InvalidHandle
 from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
 
-from rosetta_ros import node_utils
+from rosetta_ros import lifecycle
 
 
 class _FakeExecutor:
@@ -95,12 +95,12 @@ class _Node(LifecycleNode):
 def spin(monkeypatch):
     # The session context belongs to conftest: spin_lifecycle_node must not
     # init or shut it down here.
-    monkeypatch.setattr(node_utils.rclpy, "init", lambda **kwargs: None)
-    monkeypatch.setattr(node_utils.rclpy, "try_shutdown", lambda **kwargs: None)
-    monkeypatch.setattr(node_utils, "EventsExecutor", _FakeExecutor)
+    monkeypatch.setattr(lifecycle.rclpy, "init", lambda **kwargs: None)
+    monkeypatch.setattr(lifecycle.rclpy, "try_shutdown", lambda **kwargs: None)
+    monkeypatch.setattr(lifecycle, "EventsExecutor", _FakeExecutor)
     monkeypatch.setattr(_FakeExecutor, "spins", 0)
     saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
-    yield node_utils.spin_lifecycle_node
+    yield lifecycle.spin_lifecycle_node
     for signum, handler in saved.items():
         signal.signal(signum, handler)
 
@@ -151,6 +151,14 @@ def test_default_handlers_become_ignore_so_a_late_signal_cannot_crash_the_exit(s
     os.kill(os.getpid(), signal.SIGTERM)  # would kill pytest under SIG_DFL
 
 
+def test_a_node_shut_down_by_hand_exits_cleanly(spin):
+    # ros2 lifecycle set <node> shutdown, then launch's Ctrl+C.
+    node = _Node("spin_shut_down_by_hand")
+    node.trigger_shutdown()
+
+    assert spin(lambda: node) == 0
+
+
 def test_a_failed_shutdown_transition_exits_nonzero(spin):
     # The safety send failing inside on_shutdown must not look like a clean exit.
     node = _Node("spin_shutdown_error", shutdown_result=TransitionCallbackReturn.ERROR)
@@ -159,7 +167,7 @@ def test_a_failed_shutdown_transition_exits_nonzero(spin):
 
 
 def test_a_callback_calling_sys_exit_still_runs_on_shutdown(spin, monkeypatch):
-    monkeypatch.setattr(node_utils, "EventsExecutor", _ExitingExecutor)
+    monkeypatch.setattr(lifecycle, "EventsExecutor", _ExitingExecutor)
     node = _Node("spin_sys_exit")
 
     assert spin(lambda: node) == 1
@@ -197,7 +205,7 @@ def test_work_still_finishing_after_the_shutdown_transition_completes_before_des
 
 
 def test_callback_exception_still_runs_on_shutdown(spin, monkeypatch):
-    monkeypatch.setattr(node_utils, "EventsExecutor", _RaisingExecutor)
+    monkeypatch.setattr(lifecycle, "EventsExecutor", _RaisingExecutor)
     node = _Node("spin_raises")
 
     assert spin(lambda: node) == 1
@@ -211,7 +219,7 @@ _CHILD = textwrap.dedent(
     """
     import sys, time
     from rclpy.lifecycle import LifecycleNode, TransitionCallbackReturn
-    from rosetta_ros.node_utils import spin_lifecycle_node
+    from rosetta_ros.lifecycle import spin_lifecycle_node
 
     class N(LifecycleNode):
         def __init__(self):
@@ -286,7 +294,7 @@ def test_process_exits_cleanly_on_signals(signals):
 def test_a_ctrl_c_after_the_grace_period_quits_a_hung_shutdown():
     # on_shutdown hangs for 60 s. A second Ctrl+C at a terminal must still end
     # the process, while launch's burst of signals (the cases above) does not.
-    grace = node_utils.FORCE_QUIT_AFTER_SEC
+    grace = lifecycle.FORCE_QUIT_AFTER_SEC
     started = time.monotonic()
     code, out = _run_child([(signal.SIGINT, grace + 0.5), (signal.SIGINT, 0.0)], shutdown_sec=60.0)
 

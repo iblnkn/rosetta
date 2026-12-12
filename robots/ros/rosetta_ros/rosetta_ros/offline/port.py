@@ -179,7 +179,7 @@ def port(
     # (rewards/signals/info) may legitimately start late or publish sparsely.
     warmup_keys = {s.key for s in iter_observation_specs(contract)}
     action_keys = {s.key for s in iter_action_specs(contract)}
-    # Per-frame task labels: task topics win over the recorded prompt.
+    # Per-frame task labels: task topics win over the recorded task.
     task_topics = {t.channel.topic: t.channel.type for t in contract.tasks}
 
     bag_dirs = find_bag_dirs(raw_dir, num_shards=num_shards, shard_index=shard_index)

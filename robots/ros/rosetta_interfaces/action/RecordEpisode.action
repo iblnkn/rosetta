@@ -1,5 +1,5 @@
 # Goal
-string prompt                    # Description of this demonstration episode
+string task                      # Description of this demonstration episode
 float64 max_duration_s           # Auto-stop after this long (0.0 = use the node default)
 ---
 # Result
@@ -8,7 +8,7 @@ float64 max_duration_s           # Auto-stop after this long (0.0 = use the node
 # client, or was stopped by the server; this field says which of those, exactly.
 string TERMINATION_STOPPED="stopped"
 string TERMINATION_TIMEOUT="timeout"
-string TERMINATION_CANCELLED="cancelled"
+string TERMINATION_CANCELED="canceled"
 string TERMINATION_NODE_DEACTIVATED="node_deactivated"
 string TERMINATION_ERROR="error"
 

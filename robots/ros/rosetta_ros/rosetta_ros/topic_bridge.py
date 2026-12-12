@@ -49,7 +49,8 @@ from rosetta.frames.layout import FrameLayout
 from rosetta.frames.resample import StreamBuffer
 from rosetta_ros.buffers import device_memory_unavailable
 from rosetta_ros.ingest import StreamIngest
-from rosetta_ros.rclpy_utils import lifecycle_state_label, qos_profile_from_dict
+from rosetta_ros.lifecycle import lifecycle_state_label
+from rosetta_ros.topics import qos_profile_from_dict
 
 __all__ = [
     "RosClock",

@@ -1,5 +1,5 @@
 # Goal
-string prompt                    # Task description for policy execution
+string task                      # Task description for policy execution
 float64 max_duration_s           # Stop the run after this long (0.0 = use the node default)
 ---
 # Result
@@ -8,7 +8,7 @@ float64 max_duration_s           # Stop the run after this long (0.0 = use the n
 # client, or was stopped by the server; this field says which of those, exactly.
 string TERMINATION_COMPLETED="completed"
 string TERMINATION_TIMEOUT="timeout"
-string TERMINATION_CANCELLED="cancelled"
+string TERMINATION_CANCELED="canceled"
 string TERMINATION_NODE_DEACTIVATED="node_deactivated"
 string TERMINATION_ERROR="error"
 

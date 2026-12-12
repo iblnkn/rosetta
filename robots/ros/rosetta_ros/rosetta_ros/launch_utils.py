@@ -33,7 +33,7 @@ from launch_ros.event_handlers import OnStateTransition
 from launch_ros.events.lifecycle import ChangeState
 from lifecycle_msgs.msg import Transition
 
-from rosetta_ros.rclpy_utils import prefixed_topic
+from rosetta_ros.topics import prefixed_topic
 
 __all__ = [
     "autostart_handlers",

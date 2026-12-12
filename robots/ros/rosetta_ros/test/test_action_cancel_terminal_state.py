@@ -50,11 +50,7 @@ from rclpy.action import ActionClient
 from rclpy.experimental import EventsExecutor
 
 from rosetta_interfaces.action import RecordEpisode
-from rosetta_ros.node_utils import (
-    TERMINATION_ERROR,
-    TERMINATION_TIMEOUT,
-    finish_goal,
-)
+from rosetta_ros.goals import TERMINATION_ERROR, TERMINATION_TIMEOUT, finish_goal
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 
 # Distinctive on purpose, so a probe never matches a real recorder that shares
@@ -144,7 +140,7 @@ def graph(rclpy_ctx):
 
 
 def _send_goal(client):
-    send_future = client.send_goal_async(RecordEpisode.Goal(prompt="probe"))
+    send_future = client.send_goal_async(RecordEpisode.Goal(task="probe"))
     goal_handle = _result_of(send_future)
     assert goal_handle.accepted
     return goal_handle

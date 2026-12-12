@@ -45,7 +45,7 @@ class Ros2Interface:
 
     def validate_qos(self, qos: dict[str, Any]) -> None:
         """Parse ``qos`` into an rclpy QoS profile, raising ValueError if it doesn't parse."""
-        from .rclpy_utils import qos_profile_from_dict
+        from .topics import qos_profile_from_dict
 
         qos_profile_from_dict(qos)
 

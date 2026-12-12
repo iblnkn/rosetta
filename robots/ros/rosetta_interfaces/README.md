@@ -16,9 +16,8 @@ are Python packages such as `rosetta_ros`.
 | `RunPolicy` | action | `policy_runner` in [`rosetta_ros`](../rosetta_ros) |
 | `StartPolicy` | service | `policy_runner` |
 | `RunPolicyStatus`, `RunPolicyResult` | message | `policy_runner` `~/status` and `~/result` |
-| `ManageEpisode` | action | `hil_manager` in [`rosetta_ros_hil`](../rosetta_ros_hil) |
-| `StartHILEpisode` | service | `hil_manager` |
-| `ManageEpisodeStatus`, `ManageEpisodeResult` | message | `hil_manager` `~/status` and `~/result` |
+| `ManageHILEpisode` | action | `hil_episode_manager` in [`rosetta_ros_hil`](../rosetta_ros_hil) |
+| `ManageHILEpisodeStatus`, `ManageHILEpisodeResult` | message | `hil_episode_manager` `~/status` and `~/result` |
 
 Each start service starts the same work as its action, for clients that can
 call services but not actions, such as Foxglove. It returns once the work is

@@ -24,7 +24,7 @@ Usage:
         -p contract_path:=/path/to/contract.yaml
 
     ros2 action send_goal /record_episode \
-        rosetta_interfaces/action/RecordEpisode "{prompt: 'pick up cube'}" --feedback
+        rosetta_interfaces/action/RecordEpisode "{task: 'pick up cube'}" --feedback
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ from rosetta_ros.bag_topics import (
     policy_topics,
     qos_to_rosbag2,
 )
-from rosetta_ros.node_utils import (
+from rosetta_ros.goals import (
     RESULT_QOS,
     STATUS_QOS,
     TERMINATION_ERROR,
@@ -68,9 +68,8 @@ from rosetta_ros.node_utils import (
     TERMINATION_TIMEOUT,
     copy_fields,
     finish_goal,
-    positive_rate_descriptor,
-    spin_lifecycle_node,
 )
+from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 
 # Regex patterns for topics excluded from auto-recording by default.
@@ -146,11 +145,11 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
             ),
         )
         self.declare_parameter(
-            "default_prompt",
+            "default_task",
             "",
             ParameterDescriptor(
-                description="Task prompt used when a goal or service call leaves prompt empty. "
-                "Read at each recording start. Empty means the bag stores no prompt, which is "
+                description="Task used when a goal or service call leaves task empty. "
+                "Read at each recording start. Empty means the bag stores no task, which is "
                 "correct when the contract declares a `tasks` section instead."
             ),
         )
@@ -435,7 +434,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
 
     def _on_start_service(self, request, response):
         """Start a recording on a background thread, without the action protocol."""
-        return self.handle_start_service(response, self._record, (request.prompt or "",), what="recording")
+        return self.handle_start_service(response, self._record, (request.task or "",), what="recording")
 
     def try_claim_work(self) -> str | None:
         """Claim the slot; the claimed recording becomes the last one, so no older bag stays deletable."""
@@ -480,12 +479,12 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
     def _execute(self, goal_handle) -> RecordEpisode.Result:
         """Action-goal wrapper around the shared record loop."""
         return self._record(
-            goal_handle.request.prompt or "",
+            goal_handle.request.task or "",
             goal_handle,
             max_duration=goal_handle.request.max_duration_s,
         )
 
-    def _record(self, prompt: str, goal_handle=None, max_duration: float = 0.0) -> RecordEpisode.Result:
+    def _record(self, task: str, goal_handle=None, max_duration: float = 0.0) -> RecordEpisode.Result:
         """The one record loop, shared by both start paths.
 
         ``goal_handle=None`` marks a service start. That path skips feedback
@@ -496,8 +495,8 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
         deactivate landing in the accept->execute window must not be lost.
 
         Args:
-            prompt: Task prompt stored in the bag metadata. Empty falls back to
-                the ``default_prompt`` parameter.
+            task: Task stored in the bag metadata. Empty falls back to
+                the ``default_task`` parameter.
             goal_handle: Action goal handle, or None for a service start.
             max_duration: Auto-stop after this many seconds. 0 or negative
                 falls back to the ``default_max_duration_s`` parameter.
@@ -506,7 +505,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
             The populated RecordEpisode.Result.
 
         """
-        prompt = prompt or self.get_parameter("default_prompt").value
+        task = task or self.get_parameter("default_task").value
 
         self._messages_written = 0
         self._topic_msg_counts = {}
@@ -539,7 +538,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 # rosbag2's custom_data, and the metadata.yaml update after close
                 # can't reach a recording that's already written.
                 provenance = provenance_entries(
-                    prompt=prompt, contract_text=self._contract_text, goal_id=self._goal_id_str(goal_handle)
+                    task=task, contract_text=self._contract_text, goal_id=self._goal_id_str(goal_handle)
                 )
                 discovered = self._open_writer(bag_dir, provenance)
                 writer_opened = True
@@ -569,7 +568,7 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
                 try:
                     write_provenance(
                         bag_dir,
-                        prompt=prompt,
+                        task=task,
                         contract_text=self._contract_text,
                         goal_id=self._goal_id_str(goal_handle),
                     )

@@ -313,16 +313,8 @@ configure and the LeRobot `Robot` plugin at connect, not at load. See
 ```yaml
 tasks:
   task:
-    channel: {topic: /task_prompt, type: std_msgs/msg/String}
+    channel: {topic: /task, type: std_msgs/msg/String}
 ```
-
-A `tasks` channel is recorded and has no `align`. When porting, the frame's
-task at each tick is the newest message received at or before the tick, from
-any task channel. Before the first message, or with no `tasks` section, the
-task is the prompt the episode was recorded with. A task message without a
-string `data` field is ignored with one warning per bag. Live, the task is the
-prompt of the `RunPolicy` goal or `start_policy` call, or the node's
-`default_prompt`.
 
 ## Rewards, signals, info, complementary_data
 
@@ -435,8 +427,8 @@ These pass `load_contract` and fail later:
 
 The recorder writes the contract text into the bag's `metadata.yaml` under
 `rosbag2_bagfile_information.custom_data`, key `rosetta.contract_yaml`, unless
-its `embed_contract` parameter is false. A non-empty prompt goes under
-`lerobot.operator_prompt`, and the goal ID of an action-started recording
+its `embed_contract` parameter is false. A non-empty task goes under
+`rosetta.task`, and the goal ID of an action-started recording
 under `rosetta.goal_id`.
 
 The porter decodes with `--contract` only. It warns when the first bag's

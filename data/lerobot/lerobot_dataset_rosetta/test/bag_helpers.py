@@ -19,7 +19,7 @@ import rosbag2_py
 from rclpy.serialization import serialize_message
 from sensor_msgs.msg import Image, JointState
 
-PROMPT_KEY = "lerobot.operator_prompt"
+TASK_KEY = "rosetta.task"
 
 
 def joint_state(a, b):
@@ -37,11 +37,11 @@ def image(value, size=16):
     return msg
 
 
-def write_bag(bag_dir, events, *, prompt="grab"):
-    """Write ``(topic, receive_ns, msg)`` events to an mcap bag recorded with operator prompt ``prompt``."""
+def write_bag(bag_dir, events, *, task="grab"):
+    """Write ``(topic, receive_ns, msg)`` events to an mcap bag recorded with task ``task``."""
     writer = rosbag2_py.SequentialWriter()
     writer.open(
-        rosbag2_py.StorageOptions(uri=str(bag_dir), storage_id="mcap", custom_data={PROMPT_KEY: prompt}),
+        rosbag2_py.StorageOptions(uri=str(bag_dir), storage_id="mcap", custom_data={TASK_KEY: task}),
         rosbag2_py.ConverterOptions(input_serialization_format="cdr", output_serialization_format="cdr"),
     )
     topics = {}

@@ -32,14 +32,14 @@ import pytest
 from node_helpers import FakeGoalHandle, FakePublisher, FakeRunner, claim
 
 from rosetta.policies import PolicyRunner, RunnerResult
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
+from rosetta_ros.goals import (
+    TERMINATION_CANCELED,
     TERMINATION_COMPLETED,
     TERMINATION_ERROR,
     TERMINATION_NODE_DEACTIVATED,
     TERMINATION_TIMEOUT,
-    wait_until,
 )
+from rosetta_ros.lifecycle import wait_until
 from rosetta_ros.nodes.policy_runner_node import PolicyRunnerNode
 
 
@@ -53,7 +53,7 @@ def node(rclpy_ctx):
 
 
 def _handle(max_duration_s=0.0, cancel_requested=False):
-    request = SimpleNamespace(prompt="pick up cube", max_duration_s=max_duration_s)
+    request = SimpleNamespace(task="pick up cube", max_duration_s=max_duration_s)
     return FakeGoalHandle(request=request, cancel_requested=cancel_requested)
 
 
@@ -109,13 +109,13 @@ def test_execute_reports_a_failed_run_as_an_error(node):
 @pytest.mark.parametrize(
     ("signalled", "terminal"),
     [
-        (TERMINATION_CANCELLED, "canceled"),
+        (TERMINATION_CANCELED, "canceled"),
         (TERMINATION_NODE_DEACTIVATED, "abort"),
     ],
 )
 def test_execute_reports_the_recorded_stop_reason_over_the_runners_view(node, signalled, terminal):
     """The runner returns success=True for any stop it was asked to make. The
-    node names which stop it was, so "cancelled" never gets reported as a
+    node names which stop it was, so "canceled" never gets reported as a
     completion."""
 
     def stopped(_task):
@@ -124,7 +124,7 @@ def test_execute_reports_the_recorded_stop_reason_over_the_runners_view(node, si
     node._runner = FakeRunner(run=stopped)
     claim(node)
     node.signal_stop(signalled)
-    handle = _handle(cancel_requested=signalled == TERMINATION_CANCELLED)
+    handle = _handle(cancel_requested=signalled == TERMINATION_CANCELED)
 
     result = node._execute(handle)
 

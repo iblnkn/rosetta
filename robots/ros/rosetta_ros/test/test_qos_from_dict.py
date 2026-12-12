@@ -30,7 +30,7 @@ from rclpy.qos import (
     ReliabilityPolicy,
 )
 
-from rosetta_ros.rclpy_utils import qos_profile_from_dict
+from rosetta_ros.topics import qos_profile_from_dict
 
 
 @pytest.mark.parametrize(

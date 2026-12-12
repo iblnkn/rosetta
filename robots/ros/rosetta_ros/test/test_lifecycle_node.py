@@ -52,12 +52,8 @@ from std_msgs.msg import String
 from rosetta.contract.schema import Align, Channel, SafetyBehavior, Source
 from rosetta.contract.specs import ActionStreamSpec
 from rosetta_ros import rosetta_lifecycle_node as rln
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
-    TERMINATION_ERROR,
-    TERMINATION_NODE_DEACTIVATED,
-)
-from rosetta_ros.rclpy_utils import lifecycle_state_label
+from rosetta_ros.goals import TERMINATION_CANCELED, TERMINATION_ERROR, TERMINATION_NODE_DEACTIVATED
+from rosetta_ros.lifecycle import lifecycle_state_label
 from rosetta_ros.rosetta_lifecycle_node import BridgeLifecycleNode, RosettaLifecycleNode
 
 
@@ -327,8 +323,8 @@ def test_deactivate_with_wedged_work_secures_the_robot_and_closes_acceptance(bas
 
 def test_a_fresh_claim_clears_the_previous_stop_reason(base_node):
     claim(base_node)
-    base_node.signal_stop(TERMINATION_CANCELLED, "user asked")
-    assert base_node.stop_reason == TERMINATION_CANCELLED
+    base_node.signal_stop(TERMINATION_CANCELED, "user asked")
+    assert base_node.stop_reason == TERMINATION_CANCELED
     assert base_node.stop_detail == "user asked"
 
     base_node._busy = False  # work finished
@@ -350,7 +346,7 @@ def test_first_stop_reason_wins(base_node):
     assert base_node.stop_detail == "Write failed on /scan: boom"
 
 
-def test_routed_cancel_records_cancelled_and_a_stale_one_records_nothing(base_node):
+def test_routed_cancel_records_canceled_and_a_stale_one_records_nothing(base_node):
     claim(base_node)
     live, stale = FakeGoalHandle(), FakeGoalHandle()
     with base_node.goal_work(live) as stop_event:
@@ -361,7 +357,7 @@ def test_routed_cancel_records_cancelled_and_a_stale_one_records_nothing(base_no
         assert base_node.stop_reason is None
         base_node.on_cancel(live)
         assert stop_event.is_set()
-        assert base_node.stop_reason == TERMINATION_CANCELLED
+        assert base_node.stop_reason == TERMINATION_CANCELED
 
 
 def test_cancel_in_accept_to_execute_window_is_not_lost(base_node):
@@ -377,7 +373,7 @@ def test_cancel_in_accept_to_execute_window_is_not_lost(base_node):
 
     with base_node.goal_work(handle) as stop_event:
         assert stop_event.is_set()
-        assert base_node.stop_reason == TERMINATION_CANCELLED
+        assert base_node.stop_reason == TERMINATION_CANCELED
     assert base_node.calls == ["unblock_stop"]
 
 
@@ -388,7 +384,7 @@ def test_service_cancel_without_a_goal_signals_directly(base_node):
     with base_node.goal_work(None) as stop_event:
         base_node.cancel_current_work(cancel_client=None)  # never touched
         assert stop_event.is_set()
-        assert base_node.stop_reason == TERMINATION_CANCELLED
+        assert base_node.stop_reason == TERMINATION_CANCELED
 
 
 def test_unblock_stop_runs_outside_the_work_gate(base_node):
@@ -406,7 +402,7 @@ def test_unblock_stop_runs_outside_the_work_gate(base_node):
     base_node.unblock_stop = probe
     claim(base_node)
 
-    base_node.signal_stop(TERMINATION_CANCELLED)
+    base_node.signal_stop(TERMINATION_CANCELED)
     base_node._stop_and_secure(wait_timeout=0.1)
     assert observed and all(observed)
 

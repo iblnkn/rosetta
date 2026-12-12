@@ -4,17 +4,26 @@ Changelog for package rosetta_interfaces
 
 Forthcoming
 -----------
-* ``RecordEpisode``, ``RecordEpisodeResult``, ``ManageEpisode`` and
-  ``ManageEpisodeResult`` document what else ``message`` carries: the
+* Breaking: the HIL action is ``ManageHILEpisode`` (``ManageEpisode``
+  before), with ``ManageHILEpisodeStatus`` and ``ManageHILEpisodeResult``,
+  so it says which episode it manages, beside ``StartHILEpisode``.
+* Breaking: the goals of ``RecordEpisode``, ``RunPolicy`` and
+  ``ManageHILEpisode``, and the ``StartRecording``, ``StartPolicy`` and
+  ``StartHILEpisode`` requests, take ``task`` (``prompt`` before), the word
+  LeRobot and ``InferenceRequest`` use.
+* Breaking: ``TERMINATION_CANCELED`` is ``"canceled"`` (``TERMINATION_CANCELLED``,
+  ``"cancelled"`` before), spelled like ``action_msgs/GoalStatus.STATUS_CANCELED``.
+* ``RecordEpisode``, ``RecordEpisodeResult``, ``ManageHILEpisode`` and
+  ``ManageHILEpisodeResult`` document what else ``message`` carries: the
   observation and action topics that recorded nothing, and for an episode,
   the recording's message as ``recorder: ...``.
 * **Added ``RecordEpisodeStatus``/``RecordEpisodeResult`` and
   ``RunPolicyStatus``/``RunPolicyResult``** for the recorder's and policy
   runner's ``~/status`` and ``~/result`` topics: the action feedback and
   result fields, visible to clients that started work through a service.
-* Added ``ManageEpisodeStatus``/``ManageEpisodeResult`` for the
+* Added ``ManageHILEpisodeStatus``/``ManageHILEpisodeResult`` for the
   human-in-the-loop manager's ``~/status`` and ``~/result`` topics.
-  ``ManageEpisode`` and ``StartHILEpisode`` stay here: one interface package
+  ``ManageHILEpisode`` and ``StartHILEpisode`` stay here: one interface package
   for every Rosetta ROS 2 node, like ``nav2_msgs`` and ``moveit_msgs``.
 * **Breaking: ``bool success`` removed from every action result.** It meant
   three different things at once -- did the goal run to term, did anything
@@ -23,11 +32,11 @@ Forthcoming
   to end an untimed one, reported the take as a failure. ``GoalStatus`` is now
   the sole mechanics signal.
 * **Added ``string termination_reason``** to ``RecordEpisode``, ``RunPolicy``,
-  and ``ManageEpisode``, with the legal values declared as string constants in
+  and ``ManageHILEpisode``, with the legal values declared as string constants in
   each ``.action``. ``SUCCEEDED`` means the work reached a defined end,
   ``CANCELED`` that a client took it away, ``ABORTED`` that the server stopped
   it; ``termination_reason`` says which of those, exactly.
-* **Added ``string outcome`` to ``ManageEpisode``** (result and feedback):
+* **Added ``string outcome`` to ``ManageHILEpisode``** (result and feedback):
   whether the robot did the task, as ``success``, ``failure``, or
   ``unlabeled``. Independent of how the episode ended. Previously this was only
   implicit in ``final_reward``, where an unlabeled episode was
@@ -44,7 +53,7 @@ Forthcoming
   on a clean end rather than restating ``termination_reason`` or
   ``messages_written``. A non-empty ``message`` is a signal.
 * **Added ``float64 max_duration_s`` to the ``RecordEpisode`` and ``RunPolicy``
-  goals** (``0.0`` = use the node default), matching ``ManageEpisode``. Duration
+  goals** (``0.0`` = use the node default), matching ``ManageHILEpisode``. Duration
   was a node parameter only, so a timed recording needed a ``ros2 param set``
   first -- and two clients alternating between goals raced on that write.
   ``RunPolicy`` gained ``TERMINATION_TIMEOUT`` accordingly.

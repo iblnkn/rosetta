@@ -12,82 +12,82 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""NodeHost contract: start/stop lifecycle, rollback, and spin-death poisoning.
+"""EmbeddedNode contract: start/stop lifecycle, rollback, and spin-death poisoning.
 
 If make_node() fails, start() must roll back via stop() before re-raising.
 Otherwise the initialized rclpy Context stays live, and a retry on the same
-NodeHost overwrites the reference, leaking it and its DDS participant for the
+EmbeddedNode overwrites the reference, leaking it and its DDS participant for the
 life of the process.
 """
 
 import pytest
 import rclpy
 
-from rosetta_ros.node_host import NodeHost
+from rosetta_ros.embedded_node import EmbeddedNode
 
 
 def test_start_rolls_back_context_on_failure():
-    host = NodeHost()
+    embedded = EmbeddedNode()
 
     with pytest.raises(RuntimeError):
-        host.start(lambda ctx: (_ for _ in ()).throw(RuntimeError("boom")))
+        embedded.start(lambda ctx: (_ for _ in ()).throw(RuntimeError("boom")))
 
-    assert host.node is None
+    assert embedded.node is None
     # The leak itself: nothing public exposes the context, and a live one
     # holds a DDS participant for the life of the process.
-    assert host._context is None
+    assert embedded._context is None
 
     # A retry on the same instance must get a fresh context, not reuse or
     # leak the failed one.
-    node = host.start(lambda ctx: rclpy.create_node("test_node_host_retry", context=ctx))
+    node = embedded.start(lambda ctx: rclpy.create_node("test_embedded_node_retry", context=ctx))
     assert node is not None
-    assert host.node is node
+    assert embedded.node is node
 
-    host.stop()
-    assert host.node is None
-    host.stop()  # stopping a stopped host is a no-op
+    embedded.stop()
+    assert embedded.node is None
+    embedded.stop()  # stopping a stopped embedded is a no-op
 
 
 def test_start_is_idempotent():
-    host = NodeHost()
+    embedded = EmbeddedNode()
     try:
-        node = host.start(lambda ctx: rclpy.create_node("test_node_host_idem", context=ctx))
+        node = embedded.start(lambda ctx: rclpy.create_node("test_embedded_node_idem", context=ctx))
 
         def fail_factory(_ctx):
             raise AssertionError("second start() must not invoke the factory")
 
-        assert host.start(fail_factory) is node
+        assert embedded.start(fail_factory) is node
     finally:
-        host.stop()
+        embedded.stop()
 
 
 def test_spin_thread_death_poisons_node_access():
-    """A callback exception must not leave a host that looks healthy.
+    """A callback exception must not leave a embedded that looks healthy.
 
     The executor re-raises callback exceptions out of spin(), killing the
-    spin thread. Accessing host.node afterwards must raise (chained to the
+    spin thread. Accessing embedded.node afterwards must raise (chained to the
     original error) instead of serving a node whose subscriptions, timers,
     and watchdog have all silently stopped. stop() still tears down and
-    resets the host.
+    resets the embedded.
     """
 
     def make(ctx):
-        node = rclpy.create_node("test_node_host_spin_death", context=ctx)
+        node = rclpy.create_node("test_embedded_node_spin_death", context=ctx)
         node.create_timer(0.01, lambda: (_ for _ in ()).throw(RuntimeError("callback boom")))
         return node
 
-    host = NodeHost()
-    host.start(make)
-    host._spin_thread.join(timeout=5.0)  # bounded wait for the timer exception to kill it
+    embedded = EmbeddedNode()
+    embedded.start(make)
+    embedded._spin_thread.join(timeout=5.0)  # bounded wait for the timer exception to kill it
 
     with pytest.raises(RuntimeError, match="spin thread died") as excinfo:
-        _ = host.node
+        _ = embedded.node
     assert "callback boom" in str(excinfo.value.__cause__)
 
     # start()'s idempotency early-return must consult the same poison: a
     # retry must fail loudly, not silently receive the dead node.
     with pytest.raises(RuntimeError, match="spin thread died"):
-        host.start(lambda ctx: rclpy.create_node("never_built", context=ctx))
+        embedded.start(lambda ctx: rclpy.create_node("never_built", context=ctx))
 
-    host.stop()
-    assert host.node is None
+    embedded.stop()
+    assert embedded.node is None

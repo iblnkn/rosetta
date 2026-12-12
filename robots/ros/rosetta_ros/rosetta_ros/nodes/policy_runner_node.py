@@ -35,7 +35,7 @@ Usage:
     ros2 launch rosetta_ros policy_runner_launch.py
 
     ros2 action send_goal /run_policy \
-        rosetta_interfaces/action/RunPolicy "{prompt: 'pick up cube'}" --feedback
+        rosetta_interfaces/action/RunPolicy "{task: 'pick up cube'}" --feedback
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ from rosetta.policies import PolicyRunner, RunnerResult, load_policy_runner
 from rosetta_interfaces.action import RunPolicy
 from rosetta_interfaces.msg import RunPolicyResult, RunPolicyStatus
 from rosetta_interfaces.srv import StartPolicy
-from rosetta_ros.node_utils import (
+from rosetta_ros.goals import (
     RESULT_QOS,
     STATUS_QOS,
     TERMINATION_COMPLETED,
@@ -68,9 +68,8 @@ from rosetta_ros.node_utils import (
     TERMINATION_TIMEOUT,
     copy_fields,
     finish_goal,
-    positive_rate_descriptor,
-    spin_lifecycle_node,
 )
+from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 from rosetta_ros.runner_host import RosParameterHost
 from rosetta_ros.topic_bridge import TopicBridge
@@ -135,12 +134,12 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             positive_rate_descriptor("Rate for publishing action feedback"),
         )
         self.declare_parameter(
-            "default_prompt",
+            "default_task",
             "",
             ParameterDescriptor(
-                description="Task prompt used when a goal or service call leaves prompt empty. "
+                description="Task used when a goal or service call leaves task empty. "
                 "Read at each run start. For a language-conditioned policy this should match the "
-                "prompt its episodes were recorded with."
+                "task its episodes were recorded with."
             ),
         )
         self.declare_parameter(
@@ -320,7 +319,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             already claimed, else True with "Policy started".
 
         """
-        return self.handle_start_service(response, self._run, (request.prompt or "",), what="policy run")
+        return self.handle_start_service(response, self._run, (request.task or "",), what="policy run")
 
     def _on_cancel_service(self, _request, response: Trigger.Response) -> Trigger.Response:
         """Cancel the active policy run from a plain Trigger service call.
@@ -334,7 +333,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
     def _execute(self, goal_handle) -> RunPolicy.Result:
         """Action-goal wrapper around the shared run loop."""
         return self._run(
-            goal_handle.request.prompt or "",
+            goal_handle.request.task or "",
             goal_handle,
             max_duration=goal_handle.request.max_duration_s,
         )
@@ -347,8 +346,8 @@ class PolicyRunnerNode(RosettaLifecycleNode):
         run itself, the stop handling, and the reason mapping are identical.
 
         Args:
-            task: Task prompt the policy is conditioned on. Empty falls back to
-                the ``default_prompt`` parameter.
+            task: Task the policy is conditioned on. Empty falls back to
+                the ``default_task`` parameter.
             goal_handle: Action goal handle, or None for a service start.
             max_duration: Stop the run after this many seconds. 0 or negative
                 falls back to the ``default_max_duration_s`` parameter.
@@ -357,7 +356,7 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             The populated RunPolicy.Result.
 
         """
-        task = task or self.get_parameter("default_prompt").value
+        task = task or self.get_parameter("default_task").value
 
         result = RunPolicy.Result()
         source = "action" if goal_handle is not None else "service"

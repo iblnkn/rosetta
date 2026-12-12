@@ -16,7 +16,7 @@
 
 import pytest
 
-from rosetta_ros.node_utils import TERMINATION_STOPPED, TERMINATION_TIMEOUT
+from rosetta_ros.goals import TERMINATION_STOPPED, TERMINATION_TIMEOUT
 from rosetta_ros_hil.hil_episode import (
     OUTCOME_FAILURE,
     OUTCOME_SUCCESS,

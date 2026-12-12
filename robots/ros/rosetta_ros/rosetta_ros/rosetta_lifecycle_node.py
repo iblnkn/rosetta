@@ -21,7 +21,7 @@ with deactivation. Subclasses implement ``setup()`` and ``teardown()``, and
 where relevant extend ``unblock_stop()`` and ``send_safety_action()``. They
 never override the lifecycle callbacks themselves.
 
-:class:`BridgeLifecycleNode` adds :class:`TopicBridge` ownership for hosts
+:class:`BridgeLifecycleNode` adds :class:`TopicBridge` ownership for nodes
 whose specs are known at construction time (the live connection
 :meth:`~rosetta_ros.interface.Ros2Interface.connect` opens).
 Nodes that resolve their resources from ROS parameters at configure time
@@ -41,13 +41,8 @@ from rclpy.lifecycle import Node, State, TransitionCallbackReturn
 from rclpy.task import Future
 
 from rosetta.contract.specs import ActionStreamSpec, ObservationStreamSpec
-from rosetta_ros.node_utils import (
-    TERMINATION_CANCELLED,
-    TERMINATION_NODE_DEACTIVATED,
-    request_cancel_all,
-    wait_until,
-)
-from rosetta_ros.rclpy_utils import LIFECYCLE_CONFIGURED_LABELS, lifecycle_state_label
+from rosetta_ros.goals import TERMINATION_CANCELED, TERMINATION_NODE_DEACTIVATED, request_cancel_all
+from rosetta_ros.lifecycle import LIFECYCLE_CONFIGURED_LABELS, lifecycle_state_label, wait_until
 from rosetta_ros.topic_bridge import TopicBridge
 
 __all__ = [
@@ -77,7 +72,7 @@ class RosettaLifecycleNode(Node):
       stops the goal that replaced it. Each goal runs on its own thread.
     - Wrap execution in ``with self.goal_work(goal_handle) as stop_event:``.
       It yields the stop event to poll and releases the slot on every exit.
-    - End the goal with :func:`node_utils.finish_goal`, reporting
+    - End the goal with :func:`goals.finish_goal`, reporting
       :attr:`stop_reason` when set.
     - For service-started work, :meth:`handle_start_service` claims the slot
       and runs the work on a thread; :meth:`handle_cancel_service` cancels it.
@@ -88,7 +83,7 @@ class RosettaLifecycleNode(Node):
     :attr:`STOP_WORK_TIMEOUT_SEC`), then calls :meth:`send_safety_action`.
 
     The node spins on one executor thread (see
-    :func:`node_utils.spin_lifecycle_node`), so callbacks never block: both
+    :func:`lifecycle.spin_lifecycle_node`), so callbacks never block: both
     ways to start work, goals and start services, run the work on its own
     thread. Hooks and helpers are called from the executor thread and from
     work threads; the work-gate state is guarded by one lock inside the base.
@@ -145,7 +140,7 @@ class RosettaLifecycleNode(Node):
         thing to notice.
 
         :param reason: one of the ``TERMINATION_*`` values in
-            ``node_utils``.
+            :mod:`rosetta_ros.goals`.
         :param detail: optional human-readable specifics for the result's
             ``message`` (for example which topic's bag write failed).
         """
@@ -269,7 +264,7 @@ class RosettaLifecycleNode(Node):
             active = self._active_goal
             routed = active is not None and goal_handle.goal_id == active.goal_id
             if routed:
-                self._record_stop(TERMINATION_CANCELLED)
+                self._record_stop(TERMINATION_CANCELED)
         # Outside the gate: an unblock_stop override may block on framework I/O.
         if routed:
             self.unblock_stop()
@@ -278,7 +273,7 @@ class RosettaLifecycleNode(Node):
     def create_work_action_server(self, action_type, name: str, execute: Callable) -> ActionServer:
         """Serve ``action_type`` as ``name``, running each goal as this node's work.
 
-        Goals are accepted by :meth:`on_goal` and cancelled through
+        Goals are accepted by :meth:`on_goal` and canceled through
         :meth:`on_cancel`. ``execute(goal_handle)`` runs on its own thread and
         the action server awaits it, so the executor thread keeps delivering
         messages, cancels and transitions while a goal runs. ``execute`` wraps
@@ -325,7 +320,7 @@ class RosettaLifecycleNode(Node):
         # A cancel accepted in the accept->bind window found _active_goal
         # unbound and skipped the signal. Re-check and honor it now.
         if goal_handle is not None and goal_handle.is_cancel_requested:
-            self.signal_stop(TERMINATION_CANCELLED)
+            self.signal_stop(TERMINATION_CANCELED)
         try:
             yield stop_event
         finally:
@@ -357,7 +352,7 @@ class RosettaLifecycleNode(Node):
         if has_goal:
             request_cancel_all(cancel_client, warn=self.get_logger().warning)
         else:
-            self.signal_stop(TERMINATION_CANCELLED)
+            self.signal_stop(TERMINATION_CANCELED)
 
     # -------------------- Service proxies for action operations --------------------
     # Every node exposes ~/start_* and ~/cancel_* services so clients that can
@@ -611,8 +606,8 @@ class RosettaLifecycleNode(Node):
 class BridgeLifecycleNode(RosettaLifecycleNode):
     """Lifecycle node owning a :class:`TopicBridge` (``self.bridge``).
 
-    For hosts whose specs are known at construction time, such as the
-    connection ``Ros2Interface.connect`` opens for a framework. Hosts that need
+    For nodes whose specs are known at construction time, such as the
+    connection ``Ros2Interface.connect`` opens for a framework. Nodes that need
     extra ROS entities subclass this and extend the ``setup()`` and
     ``teardown()`` hooks via ``super()`` (see :mod:`rosetta_ros.live`).
     """

@@ -112,12 +112,12 @@ something went differently:
   first download took longer than the demos params file allows. Run the
   launch command again.
 
-In another `pixi shell`, send a goal with the task prompt the bags were
+In another `pixi shell`, send a goal with the task the bags were
 recorded with:
 
 ```bash
 ros2 action send_goal /run_policy \
-    rosetta_interfaces/action/RunPolicy "{prompt: 'place cubes into basket'}"
+    rosetta_interfaces/action/RunPolicy "{task: 'place cubes into basket'}"
 ```
 
 It prints `Goal accepted with ID: ...` and keeps running. Watch Gazebo. The
@@ -125,7 +125,7 @@ arm picks up the cubes and puts them on the tray.
 
 Press Ctrl+C in the `send_goal` terminal. It prints `Canceling goal...`,
 and may then print `Executor is already spinning`. That second line comes
-from the `ros2 action` CLI, and the goal is still cancelled. The runner
+from the `ros2 action` CLI, and the goal is still canceled. The runner
 stops and sends its last command once more, because the contract's action
 channel says `safety: hold`. The arm stays where it stopped.
 

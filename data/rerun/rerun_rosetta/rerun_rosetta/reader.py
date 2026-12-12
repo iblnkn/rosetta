@@ -31,7 +31,7 @@ each episode, and with an observation history the first ``-min(offset)``, are
 not sampled, and ``<key>_is_pad`` is always False (``info().pads`` is
 False). A ported LeRobot dataset samples them, padded.
 
-Each episode's task is the operator prompt the recorder stored in the bag's
+Each episode's task is the one the recorder stored in the bag's
 custom_data, which the ``.rrd`` keeps in its ``rosbag2`` property. A
 contract with a ``tasks`` section is refused: per-frame task topics aren't
 read from the catalog yet. Stats come from the contract's stats layer (see
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
 __all__ = ["RerunReader"]
 
-PROMPT_KEY = "lerobot.operator_prompt"
+TASK_KEY = "rosetta.task"
 _METADATA_COLUMN = "property:rosbag2:TextDocument:text"
 
 
@@ -127,7 +127,7 @@ class RerunReader:
         return self._layout.features()
 
     def prepare(self, windows: Mapping[str, Sequence[int]]) -> None:
-        """Build the manifest for ``windows`` and read each segment's range and prompt."""
+        """Build the manifest for ``windows`` and read each segment's range and task."""
         self._windows = _contiguous(windows)
         entry = self._entry()
         starts = observation_starts(entry, self._contract, self._segments)
@@ -253,7 +253,7 @@ def _contiguous(windows: Mapping[str, Sequence[int]]) -> dict[str, tuple[int, in
 
 
 def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None]) -> dict[str, _Episode]:
-    """Each segment's episode number, first frame's index value and prompt, by segment id.
+    """Each segment's episode number, first frame's index value and task, by segment id.
 
     ``observed`` holds the segments to number, with the index value at which
     every observation stream has data. The first frame is the first tick at or
@@ -271,15 +271,15 @@ def _read_episodes(entry, index: str, fps: int, observed: dict[str, int | None])
             continue  # no data on the index timeline: no samples either
         warm = observed[segment]
         first = start if warm is None else start - (start - warm) // step * step
-        episodes[segment] = _Episode(len(episodes), first, _prompt(text))
+        episodes[segment] = _Episode(len(episodes), first, _task(text))
     return episodes
 
 
-def _prompt(text: Any) -> str:
-    """The operator prompt in an rrd's ``rosbag2`` metadata property, or ""."""
+def _task(text: Any) -> str:
+    """The recorded task in an rrd's ``rosbag2`` metadata property, or ""."""
     if isinstance(text, list):
         text = text[0] if text else None
     if not text:
         return ""
     custom = (yaml.safe_load(text) or {}).get("custom_data") or {}
-    return str(custom.get(PROMPT_KEY, "")) if isinstance(custom, dict) else ""
+    return str(custom.get(TASK_KEY, "")) if isinstance(custom, dict) else ""

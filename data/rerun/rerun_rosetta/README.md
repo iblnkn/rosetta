@@ -118,7 +118,7 @@ rosetta-lerobot-train --rosetta.reader=rerun --rosetta.contract=contract.yaml \
     --policy.type=act --policy.push_to_hub=false --output_dir=outputs/act
 ```
 
-Each episode's task is the operator prompt the recorder stores in the bag's
+Each episode's task is the one the recorder stores in the bag's
 `custom_data`, which the `.rrd` keeps in its `rosbag2` property. Run
 `write_stats_layer` first: the reader takes its stats from that layer.
 [Train without porting](https://iblnkn.github.io/rosetta/how-to/train-without-porting.html)
@@ -162,7 +162,7 @@ layer.
 - With `ros2` recordings, record without `--max-bag-size`: each file of a
   split bag gets its own recording id and registers as its own episode.
 - `ContractFrames` samples carry no episode markers or `task` strings.
-  `RerunReader` adds the task from each episode's recorded prompt, and refuses
+  `RerunReader` adds the task recorded with each episode, and refuses
   a contract with a `tasks` section: per-frame task topics aren't read yet.
 - The sample grid adds a fixed whole-nanosecond step, so at a frame rate whose
   period isn't a whole number of nanoseconds it drifts from the porter's exact

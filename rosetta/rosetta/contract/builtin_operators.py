@@ -32,7 +32,7 @@ from ..operators import Invertibility, Operator, OperatorContext, register_opera
 
 @register_operator("rad2deg", kind=Invertibility.BIJECTIVE)
 class Rad2DegOperator(Operator):
-    """Radians (ROS) -> degrees (dataset). Inverse: degrees -> radians."""
+    """Radians (robot) -> degrees (dataset). Inverse: degrees -> radians."""
 
     def forward(self, arr: np.ndarray) -> np.ndarray:
         return np.rad2deg(arr)
