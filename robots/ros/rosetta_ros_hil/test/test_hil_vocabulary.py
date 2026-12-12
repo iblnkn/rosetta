@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""ManageHILEpisode declares every reason and outcome the HIL manager produces.
+"""ManageHILEpisode declares every reason and outcome the HIL manager produces, and LabelEpisode the outcomes it takes.
 
 The shared reasons come from Rosetta's node toolkit; ManageHILEpisode must spell
 them the same way, and add its own on top.
 """
 
 from rosetta_interfaces.action import ManageHILEpisode
+from rosetta_interfaces.srv import LabelEpisode
 from rosetta_ros import goals
 from rosetta_ros_hil import hil_episode
 
@@ -41,12 +42,13 @@ def test_every_reason_the_manager_produces_is_declared():
     assert PRODUCED <= _declared("TERMINATION_")
 
 
+OUTCOMES = {hil_episode.OUTCOME_SUCCESS, hil_episode.OUTCOME_FAILURE, hil_episode.OUTCOME_UNLABELED}
+
+
 def test_outcome_vocabulary():
-    assert _declared("OUTCOME_") == {
-        hil_episode.OUTCOME_SUCCESS,
-        hil_episode.OUTCOME_FAILURE,
-        hil_episode.OUTCOME_UNLABELED,
-    }
+    assert _declared("OUTCOME_") == OUTCOMES
+    labels = {getattr(LabelEpisode.Request, n) for n in dir(LabelEpisode.Request) if n.startswith("OUTCOME_")}
+    assert labels == OUTCOMES
 
 
 def test_control_vocabulary():

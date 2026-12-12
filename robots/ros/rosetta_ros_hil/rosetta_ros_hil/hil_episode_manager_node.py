@@ -16,16 +16,17 @@
 r"""
 HILEpisodeManagerNode: Human-in-the-Loop episode orchestrator.
 
-Coordinates robot policy inference, bag recording, reward classification, and
-teleop muxing. Exposes a ManageHILEpisode action for unified episode control.
+Runs one episode at a time behind the ManageHILEpisode action (or the
+~/start_episode service, or a start_episode button):
 
-The node acts as an orchestrator:
-- Action client to policy_runner_node(s) for policy inference (RunPolicy)
-- Action client to episode_recorder_node for bag recording (RecordEpisode)
-- Hands the action topics to the policy or the human (takeover, see
-  :mod:`rosetta_ros_hil.forwarding`)
-- Muxes between reward classifier output and human reward overrides
-- Monitors episode termination conditions (timeout, human stop, reward threshold)
+- Starts the episode recorder, the robot policy and the reward classifier as
+  child action goals, and stops them when the episode ends.
+- Hands each runner output topic to the runner or the human (takeover, see
+  :mod:`rosetta_ros_hil.forwarding`): actions by who has control, rewards by
+  whether a human label holds.
+- Turns teleop event buttons into edges: take over, start, label, end.
+- Ends the episode on a timeout, a reward threshold, a label that ends it, a
+  cancel, or a deactivate.
 
 Usage:
     ros2 launch rosetta_ros_hil hil_launch.py
@@ -40,6 +41,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from typing import Any, Callable, NamedTuple
 
 from action_msgs.srv import CancelGoal
 from rcl_interfaces.msg import ParameterDescriptor
@@ -52,8 +54,7 @@ from std_srvs.srv import SetBool, Trigger
 from rosetta.contract.schema import load_contract
 from rosetta_interfaces.action import ManageHILEpisode, RecordEpisode, RunPolicy
 from rosetta_interfaces.msg import ManageHILEpisodeResult, ManageHILEpisodeStatus
-from rosetta_interfaces.srv import StartHILEpisode
-from rosetta_ros.field_access import resolve_indexed
+from rosetta_interfaces.srv import LabelEpisode, StartHILEpisode
 from rosetta_ros.goals import (
     RESULT_QOS,
     STATUS_QOS,
@@ -65,11 +66,14 @@ from rosetta_ros.goals import (
     send_goal,
 )
 from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
+from rosetta_ros.live import read_events
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
-from rosetta_ros.topics import prefixed_topic, qos_profile_from_dict
-from rosetta_ros_hil.forwarding import CommandForwarder
+from rosetta_ros.topics import qos_profile_from_dict
+from rosetta_ros_hil.forwarding import OutputForwarder
 from rosetta_ros_hil.hil_episode import (
     HIL_EVENT_NAMES,
+    OUTCOME_FAILURE,
+    OUTCOME_SUCCESS,
     OUTCOME_UNLABELED,
     Control,
     EdgeDetector,
@@ -83,6 +87,18 @@ from rosetta_ros_hil.hil_episode import (
 INTERVENTION_QOS = QoSProfile(
     depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
 )
+
+RECORDER = "Episode recorder"
+
+
+class _Child(NamedTuple):
+    """One child goal of an episode."""
+
+    name: str
+    client: Any
+    goal: Any
+    required: bool  # the episode fails without it
+    feedback: Callable | None = None
 
 
 class HILEpisodeManagerNode(RosettaLifecycleNode):
@@ -191,42 +207,30 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         # One episode at a time is enforced by the base work gate, claimed in
         # on_goal, _on_start_episode and _start_episode_from_button.
         self._contract = None
+        self._episode = EpisodeState()
+        self._edges = EdgeDetector()
+        self._warned_events: set[str] = set()  # events whose selector failed, warned about once each
+        self._forwarder: OutputForwarder | None = None
+        # Live recorder message count, fed by _on_recorder_feedback.
+        self._recorder_messages_written = 0
 
         self._policy_client: ActionClient | None = None
         self._reward_client: ActionClient | None = None
         self._recorder_client: ActionClient | None = None
-
         self._action_server: ActionServer | None = None
-
-        self._episode = EpisodeState()
-        self._edges = EdgeDetector()
-        self._bad_selectors: set[str] = set()  # warned about once each
-
-        self._forwarder: CommandForwarder | None = None
-        self._mux_subs: list = []  # reward relay and teleop events
-        self._reward_publishers: dict[str, tuple] = {}  # original_topic -> (msg_cls, publisher)
+        self._cancel_client = None
+        self._events_sub = None
         self._intervention_pub = None
         self._status_pub = None
         self._result_pub = None
-        self._cancel_client = None
-        self._episode_service = None
-        self._end_service = None
-        self._cancel_episode_service = None
-        self._intervention_service = None
-        self._reward_override_service = None
-        self._clear_reward_service = None
-
-        # Child goal handles for the running episode.
-        self._policy_goal_handle = None
-        self._reward_goal_handle = None
-        self._recorder_goal_handle = None
-        # Live recorder message count, fed by _on_recorder_feedback.
-        self._recorder_messages_written = 0
+        self._episode_services: list = []
 
         self.get_logger().info("Node created (unconfigured)")
 
+    # -------------------- Lifecycle --------------------
+
     def setup(self) -> None:
-        """Load contract, create action clients, subscriptions, publishers, and action server.
+        """Load the contract, then create the clients, the forwarder, the interface and the action server.
 
         Every failure raises: the base logs the traceback and routes through
         on_error, which tears down whatever was partially built here.
@@ -234,71 +238,45 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         contract_path = self.get_parameter("contract_path").value
         if not contract_path:
             raise ValueError("contract_path parameter required")
-
         self._contract = load_contract(contract_path)
-
         enable_reward = self.get_parameter("enable_reward_classifier").value
-        policy_remap_prefix = self.get_parameter("policy_remap_prefix").value
-        reward_remap_prefix = self.get_parameter("reward_remap_prefix").value
 
-        policy_action = self.get_parameter("policy_action_name").value
-        self._policy_client = ActionClient(self, RunPolicy, policy_action)
-
-        recorder_action = self.get_parameter("recorder_action_name").value
-        self._recorder_client = ActionClient(self, RecordEpisode, recorder_action)
-
+        self._policy_client = ActionClient(self, RunPolicy, self.get_parameter("policy_action_name").value)
+        self._recorder_client = ActionClient(self, RecordEpisode, self.get_parameter("recorder_action_name").value)
         if enable_reward:
-            reward_action = self.get_parameter("reward_classifier_action_name").value
-            self._reward_client = ActionClient(self, RunPolicy, reward_action)
-
-        # Takeover: the policy's or the human's commands onto the action topics.
-        self._forwarder = CommandForwarder(self, self._contract, policy_remap_prefix, lambda: self._episode.control)
-
-        # Reward publishers, created even without a classifier so human
-        # reward overrides have somewhere to go.
-        # One publisher per reward topic, however many sources share it.
-        reward_channels = {src.channel.topic: src.channel for entry in self._contract.rewards for src in entry.sources}
-        reward_channels = list(reward_channels.values())
-        for ch in reward_channels:
-            pub = self.create_publisher(get_message(ch.type), ch.topic, qos_profile_from_dict(ch.qos))
-            self._reward_publishers[ch.topic] = (get_message(ch.type), pub)
-            self.get_logger().info(f"Reward publisher: {ch.topic}")
-
-        # Reward mux: remapped classifier output -> real reward topic.
-        if enable_reward:
-            for ch in reward_channels:
-                remapped_topic = prefixed_topic(reward_remap_prefix, ch.topic)
-                sub = self.create_subscription(
-                    get_message(ch.type),
-                    remapped_topic,
-                    lambda msg, topic=ch.topic: self._on_reward_classifier_output(msg, topic),
-                    qos_profile_from_dict(ch.qos),
-                )
-                self._mux_subs.append(sub)
-                self.get_logger().info(f"Reward mux: {remapped_topic} -> {ch.topic}")
-
-        if self._contract.teleop and self._contract.teleop.events:
-            events_spec = self._contract.teleop.events
-            msg_cls = get_message(events_spec.channel.type)
-            qos = qos_profile_from_dict(events_spec.channel.qos)
-            sub = self.create_subscription(
-                msg_cls,
-                events_spec.channel.topic,
-                lambda msg: self._on_teleop_events(msg, events_spec),
-                qos,
+            self._reward_client = ActionClient(
+                self, RunPolicy, self.get_parameter("reward_classifier_action_name").value
             )
-            self._mux_subs.append(sub)
-            self.get_logger().info(f"Teleop events: {events_spec.channel.topic}")
-            ignored = ignored_events(events_spec.select)
+
+        self._forwarder = OutputForwarder(
+            self,
+            self._contract,
+            self.get_parameter("policy_remap_prefix").value,
+            lambda: self._episode.control,
+            reward_prefix=self.get_parameter("reward_remap_prefix").value if enable_reward else None,
+            accept_reward=self._episode.accept_classifier_reward,
+        )
+
+        events = self._contract.teleop.events if self._contract.teleop else None
+        if events:
+            self._events_sub = self.create_subscription(
+                get_message(events.channel.type),
+                events.channel.topic,
+                lambda msg: self._on_teleop_events(msg, events),
+                qos_profile_from_dict(events.channel.qos),
+            )
+            self.get_logger().info(f"Teleop events: {events.channel.topic}")
+            ignored = ignored_events(events.select)
             if ignored:
                 self.get_logger().warning(f"Teleop events this manager doesn't act on, ignored: {ignored}")
 
         # A leader arm that torque-tracks the command topic (so101_ros2_node's
         # hil_teacher mode) subscribes to this, so this node needs no
-        # arm-specific service call.
-        # Latched, so a subscriber that starts between episodes (a leader arm,
-        # a dashboard) learns who has control without waiting for a change.
-        self._intervention_pub = self.create_publisher(Int8, "hil_intervention", INTERVENTION_QOS)
+        # arm-specific service call. Latched, so a subscriber that starts
+        # between episodes (a leader arm, a dashboard) learns who has control
+        # without waiting for a change.
+        # Absolute, as the contract that records it names it (contracts/so_101_hil.yaml).
+        self._intervention_pub = self.create_publisher(Int8, "/hil_intervention", INTERVENTION_QOS)
         self._publish_control()
         # Feedback and result for every episode, including service and button
         # starts, which have no action client to send them to.
@@ -307,48 +285,18 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
 
         # Services for callers that cannot use actions. Node-private (~/)
         # names, matching the episode recorder.
-        self._episode_service = self.create_service(
-            StartHILEpisode,
-            "~/start_episode",
-            self._on_start_episode,
-        )
-        # ~/end_episode is the labelled end (the end_success/end_failure
-        # buttons); ~/cancel_episode abandons the take (an action cancel).
-        self._end_service = self.create_service(
-            SetBool,
-            "~/end_episode",
-            self._on_end_episode,
-        )
-        self._cancel_episode_service = self.create_service(
-            Trigger,
-            "~/cancel_episode",
-            self._on_cancel_episode,
-        )
-        self._intervention_service = self.create_service(
-            SetBool,
-            "~/set_intervention",
-            self._on_set_intervention,
-        )
-        self._reward_override_service = self.create_service(
-            SetBool,
-            "~/set_reward_override",
-            self._on_set_reward_override,
-        )
-        self._clear_reward_service = self.create_service(
-            Trigger,
-            "~/clear_reward_override",
-            self._on_clear_reward_override,
-        )
+        self._episode_services = [
+            self.create_service(StartHILEpisode, "~/start_episode", self._on_start_episode),
+            self.create_service(LabelEpisode, "~/label_episode", self._on_label_episode),
+            self.create_service(Trigger, "~/cancel_episode", self._on_cancel_episode),
+            self.create_service(SetBool, "~/set_intervention", self._on_set_intervention),
+        ]
 
         self._action_server = self.create_work_action_server(ManageHILEpisode, "manage_hil_episode", self._execute)
-
         # Client to this server's own cancel service, so ~/cancel_episode can
         # perform a real cancel. Relative name, so it expands through the same
         # node-namespace rules as the action name above.
-        self._cancel_client = self.create_client(
-            CancelGoal,
-            "manage_hil_episode/_action/cancel_goal",
-        )
+        self._cancel_client = self.create_client(CancelGoal, "manage_hil_episode/_action/cancel_goal")
 
         self.get_logger().info(
             f"Configured: robot_type={self._contract.robot_type}, "
@@ -359,124 +307,32 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
 
     def teardown(self) -> None:
         """Destroy everything setup() created. Tolerates partial state."""
-        self._bad_selectors.clear()  # a reconfigure may load a fixed contract
-        for sub in self._mux_subs:
-            self.destroy_subscription(sub)
-        self._mux_subs = []
-
+        self._warned_events.clear()  # a reconfigure may load a fixed contract
         if self._forwarder is not None:
             self._forwarder.destroy()
             self._forwarder = None
-        for _, pub in self._reward_publishers.values():
-            self.destroy_publisher(pub)
-        self._reward_publishers = {}
-
+        if self._events_sub is not None:
+            self.destroy_subscription(self._events_sub)
+            self._events_sub = None
         for attr in ("_policy_client", "_reward_client", "_recorder_client", "_action_server"):
             entity = getattr(self, attr)
             if entity is not None:
                 entity.destroy()
                 setattr(self, attr, None)
-
         for attr in ("_intervention_pub", "_status_pub", "_result_pub"):
             publisher = getattr(self, attr)
             if publisher is not None:
                 self.destroy_publisher(publisher)
                 setattr(self, attr, None)
-
         if self._cancel_client is not None:
             self.destroy_client(self._cancel_client)
             self._cancel_client = None
-
-        for attr in (
-            "_episode_service",
-            "_end_service",
-            "_cancel_episode_service",
-            "_intervention_service",
-            "_reward_override_service",
-            "_clear_reward_service",
-        ):
-            service = getattr(self, attr)
-            if service is not None:
-                self.destroy_service(service)
-                setattr(self, attr, None)
-
+        for service in self._episode_services:
+            self.destroy_service(service)
+        self._episode_services = []
         self._contract = None
 
-    def _on_reward_classifier_output(self, msg, original_topic: str) -> None:
-        """Forward reward classifier output when no human override is active."""
-        if not self._episode.accept_classifier_reward(float(msg.data)):
-            return
-
-        _, pub = self._reward_publishers[original_topic]
-        pub.publish(msg)
-
-    def _on_teleop_events(self, msg, events_spec) -> None:
-        """Dispatch press and release edges of the teleop event buttons.
-
-        Events, as named in the contract's ``select``:
-          is_intervention    teleop has control while held
-          start_episode      start an episode with default_task; ignored if
-                             one is running
-          success / failure  label the episode without ending it; the label
-                             holds until the other button,
-                             ~/clear_reward_override, or the next episode
-          end_success        end the episode, outcome success
-          end_failure        end the episode, outcome failure
-
-        The four label events are ignored when no episode is running, and
-        names outside HIL_EVENT_NAMES always are.
-
-        Edge-triggered because each message reports every button's level, and
-        acting on levels would let unpressed buttons undo pressed ones.
-        """
-        levels = {}
-        for event_name, selector in events_spec.select.items():
-            if event_name not in HIL_EVENT_NAMES:
-                continue
-            try:
-                levels[event_name] = bool(resolve_indexed(msg, selector))
-            except (AttributeError, IndexError, ValueError) as e:
-                # A bad selector is a contract error and fails on every message; say so once.
-                if selector not in self._bad_selectors:
-                    self._bad_selectors.add(selector)
-                    self.get_logger().warning(f"Selector '{selector}' failed: {e} (not repeated)")
-        for event_name, pressed in self._edges.update(levels):
-            if pressed:
-                self._on_event_press(event_name)
-            else:
-                self._on_event_release(event_name)
-
-    def _on_event_press(self, event_name: str) -> None:
-        """Act on a press edge of one teleop event button."""
-        if event_name == "is_intervention":
-            self._set_control(Control.TELEOP)
-            self.get_logger().info("Control: policy -> human (intervention)")
-
-        elif event_name == "start_episode":
-            self._start_episode_from_button()
-
-        elif event_name in ("success", "failure", "end_success", "end_failure") and not self.busy:
-            self.get_logger().info(f"{event_name} ignored: no active episode")
-
-        elif event_name in ("success", "failure"):
-            reward_val = self._label_episode(event_name == "success")
-            self._publish_human_reward(reward_val)
-            self.get_logger().info(f"Human reward override: {reward_val}")
-
-        elif event_name in ("end_success", "end_failure"):
-            reward_val = self._label_episode(event_name == "end_success")
-            # A labelled end, not a cancel: the goal succeeds and the verdict
-            # goes in `outcome`.
-            self.signal_stop(TERMINATION_STOPPED)
-            self._publish_human_reward(reward_val)
-            self.get_logger().info(f"Episode ending, reward={reward_val} ({event_name})")
-
-    def _on_event_release(self, event_name: str) -> None:
-        """Act on a release edge of one teleop event button."""
-        if event_name == "is_intervention":
-            self._set_control(Control.POLICY)
-            self.get_logger().info("Control: human -> policy (intervention released)")
-        # Other events act on press only.
+    # -------------------- The acts: control, label, start --------------------
 
     def _set_control(self, control: Control) -> None:
         """Hand the action topics to ``control`` and announce it on ``hil_intervention``."""
@@ -487,30 +343,40 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         """Publish who has control: 0 policy, 1 human."""
         self.publish_output(self._intervention_pub, Int8(data=0 if self._episode.control == Control.POLICY else 1))
 
-    def _label_episode(self, success: bool) -> float:
-        """Latch the human's verdict on this episode and return its reward value.
+    def _label(self, outcome: str, end: bool) -> tuple[bool, str]:
+        """Latch the human's verdict on the running episode, and with ``end`` end it.
 
-        The reward override and the episode outcome are one act with two
-        representations: the numeric value goes into the recorded reward stream
-        for training, the label goes into the action result so a caller can ask
-        "was that take good?" without knowing what
-        ``human_reward_positive``/``negative`` are set to.
+        The label and the reward are one act with two representations: the
+        numeric value goes into the recorded reward stream for training, and the
+        outcome into the result, so a caller can ask "was that take good?"
+        without knowing what ``human_reward_positive``/``negative`` are set to.
+        ``unlabeled`` retracts the verdict, and classifier rewards flow again.
+        An end is a labelled, deliberate end, not a cancel: the goal succeeds
+        with ``termination_reason`` ``stopped``.
 
         Returns:
-            The reward value that was latched, for publishing.
+            Whether it was done, and the message for the caller or the log.
 
         """
-        param = "human_reward_positive" if success else "human_reward_negative"
-        reward_val = self.get_parameter(param).value
-        self._episode.label(success, reward_val)
-        return reward_val
-
-    def _publish_human_reward(self, reward_val: float) -> None:
-        """Publish a human-overridden reward value to all reward topics."""
-        for _original_topic, (msg_cls, pub) in self._reward_publishers.items():
-            msg = msg_cls()
-            msg.data = reward_val
-            pub.publish(msg)
+        if not self.busy:
+            return False, "No active episode"
+        if outcome == OUTCOME_UNLABELED:
+            self._episode.clear_label()
+            self._forwarder.publish_reward(0.0)  # the recording stops carrying the human's reward
+            message = "Label cleared"
+        elif outcome in (OUTCOME_SUCCESS, OUTCOME_FAILURE):
+            success = outcome == OUTCOME_SUCCESS
+            reward = self.get_parameter("human_reward_positive" if success else "human_reward_negative").value
+            self._episode.label(success, reward)
+            self._forwarder.publish_reward(reward)
+            message = f"Labeled {outcome} (reward {reward})"
+        else:
+            return False, f"Unknown outcome {outcome!r}: expected success, failure or unlabeled"
+        if end:
+            self.signal_stop(TERMINATION_STOPPED)
+            message += ", episode ending"
+        self.get_logger().info(message)
+        return True, message
 
     def _start_episode_from_button(self) -> None:
         """Start an episode from the start_episode button.
@@ -522,34 +388,75 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         if reason is not None:
             self.get_logger().warning(f"Episode button ignored: {reason}")
             return
-
         # Empty task: _run_episode falls back to default_task.
-        threading.Thread(
-            target=self._run_episode_detached,
-            args=("", 0.0, 0.0),
-            daemon=True,
-        ).start()
+        threading.Thread(target=self._run_episode_detached, args=("", 0.0, 0.0), daemon=True).start()
         self.get_logger().info("Episode started via button")
+
+    # -------------------- Teleop events --------------------
+
+    def _on_teleop_events(self, msg, events_spec) -> None:
+        """Act on press and release edges of the teleop event buttons.
+
+        Events, as named in the contract's ``select``:
+          is_intervention    teleop has control while held
+          start_episode      start an episode with default_task; ignored if
+                             one is running
+          success / failure  label the episode without ending it; the label
+                             holds until the other button, an unlabeled
+                             ~/label_episode, or the next episode
+          end_success        end the episode, outcome success
+          end_failure        end the episode, outcome failure
+
+        The four label events are ignored when no episode is running, and
+        names outside HIL_EVENT_NAMES always are.
+
+        Edge-triggered because each message reports every button's level, and
+        acting on levels would let unpressed buttons undo pressed ones.
+        """
+        select = {name: path for name, path in events_spec.select.items() if name in HIL_EVENT_NAMES}
+        errors: dict[str, Exception] = {}
+        levels = read_events({}, msg, select, errors=errors)
+        # A selector that fails is a contract error and fails on every message; say so once.
+        for name in sorted(errors.keys() - self._warned_events):
+            self._warned_events.add(name)
+            self.get_logger().warning(
+                f"Teleop event '{name}': selector '{select[name]}' did not resolve: {errors[name]} (not repeated)"
+            )
+        for name, pressed in self._edges.update(levels):
+            if pressed:
+                self._on_event_press(name)
+            elif name == "is_intervention":
+                self._set_control(Control.POLICY)
+                self.get_logger().info("Control: human -> policy (intervention released)")
+
+    def _on_event_press(self, name: str) -> None:
+        if name == "is_intervention":
+            self._set_control(Control.TELEOP)
+            self.get_logger().info("Control: policy -> human (intervention)")
+        elif name == "start_episode":
+            self._start_episode_from_button()
+        else:
+            outcome = OUTCOME_SUCCESS if name in ("success", "end_success") else OUTCOME_FAILURE
+            done, message = self._label(outcome, end=name.startswith("end_"))
+            if not done:
+                self.get_logger().info(f"{name} ignored: {message}")
+
+    # -------------------- Interface --------------------
 
     # on_goal and on_cancel come from the base.
 
     def _execute(self, goal_handle) -> ManageHILEpisode.Result:
         """Execute a full HIL episode via the action interface."""
-        task = goal_handle.request.task or ""
-        max_duration = goal_handle.request.max_duration_s
-        reward_threshold = goal_handle.request.success_reward_threshold
-
+        request = goal_handle.request
         with self.goal_work(goal_handle) as stop_event:
-            fields = self._run_episode(task, max_duration, reward_threshold, stop_event, goal_handle=goal_handle)
-
-            result = ManageHILEpisode.Result()
-            result.termination_reason = fields["termination_reason"]
-            result.outcome = fields["outcome"]
-            result.message = fields["message"]
-            result.final_reward = fields["final_reward"]
-            result.bag_path = fields["bag_path"]
-            result.messages_written = fields["messages_written"]
-
+            episode = self._run_episode(
+                request.task or "",
+                request.max_duration_s,
+                request.success_reward_threshold,
+                stop_event,
+                goal_handle=goal_handle,
+            )
+            result = copy_fields(episode, ManageHILEpisode.Result())
             # finish_goal re-checks is_cancel_requested, so a cancel that
             # arrives after the feedback loop exits still ends CANCELED, not
             # SUCCEEDED (rcl allows succeed() from CANCELING).
@@ -561,8 +468,8 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
     ) -> StartHILEpisode.Response:
         """Service: start an episode on a background thread and return immediately.
 
-        End it with ~/end_episode or ~/cancel_episode. The result goes to the
-        node log.
+        End it with ~/label_episode or ~/cancel_episode. The result goes to
+        ~/result and the node log.
         """
         # The base claims the slot before returning, so a concurrent start
         # (service or action goal) is rejected; the episode thread releases it.
@@ -575,34 +482,20 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
 
     def _run_episode_detached(self, task: str, max_duration: float, reward_threshold: float) -> None:
         """Thread target for the service/button path: run under the work guard, log the result."""
-        # No goal handle: stop comes from ~/end_episode, ~/cancel_episode, an
+        # No goal handle: stop comes from ~/label_episode, ~/cancel_episode, an
         # end_* button, or deactivate.
         with self.goal_work(None) as stop_event:
-            fields = self._run_episode(task, max_duration, reward_threshold, stop_event)
+            r = self._run_episode(task, max_duration, reward_threshold, stop_event)
             self.get_logger().info(
-                f"Episode finished ({fields['termination_reason']}, outcome {fields['outcome']}): "
-                f"{fields['message']} bag={fields['bag_path']!r} "
-                f"reward={fields['final_reward']} msgs={fields['messages_written']}"
+                f"Episode finished ({r.termination_reason}, outcome {r.outcome}): {r.message} "
+                f"bag={r.bag_path!r} reward={r.final_reward} msgs={r.messages_written}"
             )
 
-    def _on_end_episode(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
-        """Service: end the active episode with a verdict. True = success, False = failure.
-
-        The end_success/end_failure buttons as a service. The goal succeeds
-        with ``termination_reason="stopped"`` and the verdict in ``outcome``.
-        """
-        if not self.busy:
-            response.success = False
-            response.message = "No active episode"
-            return response
-
-        reward_val = self._label_episode(request.data)
-        self.signal_stop(TERMINATION_STOPPED)
-        self._publish_human_reward(reward_val)
-
-        response.success = True
-        response.message = f"Episode ending: {'success' if request.data else 'failure'} (reward {reward_val})"
-        self.get_logger().info(response.message)
+    def _on_label_episode(
+        self, request: LabelEpisode.Request, response: LabelEpisode.Response
+    ) -> LabelEpisode.Response:
+        """Service: label the running episode, and with ``end_episode`` end it (see :meth:`_label`)."""
+        response.accepted, response.message = self._label(request.outcome, request.end_episode)
         return response
 
     def _on_cancel_episode(self, _request, response: Trigger.Response) -> Trigger.Response:
@@ -615,7 +508,7 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         return self.handle_cancel_service(response, self._cancel_client, what="episode")
 
     def _on_set_intervention(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
-        """Service: switch mux between policy (False) and teleop (True).
+        """Service: hand control to teleop (True) or the policy (False).
 
         Works between episodes too, so a person can drive the robot to a start
         pose. An episode starts with the policy in control unless the
@@ -627,37 +520,28 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         self.get_logger().info(response.message)
         return response
 
-    def _on_set_reward_override(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
-        """Service: apply a human reward override. True = positive, False = negative.
+    # -------------------- The episode --------------------
 
-        Labels the episode without ending it, like the success/failure buttons.
-        Refused when no episode is running.
-        """
-        if not self.busy:
-            response.success = False
-            response.message = "No active episode"
-            return response
-        reward_val = self._label_episode(request.data)
-        self._publish_human_reward(reward_val)
-        response.success = True
-        response.message = f"Reward override set to {reward_val}"
-        self.get_logger().info(response.message)
-        return response
-
-    def _on_clear_reward_override(self, _request, response: Trigger.Response) -> Trigger.Response:
-        """Service: release the human reward override, retracting the episode's label.
-
-        Refused when no episode is running.
-        """
-        if not self.busy:
-            response.success = False
-            response.message = "No active episode"
-            return response
-        self._episode.clear_label()
-        response.success = True
-        response.message = "Reward override cleared"
-        self.get_logger().info(response.message)
-        return response
+    def _children(self, task: str) -> list[_Child]:
+        """The child goals this episode starts, in start order. The recorder goes first and stops last."""
+        children = []
+        if self.get_parameter("enable_recording").value:
+            goal = RecordEpisode.Goal(task=task)
+            children.append(
+                _Child(RECORDER, self._recorder_client, goal, required=True, feedback=self._on_recorder_feedback)
+            )
+        else:
+            self.get_logger().info("Recording disabled (enable_recording=false) -- nothing will be saved")
+        if self.get_parameter("manage_policy_lifecycle").value:
+            children.append(_Child("Robot policy", self._policy_client, RunPolicy.Goal(task=task), required=True))
+        else:
+            self.get_logger().info(
+                "manage_policy_lifecycle=false -- assuming a policy is already running "
+                "externally; not sending or canceling a policy goal"
+            )
+        if self.get_parameter("enable_reward_classifier").value:
+            children.append(_Child("Reward classifier", self._reward_client, RunPolicy.Goal(task=task), required=False))
+        return children
 
     def _run_episode(
         self,
@@ -666,7 +550,7 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         reward_threshold: float,
         stop_event: threading.Event,
         goal_handle=None,
-    ) -> dict:
+    ) -> ManageHILEpisodeResult:
         """
         Run one episode; shared by the action, service, and button paths.
 
@@ -675,119 +559,75 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         enables feedback) and None otherwise.
 
         Returns:
-            The result field values, including ``termination_reason`` (how the
-            episode ended) and ``outcome`` (whether the robot did the task).
+            The result, also published on ~/result, including
+            ``termination_reason`` (how the episode ended) and ``outcome``
+            (whether the robot did the task).
 
         """
         # Resolved here so every entry point falls back the same way.
         task = task or self.get_parameter("default_task").value
         if max_duration <= 0.0:
             max_duration = self.get_parameter("default_max_duration_s").value
-
         self.get_logger().info(
             f"Starting episode: task={task!r}, max_duration={max_duration}s, reward_threshold={reward_threshold}"
         )
 
         # A human still holding intervention keeps control: the held button
         # is not a new press, so no edge would hand it back.
-        held = self._edges.is_pressed("is_intervention")
-        self._episode.reset(Control.TELEOP if held else Control.POLICY)
+        self._episode.reset(Control.TELEOP if self._edges.is_pressed("is_intervention") else Control.POLICY)
         self._publish_control()
-
-        enable_reward = self.get_parameter("enable_reward_classifier").value
-        enable_recording = self.get_parameter("enable_recording").value
-        manage_policy = self.get_parameter("manage_policy_lifecycle").value
-        fields = {
-            # Every early return below is a failure to start, so default to error.
-            "termination_reason": TERMINATION_ERROR,
-            "outcome": OUTCOME_UNLABELED,
-            "message": "",
-            "final_reward": 0.0,
-            "bag_path": "",
-            "messages_written": 0,
-        }
-
         self._recorder_messages_written = 0
+
+        # Every early return below is a failure to start, so default to error.
+        result = ManageHILEpisodeResult(termination_reason=TERMINATION_ERROR, outcome=OUTCOME_UNLABELED)
+        started: list[tuple[str, Any]] = []
         try:
-            if enable_recording:
-                recorder_gh = self._send_child_goal(
-                    self._recorder_client,
-                    RecordEpisode.Goal(task=task),
-                    "Episode recorder",
-                    feedback_callback=self._on_recorder_feedback,
-                )
-                if recorder_gh is None:
-                    fields["message"] = "Failed to start episode recorder"
-                    return fields
-                self._recorder_goal_handle = recorder_gh
-            else:
-                self.get_logger().info("Recording disabled (enable_recording=false) -- nothing will be saved")
-
+            for child in self._children(task):
+                if stop_event.is_set():
+                    break
+                handle = self._send_child_goal(child.client, child.goal, child.name, feedback_callback=child.feedback)
+                if handle is not None:
+                    started.append((child.name, handle))
+                elif child.required:
+                    result.message = f"Failed to start {child.name.lower()}"
+                    return result
+                else:
+                    self.get_logger().warning(f"Failed to start {child.name.lower()}, continuing without it")
             if stop_event.is_set():
-                return self._stopped_while_starting(fields)
-            if manage_policy:
-                policy_gh = self._send_child_goal(self._policy_client, RunPolicy.Goal(task=task), "Robot policy")
-                if policy_gh is None:
-                    fields["message"] = "Failed to start robot policy"
-                    self._cancel_child(self._recorder_goal_handle, "Episode recorder")
-                    return fields
-                self._policy_goal_handle = policy_gh
-            else:
-                self.get_logger().info(
-                    "manage_policy_lifecycle=false -- assuming a policy is already running "
-                    "externally; not sending or canceling a policy goal"
-                )
-
-            reward_gh = None
-            # The client exists iff enable_reward (read-only param, set in setup).
-            if stop_event.is_set():
-                return self._stopped_while_starting(fields)
-            if enable_reward:
-                reward_gh = self._send_child_goal(self._reward_client, RunPolicy.Goal(task=task), "Reward classifier")
-                if reward_gh is None:
-                    self.get_logger().warning("Failed to start reward classifier, continuing without it")
-                self._reward_goal_handle = reward_gh
+                # A deactivate holds the one executor thread, so a child's
+                # send_goal can return after it already secured the robot.
+                # Nothing more starts, and the episode doesn't run.
+                result.termination_reason = self.stop_reason or TERMINATION_STOPPED
+                result.message = "Stopped while the episode was starting"
+                return result
 
             reason = self._feedback_loop(goal_handle, max_duration, reward_threshold, stop_event)
-
             self.get_logger().info(f"Episode ending: {reason}")
-            if manage_policy:
-                self._cancel_child(self._policy_goal_handle, "Robot policy")
-            if reward_gh is not None:
-                self._cancel_child(self._reward_goal_handle, "Reward classifier")
+            recorded = self._stop_children(started)
 
-            recorder_result = self._stop_recorder()
-
-            _, final_reward, outcome = self._episode.snapshot()
-            outcome = resolve_outcome(outcome, reason)
-
-            fields["termination_reason"] = reason
-            fields["outcome"] = outcome
-            fields["final_reward"] = final_reward
+            _, result.final_reward, outcome = self._episode.snapshot()
+            result.termination_reason = reason
+            result.outcome = resolve_outcome(outcome, reason)
             # termination_reason and outcome say what happened. message carries
             # the recorder's own, such as policy topics that recorded nothing.
-            if recorder_result is not None:
-                fields["bag_path"] = recorder_result.bag_path
-                fields["messages_written"] = recorder_result.messages_written
-                if recorder_result.message:
+            if recorded is not None:
+                result.bag_path = recorded.bag_path
+                result.messages_written = recorded.messages_written
+                if recorded.message:
                     # Prefixed: it is the recording's detail, next to HIL's own termination_reason.
-                    fields["message"] = f"recorder: {recorder_result.message}"
-
+                    result.message = f"recorder: {recorded.message}"
         except Exception as e:
             self.get_logger().error(f"Episode error: {e}")
-            fields["termination_reason"] = TERMINATION_ERROR
-            fields["message"] = str(e)
-            self._cancel_all_children()
-
+            result.termination_reason = TERMINATION_ERROR
+            result.message = str(e)
         finally:
-            self._policy_goal_handle = None
-            self._reward_goal_handle = None
-            self._recorder_goal_handle = None
-            # Every exit, including the early failure returns above.
-            self.publish_output(self._result_pub, ManageHILEpisodeResult(**fields))
+            # On every exit, the children still running are canceled (no-op
+            # when _stop_children already took them), and ~/result hears.
+            self._stop_children(started)
+            self.publish_output(self._result_pub, result)
 
-        self.get_logger().info(f"Episode finished: {fields['message']}")
-        return fields
+        self.get_logger().info(f"Episode finished: {result.message}")
+        return result
 
     def _feedback_loop(
         self,
@@ -800,7 +640,7 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         Run the episode feedback loop until a termination condition is met.
 
         ``stop_event`` is set by an action cancel (including one forwarded by
-        ~/cancel_episode), ~/end_episode, an end_* press, or deactivate.
+        ~/cancel_episode), a label that ends the episode, or deactivate.
         Waiting on it instead of sleeping makes a stop take effect at once
         rather than up to one interval late.
 
@@ -840,18 +680,22 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         # Whoever set the stop event recorded why in stop_reason.
         return self.stop_reason or TERMINATION_STOPPED
 
-    def _stopped_while_starting(self, fields: dict) -> dict:
-        """End an episode that was stopped while its child goals were starting.
+    def _stop_children(self, started: list[tuple[str, Any]]):
+        """Cancel the started children, last started first, and return the recorder's result.
 
-        A deactivate holds the one executor thread, so a child's send_goal can
-        return after the deactivate has already secured the robot. Nothing
-        more starts, and the children already started are canceled.
+        The recorder stops last, so it records the policy to the end. Its
+        ``termination_reason`` is always ``canceled``, whatever ended the
+        episode; the real reason is on the ManageHILEpisode result. Empties
+        ``started``, so a second call does nothing.
         """
-        fields["termination_reason"] = self.stop_reason or TERMINATION_STOPPED
-        fields["message"] = "Stopped while the episode was starting"
-        self._cancel_child(self._policy_goal_handle, "Robot policy")
-        self._cancel_child(self._recorder_goal_handle, "Episode recorder")
-        return fields
+        recorded = None
+        while started:
+            name, handle = started.pop()
+            result = self._cancel_child(handle, name)
+            if name == RECORDER and result is not None:
+                recorded = result
+                self.get_logger().info(f"Recorder stopped: {result.messages_written} messages -> {result.bag_path}")
+        return recorded
 
     def _send_child_goal(self, client, goal, name: str, *, feedback_callback=None):
         """Send a goal to a child action server; return the handle or None."""
@@ -880,24 +724,6 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         """Track the recorder's live message count for ManageHILEpisode feedback."""
         # Single int write: GIL-atomic, no lock needed.
         self._recorder_messages_written = fb.feedback.messages_written
-
-    def _stop_recorder(self):
-        """Cancel the recorder and return its result, which carries bag_path.
-
-        So the recorder's ``termination_reason`` is always ``"canceled"``,
-        whatever ended the episode. The real reason is on the ManageHILEpisode
-        result.
-        """
-        result = self._cancel_child(self._recorder_goal_handle, "Episode recorder")
-        if result is not None:
-            self.get_logger().info(f"Recorder stopped: {result.messages_written} messages -> {result.bag_path}")
-        return result
-
-    def _cancel_all_children(self) -> None:
-        """Best-effort cancel of all child action goals (see :meth:`_cancel_child`)."""
-        self._cancel_child(self._policy_goal_handle, "Robot policy")
-        self._cancel_child(self._reward_goal_handle, "Reward classifier")
-        self._cancel_child(self._recorder_goal_handle, "Episode recorder")
 
 
 def main(args=None):

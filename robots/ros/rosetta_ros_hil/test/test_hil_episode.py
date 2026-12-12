@@ -46,6 +46,7 @@ def test_label_blocks_classifier_rewards_until_cleared():
     assert state.accept_classifier_reward(0.2) is False
     assert state.reward == 1.0
     state.clear_label()
+    assert state.reward == 0.0  # the retracted verdict's reward goes with it
     assert state.accept_classifier_reward(0.2) is True
     assert (state.reward, state.labeled) == (0.2, False)
 

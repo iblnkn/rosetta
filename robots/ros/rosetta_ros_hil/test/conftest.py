@@ -46,9 +46,19 @@ def rclpy_ctx():
     rclpy.try_shutdown()
 
 
+class RecordingForwarder:
+    """Stands in for the OutputForwarder setup() would create: records the human rewards published."""
+
+    def __init__(self):
+        self.rewards = []
+
+    def publish_reward(self, value):
+        self.rewards.append(value)
+
+
 @pytest.fixture
 def make_node(rclpy_ctx):
-    """Build HILEpisodeManagerNodes with the ~/status, ~/result and hil_intervention publishers setup() would create.
+    """Build HILEpisodeManagerNodes with the publishers and forwarder setup() would create.
 
     No contract is loaded; each node is destroyed after the test.
     """
@@ -59,6 +69,7 @@ def make_node(rclpy_ctx):
         node._status_pub = FakePublisher(ManageHILEpisodeStatus)
         node._result_pub = FakePublisher(ManageHILEpisodeResult)
         node._intervention_pub = FakePublisher(Int8)
+        node._forwarder = RecordingForwarder()
         nodes.append(node)
         return node
 
@@ -82,5 +93,4 @@ def child_tasks(node, monkeypatch):
         lambda _c, goal, *a, **k: tasks.append(goal.task) or SimpleNamespace(accepted=True),
     )
     monkeypatch.setattr(node, "_cancel_child", lambda *a, **k: None)
-    monkeypatch.setattr(node, "_stop_recorder", lambda: None)
     return tasks

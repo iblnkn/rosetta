@@ -7,6 +7,7 @@ Forthcoming
 * ``policy_runner_node`` sends each action stream's safety command when a
   run ends, however it ends, instead of leaving it to the watchdog. Its
   feedback and ``~/status`` report ``inference_s``.
+* ``live.read_events`` reports why a selector failed in ``errors``, by event.
 * Breaking: ``rosetta.robots.ros2.X`` is ``rosetta_ros.X``, with these modules
   renamed or split:
 
@@ -79,6 +80,8 @@ Forthcoming
   channel is latched. It reads them with core's ``TaskSource``, which warns
   once per topic about a message with no string ``data``. ``~/status`` and ``RunPolicy`` feedback carry the text
   the model last predicted (``language``).
+* ``std_msgs/msg/Int8`` decodes, widened to ``int32`` (the dtype vocabulary
+  has no ``int8``).
 * Depth images decode. On a ``dtype: depth`` key, ``sensor_msgs/Image``
   ``16UC1`` (millimetres) and ``32FC1`` (metres) decode to ``(h, w, 1)``
   float32 metres, on the host. A ``sensor_msgs/CompressedImage`` on a depth

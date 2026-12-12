@@ -87,12 +87,10 @@ does not wait for their results.
 |---|---|---|
 | `manage_hil_episode` | action `rosetta_interfaces/action/ManageHILEpisode` | Runs one episode. Goal `task`, `max_duration_s` (0 uses `default_max_duration_s`), `success_reward_threshold` (0 disables). |
 | `~/start_episode` | service `rosetta_interfaces/srv/StartHILEpisode` | Starts an episode with the goal's fields and returns at once. |
-| `~/end_episode` | service `std_srvs/srv/SetBool` | Ends the episode with a label, `true` success and `false` failure. `termination_reason` is `stopped` and the goal succeeds. Refused with no active episode. |
+| `~/label_episode` | service `rosetta_interfaces/srv/LabelEpisode` | Labels the episode `success` or `failure`, like the `success` and `failure` buttons, or retracts the label and its reward with `unlabeled`, so the reward is 0 until the classifier publishes one. With `end_episode: true` it also ends the episode, like the `end_success` and `end_failure` buttons: `termination_reason` is `stopped` and the goal succeeds. `unlabeled` with `end_episode: true` ends it with no verdict. Refused with no active episode or an unknown outcome. |
 | `~/cancel_episode` | service `std_srvs/srv/Trigger` | Abandons the episode. An action goal ends `CANCELED`. The label stays as it was. Refused with no active episode. |
 | `~/set_intervention` | service `std_srvs/srv/SetBool` | `true` hands control to teleop, `false` to the policy. Works between episodes. |
-| `~/set_reward_override` | service `std_srvs/srv/SetBool` | Labels without ending, like the `success` and `failure` buttons. Refused with no active episode. |
-| `~/clear_reward_override` | service `std_srvs/srv/Trigger` | Retracts the label, so classifier rewards flow again. Refused with no active episode. |
-| `hil_intervention` | topic `std_msgs/msg/Int8` | `0` policy, `1` teleop. Reliable, transient-local, depth 1. Published on every change, between episodes too, and at `feedback_rate_hz` during an episode. |
+| `/hil_intervention` | topic `std_msgs/msg/Int8` | `0` policy, `1` teleop. Reliable, transient-local, depth 1. Published on every change, between episodes too, and at `feedback_rate_hz` during an episode. `contracts/so_101_hil.yaml` records it as the dataset's `intervention` column, the bool LeRobot's HIL datasets flag human-driven frames with. |
 | `~/status` | topic `rosetta_interfaces/msg/ManageHILEpisodeStatus` | The feedback fields at `feedback_rate_hz` during an episode, however it started. |
 | `~/result` | topic `rosetta_interfaces/msg/ManageHILEpisodeResult` | The result fields, once per episode, including one that failed to start. Transient-local, so a late subscriber gets the last one. |
 
@@ -123,7 +121,7 @@ Events are edge-triggered: the manager acts when a button's value changes.
 | `end_success`, `end_failure` | press | Labels the episode and ends it with `stopped`. |
 
 The four label events are ignored when no episode is running. A label holds
-until another label, `~/clear_reward_override`, or the next episode. Event
+until another label, an `unlabeled` `~/label_episode`, or the next episode. Event
 names are open in the contract, so the manager ignores names outside these
 six and logs them as a warning at configure.
 
@@ -134,7 +132,7 @@ the robot did the task.
 
 | `termination_reason` | Cause | Goal status |
 |---|---|---|
-| `stopped` | `~/end_episode`, or an `end_success` or `end_failure` press | `SUCCEEDED` |
+| `stopped` | `~/label_episode` with `end_episode: true`, or an `end_success` or `end_failure` press | `SUCCEEDED` |
 | `timeout` | The episode reached its maximum duration | `SUCCEEDED` |
 | `reward_threshold` | The reward reached `success_reward_threshold`. An unlabeled outcome becomes `success`. | `SUCCEEDED` |
 | `canceled` | An action cancel or `~/cancel_episode` | `CANCELED` |

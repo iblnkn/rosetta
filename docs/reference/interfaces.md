@@ -1,7 +1,7 @@
 # Interfaces
 
 The `rosetta_interfaces` package holds every Rosetta ROS 2 interface: three
-actions, three services and eleven messages. The nodes also use
+actions, four services and eleven messages. The nodes also use
 `std_srvs/srv/Trigger`, `std_srvs/srv/SetBool` and `std_msgs/msg/Int8`. Which
 node serves what is on [Nodes](nodes.md). The `ManageHILEpisode` family belongs to
 the human-in-the-loop manager in
@@ -113,11 +113,18 @@ from a reward of `0.0`.
 | `StartRecording` | `task` string | `accepted` bool, `message` string |
 | `StartPolicy` | `task` string | `accepted` bool, `message` string |
 | `StartHILEpisode` | `task` string, `max_duration_s` float64, `success_reward_threshold` float64 | `accepted` bool, `message` string |
+| `LabelEpisode` | `outcome` string, `end_episode` bool | `accepted` bool, `message` string |
 
-The request fields mean the same as the matching goal fields.
+The start services' request fields mean the same as the matching goal fields.
 `StartRecording` and `StartPolicy` have no duration field, so work they start
 always uses the node's `default_max_duration_s`. `accepted: false` comes with
 the reason in `message`, such as `Rejected: already busy`.
+
+`LabelEpisode` labels the running HIL episode. `outcome` is `success`,
+`failure` or `unlabeled` (the `OUTCOME_*` constants), and `unlabeled` retracts
+a label and its reward, which goes back to 0. With `end_episode` the episode
+also ends, with `termination_reason: stopped`. `accepted: false` means no episode is running or
+the outcome is unknown, with the reason in `message`.
 
 ## Messages
 

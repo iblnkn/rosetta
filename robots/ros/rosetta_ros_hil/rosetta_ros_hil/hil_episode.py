@@ -90,9 +90,10 @@ class EpisodeState:
             self._outcome = OUTCOME_SUCCESS if success else OUTCOME_FAILURE
 
     def clear_label(self) -> None:
-        """Retract the verdict; classifier rewards flow again."""
+        """Retract the verdict and its reward; classifier rewards flow again."""
         with self._lock:
             self._outcome = OUTCOME_UNLABELED
+            self._reward = 0.0
 
     def accept_classifier_reward(self, reward: float) -> bool:
         """Take a classifier reward unless a human label holds. Returns whether it was taken."""

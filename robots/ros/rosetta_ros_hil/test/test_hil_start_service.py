@@ -14,9 +14,7 @@
 
 """~/start_episode runs an episode with the task, time limit and reward threshold it was given."""
 
-from std_srvs.srv import SetBool
-
-from rosetta_interfaces.srv import StartHILEpisode
+from rosetta_interfaces.srv import LabelEpisode, StartHILEpisode
 from rosetta_ros.lifecycle import wait_until
 from rosetta_ros_hil.hil_episode import TERMINATION_REWARD_THRESHOLD, TERMINATION_TIMEOUT
 
@@ -47,5 +45,5 @@ def test_start_ends_the_episode_at_the_requested_reward_threshold(node, child_ta
     _start(node, task="t", success_reward_threshold=0.5)
     # Children start after the episode resets its label, so a label from here on sticks.
     assert wait_until(lambda: child_tasks, timeout=5.0, poll=0.01)
-    node._on_set_reward_override(SetBool.Request(data=True), SetBool.Response())  # reward 1.0
+    node._on_label_episode(LabelEpisode.Request(outcome="success"), LabelEpisode.Response())  # reward 1.0
     assert _result(node).termination_reason == TERMINATION_REWARD_THRESHOLD

@@ -12,16 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""CommandForwarder: whoever has control drives every action topic, once per message."""
+"""OutputForwarder: whoever has control drives every action topic, once per message, and rewards follow the label.
+
+Rewards cross the forwarder through the contract's codec, as commands do. A
+reward channel may carry ``select`` and ``apply`` like any other: the
+classifier's value is read through the spec and a human's is encoded through
+it, so the recorded reward stream is in the contract's units whichever side
+wrote it.
+"""
+
+import math
 
 import pytest
 from forwarder_fakes import STONE, Controls, FakeNode, forwarder
 from geometry_msgs.msg import TwistStamped
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, Float64MultiArray
 
-from rosetta.contract.schema import load_contract
-from rosetta_ros_hil.forwarding import CommandForwarder
+from rosetta.contract.schema import load_contract, parse_contract
+from rosetta_ros_hil.forwarding import OutputForwarder
 from rosetta_ros_hil.hil_episode import Control
 
 ARM = ["shoulder_pan", "shoulder_lift", "elbow", "wrist_pitch", "wrist_roll", "wrist_yaw"]
@@ -112,8 +121,76 @@ def test_teleop_onto_a_shared_topic_is_rejected_and_cleaned_up(tmp_path):
     contract = _load(tmp_path, SHARED_TOPIC + TELEOP_ON_SHARED_TOPIC)
     node = FakeNode()
     with pytest.raises(ValueError, match="exactly one"):
-        CommandForwarder(node, contract, "/hil/policy", Controls())
+        OutputForwarder(node, contract, "/hil/policy", Controls())
     assert node.destroyed == 2  # the /cmd publisher and the /hil/policy/cmd subscription it had made
+
+
+REWARDS = """\
+robot_type: t
+robot_interface: ros2
+fps: 10
+observations:
+  observation.state:
+    channel: {topic: /joint_states, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.a]
+actions:
+  action:
+    channel: {topic: /cmd, type: sensor_msgs/msg/JointState}
+    align: {strategy: hold, timeline: receive}
+    select: [position.a]
+rewards:
+  next.reward:
+    channel: {topic: /reward, type: std_msgs/msg/Float64MultiArray, dtype: float64}
+    align: {strategy: hold, timeline: receive}
+    select: [score]
+    apply: [rad2deg]
+"""
+
+
+@pytest.mark.parametrize("accepted", [True, False], ids=["unlabeled", "labeled"])
+def test_the_classifier_reward_is_read_through_the_spec_and_forwarded_as_is_unless_a_label_holds(accepted):
+    seen = []
+    node, _ = forwarder(
+        parse_contract(REWARDS), reward_prefix="/hil/reward", accept_reward=lambda v: seen.append(v) or accepted
+    )
+    msg = Float64MultiArray(data=[math.pi / 2])  # radians on the wire, degrees in the contract
+    node.deliver("/hil/reward/reward", msg)
+    assert seen == [pytest.approx(90.0)]
+    assert node.published["/reward"] == ([msg] if accepted else [])
+
+
+def test_without_a_classifier_nothing_is_read_and_a_label_still_reaches_the_reward_topic():
+    node = FakeNode()
+    rewards = OutputForwarder(node, parse_contract(REWARDS), "/hil/policy", Controls())
+    assert "/hil/reward/reward" not in node.callbacks
+    rewards.publish_reward(90.0)
+    (msg,) = node.published["/reward"]
+    assert isinstance(msg, Float64MultiArray)
+    assert list(msg.data) == pytest.approx([math.pi / 2])  # encoded through the spec
+
+
+SHARED_REWARD_TOPIC = (
+    REWARDS.split("rewards:", maxsplit=1)[0]
+    + """\
+rewards:
+  next.reward:
+    - channel: {topic: /reward, type: std_msgs/msg/Float64MultiArray, dtype: float64}
+      align: {strategy: hold, timeline: receive}
+      select: [score]
+    - channel: {topic: /reward, type: std_msgs/msg/Float64MultiArray, dtype: float64}
+      align: {strategy: hold, timeline: receive}
+      select: [bonus]
+"""
+)
+
+
+def test_a_reward_topic_shared_by_two_sources_is_rejected():
+    # Each source encodes a message of its own, so a label would reach the
+    # topic as two messages, each with only its own fields set.
+    node = FakeNode()
+    with pytest.raises(ValueError, match="Reward topic '/reward' carries 2 contract sources"):
+        OutputForwarder(node, parse_contract(SHARED_REWARD_TOPIC), "/hil/policy", Controls())
 
 
 TRAJECTORIES = """\

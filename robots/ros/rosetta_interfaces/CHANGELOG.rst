@@ -42,6 +42,10 @@ Forthcoming
 * The package builds no C++ of its own: the compile options and template lint
   comments are gone from ``CMakeLists.txt``. ``StartRecording`` has a header
   comment, and ``package.xml`` says it holds services too.
+* **Added ``LabelEpisode``**, the HIL manager's ``~/label_episode`` service:
+  an ``outcome`` (``success``, ``failure`` or ``unlabeled``) and whether to
+  also end the episode, answered with ``accepted`` and ``message`` as
+  ``StartHILEpisode`` is.
 * ``ManageHILEpisode`` and ``StartHILEpisode``: ``max_duration_s`` 0.0 uses the
   node's ``default_max_duration_s``, not a contract default as the comment said.
 * **Added ``InferenceRequest`` and ``InferenceReply``** for a policy runner
@@ -96,11 +100,14 @@ Forthcoming
   ``RunPolicy`` gained ``TERMINATION_TIMEOUT`` accordingly.
 * Added ``StartPolicy`` so callers that cannot route to the hidden ``_action/*``
   services can start policy inference, matching ``StartRecording``. The
-  ``Start*`` services deliberately take node defaults and carry no duration: a
-  caller that needs per-invocation control sends a goal.
-* ``StartHILEpisode``'s note updated: an episode is ended with a verdict through
-  ``end_episode`` or abandoned through ``cancel_episode``; the single ambiguous
-  ``stop_episode`` service is gone.
+  ``StartRecording`` and ``StartPolicy`` take the node defaults and carry no
+  duration: a caller that needs per-run control sends a goal.
+  ``StartHILEpisode`` mirrors the whole ``ManageHILEpisode`` goal, duration and
+  reward threshold included, since an episode started from a dashboard needs
+  both.
+* ``StartHILEpisode``'s note updated: an episode is ended through
+  ``label_episode`` or abandoned through ``cancel_episode``; the single
+  ambiguous ``stop_episode`` service is gone.
 
 0.2.0 (2026-07-24)
 ------------------

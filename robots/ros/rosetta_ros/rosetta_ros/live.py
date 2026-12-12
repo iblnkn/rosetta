@@ -50,20 +50,27 @@ __all__ = [
 _logger = logging.getLogger(__name__)
 
 
-def read_events(state: Mapping[str, bool], msg: Any, select: Mapping[str, str]) -> dict[str, bool]:
+def read_events(
+    state: Mapping[str, bool],
+    msg: Any,
+    select: Mapping[str, str],
+    *,
+    errors: dict[str, Exception] | None = None,
+) -> dict[str, bool]:
     """Return ``state`` updated by one events message.
 
     Each event's selector resolves through :func:`resolve_indexed`, so Joy
     indices (``buttons.0``) work as well as plain fields. A missing or
     malformed field leaves that event at its last value instead of killing the
-    subscription.
+    subscription, and its error goes in ``errors`` under the event's name.
     """
     updated = dict(state)
     for name, selector in select.items():
         try:
             updated[name] = bool(resolve_indexed(msg, selector))
-        except (AttributeError, IndexError, ValueError):
-            continue
+        except (AttributeError, IndexError, ValueError) as e:
+            if errors is not None:
+                errors[name] = e
     return updated
 
 

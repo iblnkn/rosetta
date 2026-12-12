@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""A node, publisher and control switch that let a CommandForwarder run without rclpy spinning."""
+"""A node, publisher and control switch that let an OutputForwarder run without rclpy spinning."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from ament_index_python.packages import get_package_share_directory
 
-from rosetta_ros_hil.forwarding import CommandForwarder
+from rosetta_ros_hil.forwarding import OutputForwarder
 from rosetta_ros_hil.hil_episode import Control
 
 STONE = Path(get_package_share_directory("rosetta_ros")) / "contracts" / "stone.yaml"
@@ -83,8 +83,8 @@ class Controls:
         return self.now
 
 
-def forwarder(contract):
-    """A CommandForwarder for ``contract`` on a FakeNode; returns the node and its control switch."""
+def forwarder(contract, **kwargs):
+    """An OutputForwarder for ``contract`` on a FakeNode; returns the node and its control switch."""
     node, control = FakeNode(), Controls()
-    CommandForwarder(node, contract, "/hil/policy", control)
+    OutputForwarder(node, contract, "/hil/policy", control, **kwargs)
     return node, control

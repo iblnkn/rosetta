@@ -1,0 +1,13 @@
+# Label the running HIL episode, the hil_episode_manager's ~/label_episode service.
+# The success, failure, end_success and end_failure teleop events do the same.
+# A label latches the outcome and the matching human reward until it changes or
+# the episode ends; while it holds, classifier rewards are ignored.
+string OUTCOME_SUCCESS="success"
+string OUTCOME_FAILURE="failure"
+string OUTCOME_UNLABELED="unlabeled"
+
+string outcome                      # The verdict to latch. "unlabeled" retracts a label, so classifier rewards flow again.
+bool end_episode                    # Also end the episode: the goal succeeds with termination_reason "stopped".
+---
+bool accepted                       # false: no active episode, or an unknown outcome
+string message                      # Rejection reason or confirmation
