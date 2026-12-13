@@ -9,6 +9,9 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* The launch files activate a node once, after its first configure. The
+  activate handler fired on every configure, so a node cleaned up and
+  configured again by hand, to reload its contract, went straight to active.
 * ``policy_runner_node`` sets the result's ``published_actions`` from the
   runner's feedback after the run, on the action result and ``~/result``.
 * A contract ``qos`` ``depth`` outside 0 to 2147483647 is an error at load.

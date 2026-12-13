@@ -41,7 +41,9 @@ fallback for an empty `contract_path` is only reachable with `ros2 run`.
 `episode_recorder_node` and `policy_runner_node` are lifecycle nodes.
 `episode_keyboard_node` is a plain node. Both lifecycle launch files take
 `configure` and `activate` (both default `true`), which drive those
-transitions at start.
+transitions once, at start. Later transitions are the operator's: a node
+deactivated, or cleaned up and configured again, with `ros2 lifecycle set`
+stays inactive until it is activated.
 
 | Transition | Effect |
 |---|---|
