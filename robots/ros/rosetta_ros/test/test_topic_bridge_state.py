@@ -16,13 +16,18 @@
 
 reset_state() clears episode data but keeps latched streams and re-arms the
 ingest warn-once state; missing-stream logs are edge-triggered per stream,
-not per key; warmed_up gates on every observation stream. The decode guard
-itself is core's StreamIngest's (test_ingest_timeline.py); the bridge only forwards.
+not per key, and skip a stream still warming up after a reset; warmed_up
+gates on every observation stream. The decode guard itself is core's
+StreamIngest's (test_ingest_timeline.py); the bridge only forwards.
 """
 
+from dataclasses import replace
+
+import numpy as np
 from bridge_helpers import FakeNode, obs_spec
 from sensor_msgs.msg import JointState
 
+from rosetta.contract.model import Align
 from rosetta.frames.resample import StreamBuffer
 from rosetta_ros.topic_bridge import TopicBridge
 
@@ -93,9 +98,12 @@ def test_shared_key_missing_stream_does_not_flap():
     # Two specs share one key, so missing/recovered state must be per stream:
     # keyed by key, B's data would clear A's flag and the logs flap per tick.
     spec_a, spec_b = _shared_key_specs()
-    bridge, node, (_, buf_b) = _bridge_with_buffers([spec_a, spec_b])
+    spec_a = replace(spec_a, source=replace(spec_a.source, align=Align("drop", "receive")))
+    bridge, node, (buf_a, buf_b) = _bridge_with_buffers([spec_a, spec_b])
 
-    # Only B publishes; A stays silent across several ticks.
+    # A delivered once, long before the clock's 1 s, so drop serves nothing;
+    # B is fresh.
+    buf_a.push(0, np.array([0.5, 1.5]))
     bridge._on_observation(_good_msg(), spec=spec_b, buffer=buf_b, index=1)
     for _ in range(3):
         bridge.sample_frame()
@@ -103,6 +111,24 @@ def test_shared_key_missing_stream_does_not_flap():
     missing = [m for m in node.logger.warnings if "missing" in m]
     assert len(missing) == 1  # A logged missing once, not per tick
     assert "/js_a" in missing[0]
+    assert not any("recovered" in m for m in node.logger.infos)
+
+
+def test_run_start_is_not_a_missing_stream():
+    # reset_state() empties the buffers as each run starts, and the first ticks
+    # sample before the streams deliver again. That is warmup, not a fault.
+    spec_a, spec_b = _shared_key_specs()
+    bridge, node, (buf_a, buf_b) = _bridge_with_buffers([spec_a, spec_b])
+    bridge._on_observation(_good_msg(), spec=spec_a, buffer=buf_a, index=0)
+    bridge._on_observation(_good_msg(), spec=spec_b, buffer=buf_b, index=1)
+
+    bridge.reset_state()
+    bridge.sample_frame()
+    bridge._on_observation(_good_msg(), spec=spec_a, buffer=buf_a, index=0)
+    bridge._on_observation(_good_msg(), spec=spec_b, buffer=buf_b, index=1)
+    bridge.sample_frame()
+
+    assert not any("missing" in m for m in node.logger.warnings)
     assert not any("recovered" in m for m in node.logger.infos)
 
 

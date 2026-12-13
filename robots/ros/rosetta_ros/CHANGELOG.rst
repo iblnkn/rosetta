@@ -9,6 +9,9 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* A node warns at configure about parameters it was given and never
+  declared. A stream is no longer logged missing while it warms up
+  at the start of a run.
 * ``policy_runner_node`` sends each action stream's safety command when a
   run ends, however it ends, instead of leaving it to the watchdog. Its
   feedback and ``~/status`` report ``inference_s``.

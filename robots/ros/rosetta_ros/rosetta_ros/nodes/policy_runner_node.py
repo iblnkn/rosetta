@@ -455,7 +455,9 @@ class PolicyRunnerNode(RosettaLifecycleNode):
             self.publish_output(self._result_pub, copy_fields(result, RunPolicyResult()))
             if goal_handle is not None:
                 finish_goal(goal_handle, result)
-            self.get_logger().info(f"Finished ({result.termination_reason}): {result.message}")
+            self.get_logger().info(
+                f"Finished ({result.termination_reason})" + (f": {result.message}" if result.message else "")
+            )
             return result
 
     def _on_observation_watchdog(self) -> None:

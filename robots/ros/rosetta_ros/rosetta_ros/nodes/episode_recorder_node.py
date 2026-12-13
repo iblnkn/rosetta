@@ -617,7 +617,9 @@ class EpisodeRecorderNode(RosettaLifecycleNode):
             self.publish_output(self._result_pub, copy_fields(result, RecordEpisodeResult()))
             if goal_handle is not None:
                 finish_goal(goal_handle, result)
-            self.get_logger().info(f"Finished ({result.termination_reason}): {result.message}")
+            self.get_logger().info(
+                f"Finished ({result.termination_reason})" + (f": {result.message}" if result.message else "")
+            )
             return result
 
     def _log_topic_summary(self, bag_dir: Path, discovered_topics, elapsed: float, *, warn: bool) -> None:

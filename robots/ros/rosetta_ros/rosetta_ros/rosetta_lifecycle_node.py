@@ -485,7 +485,24 @@ class RosettaLifecycleNode(Node):
             # down whatever setup() partially built.
             self.get_logger().error(f"Configure failed:\n{traceback.format_exc()}")
             return TransitionCallbackReturn.ERROR
+        self._warn_undeclared_parameters()
         return TransitionCallbackReturn.SUCCESS
+
+    def _warn_undeclared_parameters(self) -> None:
+        """Name every parameter given to this node that it never declared.
+
+        rclpy drops those without a word, so a misspelled key or one from an
+        older params file would otherwise look applied. Checked after
+        ``setup()``, which declares the last of them. rclpy has no public
+        view of the overrides a node was given.
+        """
+        unused = sorted(
+            name
+            for name in self._parameter_overrides
+            if not self.has_parameter(name) and not name.startswith("qos_overrides.")
+        )
+        if unused:
+            self.get_logger().warning(f"Ignoring parameters this node doesn't declare: {', '.join(unused)}")
 
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         """Activate publishers, then open work acceptance.

@@ -188,6 +188,10 @@ lerobot-train \
 The checkpoint ends up at
 `outputs/train/act_tutorial/checkpoints/last/pretrained_model`.
 
+`--batch_size=32` needs more than 7 GB of GPU memory, so on an 8 GB GPU the
+run stops with `torch.OutOfMemoryError: CUDA out of memory`. Run it again
+with `--batch_size=8`, which takes about 3.2 GB.
+
 ## 7. Deploy your policy
 
 Stop the policy runner from step 4 with Ctrl+C. Reset the
