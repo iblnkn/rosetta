@@ -451,6 +451,12 @@ class PolicyRunnerNode(RosettaLifecycleNode):
                 self.send_safety_action()
                 feedback_stop.set()
                 feedback_thread.join(timeout=1.0)
+                # The feedback's count, so a client can tell a run that drove
+                # the robot from one that ended before the model answered.
+                try:
+                    result.published_actions = self._runner.feedback().published_actions
+                except Exception:
+                    self.get_logger().error(f"Reading the run's action count failed:\n{traceback.format_exc()}")
 
             self.publish_output(self._result_pub, copy_fields(result, RunPolicyResult()))
             if goal_handle is not None:

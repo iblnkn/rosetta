@@ -14,6 +14,7 @@ string TERMINATION_ERROR="error"
 
 string termination_reason        # Why the run ended (one of the constants above)
 string message                   # Detail when something went wrong; empty otherwise
+uint32 published_actions         # Actions the run published, 0 when it published none
 ---
 # Feedback
 uint32 published_actions         # Total actions published so far

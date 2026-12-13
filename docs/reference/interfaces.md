@@ -68,6 +68,7 @@ Server: `policy_runner_node`, as `/run_policy` by default.
 |---|---|---|
 | `termination_reason` | string | `completed`, `timeout`, `canceled`, `node_deactivated`, `error` |
 | `message` | string | Detail when something went wrong. Empty otherwise. |
+| `published_actions` | uint32 | Actions the run published. Zero for a run that ended before the model answered. |
 
 | Feedback | Type | Meaning |
 |---|---|---|

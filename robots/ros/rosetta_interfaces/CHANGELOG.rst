@@ -4,6 +4,10 @@ Changelog for package rosetta_interfaces
 
 Forthcoming
 -----------
+* The ``RunPolicy`` result and ``RunPolicyResult`` carry ``published_actions``,
+  the actions the run published. A run that ended before the model answered
+  and one that drove the robot could both end ``timeout`` with no message.
+  ``StartRecording`` and ``StartPolicy`` say they have no duration field.
 * ``RunPolicy`` feedback and ``RunPolicyStatus`` carry ``inference_s``, the
   seconds the last inference request took to answer.
 * **Added ``InferenceCapabilities``**, what an inference node's model is and
