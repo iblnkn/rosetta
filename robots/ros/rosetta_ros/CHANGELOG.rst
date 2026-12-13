@@ -9,6 +9,11 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``episode_keyboard_node`` reports a bag ``d`` couldn't delete, whichever
+  answer comes first. ``d`` sends the delete and the stop together. When the
+  recording's result came before the recorder refused the delete, the
+  keyboard took the bag as deleted: it never printed ``Saved``, and a second
+  ``d`` said there was no episode to discard.
 * The launch files activate a node once, after its first configure. The
   activate handler fired on every configure, so a node cleaned up and
   configured again by hand, to reload its contract, went straight to active.
