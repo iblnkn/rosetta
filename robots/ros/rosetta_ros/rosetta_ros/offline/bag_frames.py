@@ -160,6 +160,12 @@ def _build_buffers(
     return entries, routing
 
 
+def _message_count(info: dict[str, Any]) -> int:
+    """metadata.yaml's total message count, 0 when it gives none (hand-written metadata)."""
+    count = info.get("message_count")
+    return count if isinstance(count, int) and not isinstance(count, bool) else 0
+
+
 def _get_bag_time_bounds_ns(reader: rosbag2_py.SequentialReader) -> tuple[int, int]:
     """Get time bounds from bag metadata."""
     metadata = reader.get_metadata()
@@ -190,6 +196,7 @@ class _OpenBag:
     warmup_idxs: list[int]
     task: str
     grid: TickGrid
+    expected_messages: int  # metadata.yaml's message_count, 0 when it gives none
 
 
 def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
@@ -264,6 +271,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
             warmup_idxs=sorted({i for idxs in routing.values() for i in idxs if entries[i][0].key in plan.warmup_keys}),
             task=read_task(meta),
             grid=TickGrid.from_span(start_ns, end_ns, plan.fps),
+            expected_messages=_message_count(info),
         )
     except Exception:
         reader.close()  # a refused port must not leak the bag's file handles
@@ -300,6 +308,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     warmup_buffers = [entries[i][1] for i in warmup_idxs]
     fps, step, start_ns, n_ticks = plan.fps, grid.step_ns, grid.start_ns, grid.n_ticks
 
+    read = 0  # every message, routed or not, to compare with metadata.yaml's count
     tick_idx = 0
     tick_ns = start_ns
     warm = warmed_up(warmup_buffers)  # no routed warmup streams: emit from tick 0
@@ -348,6 +357,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
             # read_next() is deprecated on Lyrical and warns once per message. The send
             # timestamp read_next_ext() also returns isn't used.
             topic, data, bag_ns, _ = reader.read_next_ext()
+            read += 1
 
             # Emit ticks strictly before this message's receive time. The strict
             # comparison keeps a message received exactly at tick t in frame t
@@ -372,6 +382,15 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                     if msg is None:
                         msg = deserialize_message(data, get_message(spec.source.channel.type))
                     ingest.ingest(msg, spec, buffer, i, receive_ns=bag_ns)
+
+        # The grid spans metadata.yaml's duration, so a data file cut short (a
+        # recorder killed mid-write) would drain its missing end as held values.
+        if read < bag.expected_messages:
+            raise RuntimeError(
+                f"bag ends early: read {read} of the {bag.expected_messages} messages its metadata.yaml "
+                f"lists, so its data file is truncated. `ros2 bag reindex` rebuilds metadata.yaml from "
+                f"what the file holds."
+            )
 
         # Drain ticks past the last message.
         while tick_idx < n_ticks:

@@ -9,6 +9,10 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``rosetta_port`` fails an episode whose bag holds fewer messages than its
+  ``metadata.yaml`` lists, as a recorder killed mid-write leaves it. The tick
+  grid spans the recorded duration, so the missing end ported as held
+  values: a half-truncated bag gave a full-length episode, half of it frozen.
 * ``params/inference.yaml`` and ``params/policy_runner.yaml`` hold only
   the parameters their node declares. LeRobot's ``model.*`` and
   ``execution.*``, the chunk runner's ``chunk.*``, ``inference_node`` and

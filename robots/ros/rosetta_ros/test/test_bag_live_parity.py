@@ -33,7 +33,10 @@ Pinned behaviors:
 - a spec whose type is encode-only (no decoder) -> RuntimeError before any
   message is read (porting it could only record zeros);
 - an unstamped message on a header-timeline stream is dropped and a
-  stamped one recovers, same as the live ingest guard.
+  stamped one recovers, same as the live ingest guard;
+- a bag whose data file holds fewer messages than its metadata.yaml lists
+  (truncated) -> RuntimeError, since the grid would drain its missing end as
+  held values.
 """
 
 import dataclasses
@@ -204,6 +207,21 @@ def test_observation_topic_absent_from_bag_raises(tmp_path):
     d = tmp_path / "bag_absent"
     write_bag(d, events)
     with pytest.raises(RuntimeError, match="missing from bag.*observation.env"):
+        list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
+
+
+def test_a_bag_holding_fewer_messages_than_its_metadata_lists_raises(tmp_path):
+    # What a reader sees of a data file cut short: metadata.yaml, written at
+    # record time, lists more messages than the file holds. The grid spans the
+    # recorded duration, so the missing end would port as held values.
+    d = tmp_path / "bag_truncated"
+    write_bag(d, EVENTS)
+    meta = d / "metadata.yaml"
+    text = meta.read_text()
+    listed = f"\n  message_count: {len(EVENTS)}\n"  # the bag's total, not a file's or a topic's
+    assert text.count(listed) == 1
+    meta.write_text(text.replace(listed, f"\n  message_count: {len(EVENTS) + 2}\n"))
+    with pytest.raises(RuntimeError, match=f"read {len(EVENTS)} of the {len(EVENTS) + 2} messages"):
         list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
 
 

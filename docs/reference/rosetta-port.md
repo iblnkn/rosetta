@@ -58,6 +58,9 @@ same entry point.
 - A bag missing an observation topic fails that episode with `observation
   topics missing from bag`. A present observation topic that never yields a
   sample fails it with `no frames emitted`.
+- A bag whose data file holds fewer messages than its `metadata.yaml` lists,
+  as when the recorder was killed mid-write, fails that episode with `bag ends
+  early: read <n> of the <m> messages its metadata.yaml lists`.
 - A bag missing an action, reward, signal, info or teleop topic ports with
   that key zero-filled and a warning: `<bag>: topic <topic> not in bag, <key>
   will be zero-filled`.

@@ -160,6 +160,9 @@ moves on. These fail an episode:
 - An observation topic that never produces a sample, which leaves the episode
   with no frames.
 - A contract type with no decoder.
+- A data file cut short, for example because the recorder was killed:
+  `bag ends early: read <n> of the <m> messages its metadata.yaml lists`.
+  See [Repair a cut-short bag](#repair-a-cut-short-bag).
 
 A missing action, reward or signal topic doesn't fail the episode. The key is
 zero-filled and the porter logs `<bag>: topic <topic> not in bag, <key> will
@@ -175,6 +178,26 @@ When some episodes fail, the port still writes the others, then exits 1 with
 If every episode fails, the port exits non-zero with
 `RuntimeError: All <n> episodes failed to convert`. The dataset directory it
 created is left behind, so delete it before you port again.
+
+## Repair a cut-short bag
+
+`ros2 bag reindex` rebuilds a bag's `metadata.yaml` from what its data file
+holds, so the bag then ports up to where the file ends. It overwrites the
+`custom_data` the recorder stored, the task and the contract included, so
+keep a copy and put that block back:
+
+```bash
+cp <bag_dir>/metadata.yaml <bag_dir>.metadata.yaml
+ros2 bag reindex <bag_dir>
+```
+
+Copy the `custom_data:` block from `<bag_dir>.metadata.yaml` over the
+`custom_data: ~` line in the new `<bag_dir>/metadata.yaml`. The same command
+gives a bag a `metadata.yaml` when it has none, as after a crash before the
+recorder closed the bag. The porter finds bags by their `metadata.yaml`, so
+it skips a bag without one and doesn't count it.
+
+## If a port stops early
 
 A port stopped before it ends, for example with Ctrl+C, prints no
 `Completed` line. It leaves a dataset that loads but holds only the episodes
