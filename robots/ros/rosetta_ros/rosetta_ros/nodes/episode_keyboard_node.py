@@ -139,6 +139,7 @@ class EpisodeKeyboardNode(Node):
         self._discard_goal: bool = False  # d asked the recorder to delete this goal's bag
         self._has_last_bag: bool = False  # a finished recording left a bag; cleared on delete
         self._delete_pending: bool = False
+        self._held_result = None  # a result that came before d's delete was answered
         self._rec_start: float | None = None
 
         self._keys = KeyDecoder()
@@ -317,7 +318,16 @@ class EpisodeKeyboardNode(Node):
             self._discard_goal = False
             self._msg(f"✗  Result exception: {e}")
             return
+        if self._discard_goal and self._delete_pending and result.termination_reason != TERMINATION_ERROR:
+            # d's delete and stop went out together, and the stop answered
+            # first. Whether the bag is gone is the delete's to say: a refused
+            # one keeps it, and _on_delete_done reports it saved then.
+            self._held_result = result
+            return
         discarded, self._discard_goal = self._discard_goal, False
+        self._report_result(result, discarded)
+
+    def _report_result(self, result, discarded: bool) -> None:
         self._has_last_bag = bool(result.bag_path) and not discarded
         if result.termination_reason == TERMINATION_ERROR:
             self._msg(f"✗  Recording failed: {result.message}")
@@ -366,11 +376,16 @@ class EpisodeKeyboardNode(Node):
 
     def _on_delete_done(self, future) -> None:
         self._delete_pending = False
+        held, self._held_result = self._held_result, None
+        if held is not None:
+            self._discard_goal = False  # its result has come: nothing is left to discard
         try:
             resp = future.result()
         except Exception as e:
             self._discard_goal = False
             self._msg(f"✗  Delete exception: {e}")
+            if held is not None:
+                self._report_result(held, discarded=False)
             return
         if resp.success:
             self._has_last_bag = False
@@ -379,6 +394,8 @@ class EpisodeKeyboardNode(Node):
             # The bag stays, so its result reports it saved and d can delete it.
             self._discard_goal = False
             self._msg(f"✗  Delete failed: {resp.message}")
+            if held is not None:
+                self._report_result(held, discarded=False)
 
     def _handle_quit(self) -> None:
         self._msg("\n👋 Shutting down keyboard controller...\n")

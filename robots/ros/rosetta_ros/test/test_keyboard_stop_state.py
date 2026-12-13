@@ -66,6 +66,7 @@ class _FakeRecorder:
         self._closing = False
         self.refuse_cancel = False
         self.refuse_delete = False  # as the recorder does between accepting a goal and opening its bag
+        self.before_delete_answer = lambda: None  # lets a test order the delete's answer after the result
         self.fail_with = ""  # end the next recording in an error with this message
         self.bags = 0
         self.active = ""  # the recording in progress
@@ -117,6 +118,7 @@ class _FakeRecorder:
 
     def _delete(self, _request, response):
         self.delete_calls += 1
+        self.before_delete_answer()
         if self.refuse_delete:
             response.success, response.message = False, "A recording is starting; it has no bag yet"
             return response
@@ -165,6 +167,14 @@ def rig(capsys):
         time.sleep(0.01)
     rig = type("Rig", (), {})()
     rig.recorder, rig.keyboard, rig.wait_for = recorder, keyboard, wait_for
+
+    def wait_until(condition, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            assert time.monotonic() < deadline, "condition never held"
+            time.sleep(0.01)
+
+    rig.wait_until = wait_until
     rig.start = lambda: (keyboard._handle_start(), wait_for("Recording started"))
 
     def start_again():
@@ -246,12 +256,16 @@ def test_a_recording_that_fails_while_being_discarded_still_shows_its_error(rig)
     rig.wait_for("Recording failed: Write failed on /cam: disk full")
 
 
-def test_a_refused_discard_still_reports_the_kept_bag_and_d_deletes_it(rig):
+@pytest.mark.parametrize("result_first", [False, True], ids=["delete-answered-first", "result-first"])
+def test_a_refused_discard_still_reports_the_kept_bag_and_d_deletes_it(rig, result_first):
     # d pressed right after r: the recorder has accepted the goal but has no
     # bag yet, so it refuses the delete. The stop still goes through, and the
-    # bag it keeps must be reported and stay discardable.
+    # bag it keeps must be reported and stay discardable, whichever of the
+    # delete's answer and the recording's result the keyboard gets first.
     rig.start()
     rig.recorder.refuse_delete = True
+    if result_first:
+        rig.recorder.before_delete_answer = lambda: rig.wait_until(lambda: rig.keyboard._goal_handle is None)
     rig.keyboard._handle_discard()
     rig.wait_for("Delete failed: A recording is starting; it has no bag yet")
     rig.wait_for("Saved 5 messages: bags/1")
