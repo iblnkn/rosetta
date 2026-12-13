@@ -17,7 +17,8 @@
 What inference_node relies on: a checkpoint loads from its own config with no
 contract, every request gets a chunk, features may arrive in device memory and
 give the same chunk as on the host, and a feature that doesn't match the
-checkpoint is refused by name.
+checkpoint is refused by name. A request's keys reach the checkpoint under
+the names it was trained to read them by.
 """
 
 import dataclasses
@@ -162,6 +163,71 @@ def test_a_hub_checkpoint_reports_the_contract_stored_in_its_snapshot(checkpoint
     model.setup(Host(pretrained_name_or_path="user/act", **{"model.device": "cpu"}))
     assert model.capabilities().contract == "fps: 30\n"
     model.teardown()
+
+
+@pytest.fixture(scope="module")
+def renamed_checkpoint(tmp_path_factory, checkpoint):
+    """The fixture checkpoint as lerobot-train --rename_map leaves it: inputs under its own names, the map saved."""
+    path = tmp_path_factory.mktemp("renamed")
+    shutil.copytree(checkpoint, path, dirs_exist_ok=True)
+    rename = {"observation.images.top": "observation.images.camera1"}
+    config = json.loads((path / "config.json").read_text())
+    config["input_features"] = {rename.get(k, k): v for k, v in config["input_features"].items()}
+    (path / "config.json").write_text(json.dumps(config))
+    pre = json.loads((path / "policy_preprocessor.json").read_text())
+    for step in pre["steps"]:
+        if step["registry_name"] == "rename_observations_processor":
+            step["config"]["rename_map"] = rename
+    (path / "policy_preprocessor.json").write_text(json.dumps(pre))
+    return path  # ACT's weights don't name its inputs, so they load as they are
+
+
+def test_a_checkpoint_trained_under_other_names_reads_the_runners_keys(model, renamed_checkpoint):
+    # LeRobot 0.7 serves the checkpoint's names and leaves the rename to the
+    # client, so a SmolVLA fine-tuned onto camera1 refused the runner's keys.
+    # Same weights, so the same chunk means each input reached its own slot.
+    expected = model.predict(InferenceRequest("s", "r1", "pick", _features())).actions
+    renamed = LeRobotPolicyModel()
+    renamed.setup(Host(pretrained_name_or_path=str(renamed_checkpoint), **{"model.device": "cpu"}))
+    try:
+        actual = renamed.predict(InferenceRequest("s", "r1", "pick", _features())).actions
+    finally:
+        renamed.teardown()
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+
+
+def test_serving_other_inputs_than_the_checkpoints_is_logged(renamed_checkpoint):
+    # The configure line names the checkpoint's inputs; this names what a run gets.
+    host = Host(pretrained_name_or_path=str(renamed_checkpoint), **{"model.device": "cpu"})
+    model = LeRobotPolicyModel()
+    model.setup(host)
+    features = {**_features(), "observation.images.side": np.zeros((32, 32, 3), np.uint8)}
+    try:
+        model.predict(InferenceRequest("s", "r1", "pick", features))
+        model.predict(InferenceRequest("s", "r2", "pick", features))
+    finally:
+        model.teardown()
+    serving = [msg for level, msg in host.logged if msg.startswith("Serving")]
+    assert serving == [
+        "Serving observation.state (2,), observation.images.top as observation.images.camera1 (32, 32, 3); "
+        "not served: observation.images.side"
+    ]
+
+
+def test_a_key_the_checkpoint_doesnt_take_is_left_out(model):
+    # LeRobot refuses a request whose keys differ from what it serves.
+    features = {**_features(), "observation.images.side": np.zeros((32, 32, 3), np.uint8)}
+    reply = model.predict(InferenceRequest("s", "r1", "pick", features))
+    assert reply.actions.shape == (CHUNK, 2)
+
+
+def test_an_input_act_cant_do_without_is_refused_with_lerobots_reason(model):
+    # ACT takes every input it was trained on; SmolVLA would serve a subset.
+    features = {"observation.state": _features()["observation.state"]}
+    with pytest.raises(ValueError, match="must exactly match policy input_features"):
+        model.predict(InferenceRequest("s", "r1", "pick", features))
+    # The runner served so far stays.
+    assert model.predict(InferenceRequest("s", "r2", "pick", _features())).actions.shape == (CHUNK, 2)
 
 
 def test_text_the_policy_predicts_reaches_the_reply_by_style(model, monkeypatch):
@@ -364,7 +430,7 @@ def test_an_image_of_another_size_is_refused_naming_it(model, as_tensor):
     features = _features(image_shape=(16, 16, 3))
     if as_tensor:
         features = {key: torch.from_numpy(value) for key, value in features.items()}
-    with pytest.raises(ValueError, match="differs from the serving contract: observation.images.top"):
+    with pytest.raises(ValueError, match="shape differs from checkpoint: observation.images.top"):
         model.predict(InferenceRequest("s", "r1", "", features))
 
 

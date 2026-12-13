@@ -4,6 +4,13 @@ Changelog for package lerobot_rosetta
 
 Forthcoming
 -----------
+* The model serves the observations a request carries, at the shapes they
+  arrive in, under the names the checkpoint was trained to read them by: the
+  rename map ``lerobot-train --rename_map`` saved in its preprocessor. A
+  SmolVLA fine-tuned from ``lerobot/smolvla_base`` onto ``camera1`` and
+  ``camera2`` deploys with the cameras the robot has. A key the checkpoint
+  doesn't take is left out, and the model logs what it serves. A request the
+  policy can't take is refused with LeRobot's reason.
 * A relative-action checkpoint whose stored contract groups its state and
   action in another order fails configure: LeRobot adds ``state[i]`` to
   ``action[i]``, so each action group must sit where its state group does.

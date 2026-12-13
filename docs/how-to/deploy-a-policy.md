@@ -25,8 +25,15 @@ ros2 launch rosetta_ros policy_runner_launch.py \
   contract the checkpoint was trained with, as in
   [Use the contract from training](#use-the-contract-from-training).
 - `pretrained_name_or_path` is a local checkpoint directory or a Hugging Face
-  Hub model id. The package params file sets a demo checkpoint, so always pass
-  it too.
+  Hub model id. The package params file leaves it empty, and the inference
+  node fails configure with `pretrained_name_or_path is required` without
+  it.
+
+A checkpoint may read the contract's observations under other names. A
+SmolVLA fine-tuned from `lerobot/smolvla_base` with `--rename_map` reads
+`observation.images.wrist` as `observation.images.camera1`, for example. The
+inference node serves each observation under the name the checkpoint reads
+it by, and leaves out any the checkpoint doesn't take.
 - Add `use_sim_time:=true` for a simulator.
 
 The launch file starts `policy_runner_node` and `inference_node`, then

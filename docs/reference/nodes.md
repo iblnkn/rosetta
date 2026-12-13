@@ -427,9 +427,23 @@ The `lerobot` model declares these at configure, under LeRobot's names.
 | `execution.rtc_horizon` | int | `10` | Queued actions each RTC chunk continues, LeRobot's `rtc.execution_horizon`. Read-only. |
 | `model.language` | bool | `false` | Ask the checkpoint for the text it predicts beside its actions, returned on each reply by style. A checkpoint with no text head fails configure with `Language is enabled but this policy has no text capability.` Read-only. |
 
-The model's inputs come from the checkpoint's `config.json`: one feature per
-`input_features` entry, an image as HWC uint8 RGB at the size it was trained
-on. A request whose feature names or shapes differ is refused by name. The
+The model loads and warms up on the inputs in the checkpoint's `config.json`:
+one feature per `input_features` entry, an image as HWC uint8 RGB at the size
+it was trained on. The first request whose features differ, by name or
+shape, rebuilds LeRobot's runner around the loaded policy to serve them,
+which keeps the weights. Each request key is served under the name the
+checkpoint was trained to read it by: the rename map that
+`lerobot-train --rename_map` saves in the checkpoint's
+`policy_preprocessor.json`. LeRobot 0.7 clears that map when it serves a
+checkpoint and leaves renaming to the client. A key the checkpoint does not
+take is left out. The node logs what it now serves, such as `Serving
+observation.state (6,), observation.images.wrist as
+observation.images.camera1 (480, 480, 3); not served: observation.images.side`.
+Whether an input may be missing, and whether an image may
+be another size, is the policy's rule: SmolVLA takes a subset of its cameras
+at any size, and ACT takes every input at its trained size. A request the
+policy can't take is refused with LeRobot's reason, which names the feature,
+and the run ends before anything moves. The
 model also takes features in device memory. LeRobot's Python log records go
 to the node's logger, so they reach `/rosout` and the launch log.
 
@@ -437,7 +451,10 @@ to the node's logger, so they reach `/rosout` and the launch log.
 
 A checkpoint whose `config.json` has `type: reward_classifier` answers each
 request with one reward instead of a chunk. Its images are scaled to 0 to 1,
-resized to the size it was trained on, and thresholded at 0.5.
+resized to the size it was trained on, and thresholded at 0.5. Each image is
+read under the name its `config.json` gives it. `lerobot-train` saves no
+rename map with a reward classifier, so a classifier trained with
+`--rename_map` takes only contract keys that carry the renamed names.
 
 ## Nodes inside the LeRobot plugins
 
