@@ -135,7 +135,7 @@ def _validate_enum(value: Any, enum_cls: type[EnumT], field_name: str, context: 
 
 def _check_keys(data: dict[str, Any], allowed: frozenset[str] | set[str], ctx: str) -> None:
     """Reject keys not in ``allowed``."""
-    unknown = sorted(k for k in data if k not in allowed)
+    unknown = sorted((k for k in data if k not in allowed), key=str)  # a YAML key may be any scalar
     if unknown:
         raise ContractValidationError(f"Unknown key(s) {unknown} in {ctx}. Allowed: {sorted(allowed)}")
 
@@ -695,29 +695,34 @@ def _parse_teleop(data: Any, actions: tuple[FrameEntry, ...], observations: tupl
     )
 
 
+_YAML_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
 class _StrictYamlLoader(yaml.SafeLoader):
     """SafeLoader that rejects duplicate mapping keys.
 
     PyYAML silently keeps the last value, so a copy-paste slip could drop a
-    whole frame entry. ``<<:`` merge keys still work because
-    ``flatten_mapping`` resolves them before the duplicate scan.
+    whole frame entry. Only the keys a mapping writes itself are scanned,
+    before its ``<<:`` merge keys are resolved, so a key written next to a
+    merge overrides the merged one, as YAML specifies.
     """
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
         if isinstance(node, yaml.MappingNode):
-            self.flatten_mapping(node)
-        seen: set[Any] = set()
-        for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            if isinstance(key, Hashable):
-                if key in seen:
-                    raise yaml.constructor.ConstructorError(
-                        "while constructing a mapping",
-                        node.start_mark,
-                        f"found duplicate key {key!r}",
-                        key_node.start_mark,
-                    )
-                seen.add(key)
+            seen: set[Any] = set()
+            for key_node, _ in node.value:
+                if key_node.tag == _YAML_MERGE_TAG:
+                    continue
+                key = self.construct_object(key_node, deep=deep)
+                if isinstance(key, Hashable):
+                    if key in seen:
+                        raise yaml.constructor.ConstructorError(
+                            "while constructing a mapping",
+                            node.start_mark,
+                            f"found duplicate key {key!r}",
+                            key_node.start_mark,
+                        )
+                    seen.add(key)
         return super().construct_mapping(node, deep)
 
 

@@ -9,6 +9,9 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* A contract ``qos`` ``depth`` outside 0 to 2147483647 is an error at load.
+  rclpy accepted -1 and ``10**12``, and creating the subscription then
+  failed.
 * ``rosetta_port`` names a failed bag once in ``-> FAILED <bag>: ...``. A bag
   too short to hold a frame says how long it is, where it listed no streams
   (``never produced a sample: []``). ``--raw-dir .`` takes the directory's

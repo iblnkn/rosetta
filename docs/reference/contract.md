@@ -140,7 +140,7 @@ the action that was playing as a one-point trajectory, which replaces it.
 | `durability` | `volatile`, `transient_local` | `volatile` |
 | `history` | `keep_last`, `keep_all` | `keep_last` |
 | `liveliness` | `automatic`, `manual_by_topic` | `system_default` |
-| `depth` | integer | `10` |
+| `depth` | integer from 0 to 2147483647. 0 asks for the system default. | `10` |
 
 Values are rclpy's short names, written exactly as shown, in lowercase. The
 loader also accepts rclpy's `system_default` and `unknown` for all four policies, and
