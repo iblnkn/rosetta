@@ -37,7 +37,7 @@ observations:
   observation.images.wrist:
     channel: {topic: /wrist/image, type: sensor_msgs/msg/Image}
     align: {strategy: hold, timeline: receive}
-    apply: [{resize: [16, 16]}]
+    apply: [{resize: [64, 64]}]
   observation.state:
     - channel: {topic: /arm/joint_states, type: sensor_msgs/msg/JointState}
       align: {strategy: hold, timeline: receive}
@@ -166,10 +166,12 @@ def test_a_lerobot_port_gets_the_modality_of_its_embedded_contract(tmp_path):
     contract_path.write_text(CONTRACT)
     writer = LeRobotDatasetWriter()
     writer.open(contract=parse_contract(CONTRACT), repo_id="arm", root=tmp_path / "out", contract_path=contract_path)
+    # 64 px, not smaller: the SVT-AV1 encoder in PyPI's FFmpeg build dies
+    # with a floating-point exception on 16 px frames, taking pytest with it.
     for i in range(3):
         writer.add_frame(
             {
-                "observation.images.wrist": np.full((16, 16, 3), i, np.uint8),
+                "observation.images.wrist": np.full((64, 64, 3), i, np.uint8),
                 "observation.state": np.arange(6, dtype=np.float64) + i,
                 "action": np.array([0.1 * i, 0.2 * i, float(i % 2)]),
                 "is_first": np.array([i == 0]),

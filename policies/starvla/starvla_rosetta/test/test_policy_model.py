@@ -27,6 +27,11 @@ import time
 
 import numpy as np
 import pytest
+
+# The model's client needs websockets, which pixi installs and rosdep can't
+# (see package.xml): docs/installation.md installs it with apt.
+pytest.importorskip("websockets", reason="starvla_rosetta needs websockets")
+
 from fake_server import FakeServer
 
 from rosetta.policies.inference import InferenceRequest
