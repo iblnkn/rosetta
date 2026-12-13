@@ -110,9 +110,9 @@ differently:
 
 - `Device 'cuda' is unavailable on this machine; using 'cpu'`. The machine
   has no usable NVIDIA GPU. The policy runs on the CPU.
-- `No inference node is listening on /inference/request` ends a goal sent
-  before the model finished loading. Wait for the `Loaded` line and send it
-  again.
+- `No capabilities on /inference/capabilities within 5 s: is the model
+  loaded?` ends a goal sent before the model finished loading. Wait for the
+  `Loaded` line and send it again.
 
 In another `pixi shell`, send a goal with the task the bags were
 recorded with:

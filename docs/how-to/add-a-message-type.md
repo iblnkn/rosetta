@@ -58,8 +58,9 @@ What the code has to get right:
   decodes again.
 - `requires_select=True` makes a channel of this type without `select` fail
   at load. Pass it when the codec reads fields by name, as these do.
-- `dtype` is the stream's contract dtype: `float32`, `float64`, `int32`,
-  `int64`, `bool`, `video` or `string`. A channel's own `dtype:` overrides it.
+- `dtype` is the stream's contract dtype: `float16`, `float32`, `float64`,
+  `uint8`, `int32`, `int64`, `bool`, `video`, `depth` or `string`. A
+  channel's own `dtype:` overrides it.
 - `values` in the encoder has already run back through the channel's `apply`
   list, so it holds the values in message units.
 - Give an action type a decoder as well as an encoder. Serving needs only the
@@ -67,8 +68,10 @@ What the code has to get right:
   each bag with `contract streams cannot be decoded for porting` when a
   channel has no decoder.
 - Import message classes inside the function, as `encode_point` does. Rosetta
-  imports codec modules every time a contract loads, and a module that fails
-  to import fails every contract in that environment.
+  imports codec modules on the first contract load in a process, and a module
+  that fails to import fails every contract loaded in that process.
+- A type with no `header`, such as `Point`, provides only the `receive`
+  timeline, so its channel needs `timeline: receive` in its `align`.
 
 ## Register it
 

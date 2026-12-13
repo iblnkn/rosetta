@@ -55,8 +55,10 @@ data. Import your middleware inside the methods, not at module level.
 `connect` opens a live robot for a framework that hosts the run itself (see
 [Connect it to a robot](#connect-it-to-a-robot)). Contract loading never calls
 it, so an interface that only loads contracts raises `NotImplementedError`,
-as `toy` does. Every interface needs the method: a class without it fails to
-load with `TypeError`.
+as `toy` does. Every interface needs the method. A class without it still
+loads contracts, but a framework that opens a live robot through it fails
+with `TypeError: Robot interface 'toy' (ToyInterface) does not implement
+RobotInterface (missing or non-callable: connect).`
 
 ## Register codecs
 
@@ -169,6 +171,7 @@ Running a robot takes more than loading contracts, all of it in your package:
 - A process that hosts a `PolicyRunner` on that bridge.
 - A recorder, and a tool that replays recordings as frame dicts into a
   `DatasetWriter`.
+
 In `rosetta_ros` these are `TopicBridge`, `RosConnection`,
 `policy_runner_node`, `episode_recorder_node` and `rosetta_port`.
 

@@ -167,7 +167,7 @@ hosting it:
 |---|---|
 | `setup(host)` | Declares and reads settings on `host`, a `ModelHost`, then loads the model. Called at configure, and again after a cleanup and configure. |
 | `predict(request)` | Returns an `InferenceReply` for an `InferenceRequest`. Called for one request at a time. Raises for a request it cannot serve. |
-| `capabilities()` | Returns the loaded model's `ModelCapabilities`. Called after `setup`. The host may fill `contract`. |
+| `capabilities()` | Returns the loaded model's `ModelCapabilities`. Called after `setup`. The inference node adds nothing to it. |
 | `reset()` | Clears state kept from earlier requests. Called before the first request of a new session. |
 | `teardown()` | Releases what `setup` loaded. |
 

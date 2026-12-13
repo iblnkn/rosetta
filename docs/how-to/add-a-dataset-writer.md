@@ -20,28 +20,36 @@ calls ending in `save_episode`, then `finalize` once:
 ```python
 # my_writer/writer.py
 import json
+import shutil
 from pathlib import Path
+
+from rosetta.contract.sidecar import CONTRACT_SIDECAR_FILENAME
 
 
 class MyWriter:
     def open(self, *, contract, repo_id, root=None, contract_path=None, embed_contract=True, **opts):
+        if opts:
+            raise ValueError(f"myformat takes no options, got {sorted(opts)}")
         self._out = Path(root or ".") / repo_id
+        self._out.mkdir(parents=True)
+        if embed_contract and contract_path:
+            shutil.copy(contract_path, self._out / CONTRACT_SIDECAR_FILENAME)
         self._episodes = []
         self._frames = []
 
     def add_frame(self, frame):
-        self._frames.append(sorted(frame))
+        self._frames.append(frame)
 
     def save_episode(self):
         self._episodes.append(len(self._frames))
         self._frames = []
+        (self._out / "episodes.json").write_text(json.dumps(self._episodes))
 
     def discard_episode(self):
         self._frames = []
 
     def finalize(self):
-        self._out.mkdir(parents=True, exist_ok=True)
-        (self._out / "episodes.json").write_text(json.dumps(self._episodes))
+        pass
 ```
 
 What the writer has to handle:
@@ -53,11 +61,14 @@ What the writer has to handle:
   `rosetta.contract.specs` gives every key `add_frame` receives.
   `iter_policy_specs(contract)` gives only observations and actions, for a
   format that builds state and action vectors.
-- `opts` always holds `push_to_hub`, `hub_private`, `vcodec` and
-  `streaming_encoding` from the `rosetta_port` command line, plus any of the
-  writer-specific flags that were set. Ignore the ones you don't use.
+- `opts` holds the options given with `--writer-option NAME=VALUE` on the
+  `rosetta_port` command line (see
+  [rosetta_port](../reference/rosetta-port.md)), and is empty without them.
+  Refuse an option the writer doesn't take, so a mistyped one fails instead
+  of being ignored.
 - With `embed_contract` true and a `contract_path`, copy the contract into the
-  output, so a policy trained on it can find its contract later.
+  output as `CONTRACT_SIDECAR_FILENAME` (`rosetta_contract.yaml`), so a policy
+  trained on it can find its contract later.
 - `discard_episode` drops a bag that failed partway. It's also called when
   nothing is buffered.
 - `finalize` isn't called when every bag fails, so don't leave saved episodes
@@ -73,8 +84,10 @@ entry_points={
 },
 ```
 
-Rebuild or reinstall the package after adding the entry point. Check that
-Rosetta finds it:
+Install the package into the Python environment `rosetta_port` runs in,
+and rebuild or reinstall it after adding the entry point. `rosetta_port`
+offers only the formats installed there. Check that Rosetta finds it, with
+the same environment's `python3`:
 
 ```bash
 python3 -c "from rosetta.data.registry import available_dataset_writers; print(available_dataset_writers())"
