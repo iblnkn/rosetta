@@ -481,15 +481,11 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         )
 
     def _run_episode_detached(self, task: str, max_duration: float, reward_threshold: float) -> None:
-        """Thread target for the service/button path: run under the work guard, log the result."""
+        """Thread target for the service/button path: run under the work guard."""
         # No goal handle: stop comes from ~/label_episode, ~/cancel_episode, an
         # end_* button, or deactivate.
         with self.goal_work(None) as stop_event:
-            r = self._run_episode(task, max_duration, reward_threshold, stop_event)
-            self.get_logger().info(
-                f"Episode finished ({r.termination_reason}, outcome {r.outcome}): {r.message} "
-                f"bag={r.bag_path!r} reward={r.final_reward} msgs={r.messages_written}"
-            )
+            self._run_episode(task, max_duration, reward_threshold, stop_event)
 
     def _on_label_episode(
         self, request: LabelEpisode.Request, response: LabelEpisode.Response
@@ -626,7 +622,10 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
             self._stop_children(started)
             self.publish_output(self._result_pub, result)
 
-        self.get_logger().info(f"Episode finished: {result.message}")
+        self.get_logger().info(
+            f"Episode finished ({result.termination_reason}, outcome {result.outcome}): {result.message} "
+            f"bag={result.bag_path!r} reward={result.final_reward} msgs={result.messages_written}"
+        )
         return result
 
     def _feedback_loop(
