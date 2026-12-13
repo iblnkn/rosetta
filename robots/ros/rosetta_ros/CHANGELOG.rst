@@ -9,6 +9,11 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``params/inference.yaml`` and ``params/policy_runner.yaml`` hold only
+  the parameters their node declares. LeRobot's ``model.*`` and
+  ``execution.*``, the chunk runner's ``chunk.*``, ``inference_node`` and
+  ``inference_timeout_s`` take their defaults from the code that declares
+  them, so another model or runner no longer logs them as ignored.
 * ``RosInferenceLink.cancel(session_id)`` ends a session's request waiting
   for its reply, or for an inference node to subscribe, and refuses the
   session's later ones.

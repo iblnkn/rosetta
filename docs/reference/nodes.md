@@ -313,7 +313,8 @@ The `chunk` runner declares these at configure, so `ros2 param list` shows
 them only on a configured node. A value from the launch layers takes effect
 when the runner declares the parameter. The `chunk.*` parameters are the
 action queue's. The reply timeout is the node's `inference_timeout_s`.
-`params/policy_runner.yaml` sets the same values.
+`params/policy_runner.yaml` holds only the node's own parameters. These are
+set in the file passed as `params_file`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -385,7 +386,8 @@ includes. The node has no contract and no robot topics.
 
 Launch arguments: `inference_params_file`, `pretrained_name_or_path`,
 `device`, `use_sim_time`, `log_level`, `configure`, `activate`. `device` sets
-`model.device`.
+`model.device`, which a model reads only if it declares it, as `lerobot`
+does.
 
 | Name | Kind | Type |
 |---|---|---|
@@ -423,7 +425,8 @@ a request being predicted before releasing the model.
 ### LeRobot model parameters
 
 The `lerobot` model declares these at configure, under LeRobot's names.
-`params/inference.yaml` sets the same values.
+`params/inference.yaml` holds only the node's own parameters. These are set
+in the file passed as `inference_params_file`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
