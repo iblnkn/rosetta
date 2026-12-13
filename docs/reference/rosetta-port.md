@@ -59,7 +59,10 @@ same entry point.
   episode.
 - A bag missing an observation topic fails that episode with `observation
   topics missing from bag`. A present observation topic that never yields a
-  sample fails it with `no frames emitted`.
+  sample fails it with `no frames emitted: observation streams never produced
+  a sample: [<keys>]`. A bag that ends before the first tick at which every
+  observation has a sample fails with `no frames emitted: the bag lasts <s> s
+  and ends before a tick at which every observation has a sample`.
 - A bag whose data file holds fewer messages than its `metadata.yaml` lists,
   as when the recorder was killed mid-write, fails that episode with `bag ends
   early: read <n> of the <m> messages its metadata.yaml lists`.

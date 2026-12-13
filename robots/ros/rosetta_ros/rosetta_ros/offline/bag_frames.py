@@ -199,6 +199,7 @@ class _OpenBag:
     task: str
     grid: TickGrid
     expected_messages: int  # metadata.yaml's message_count, 0 when it gives none
+    end_ns: int  # the bag's end, from its metadata
 
 
 def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
@@ -244,7 +245,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
         )
         if undecodable:
             raise RuntimeError(
-                f"{bag_dir.name}: contract streams cannot be decoded for porting: {undecodable}. "
+                f"contract streams cannot be decoded for porting: {undecodable}. "
                 f"Their message types are encode-only (no registered or inline decoder), so the "
                 f"port could only record zeros for them. Register a decoder or set 'decoder:' on "
                 f"the channel."
@@ -260,8 +261,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
         )
         if absent:
             raise RuntimeError(
-                f"{bag_dir.name}: observation topics missing from bag: {absent}. "
-                f"Check the contract topic names against the recording."
+                f"observation topics missing from bag: {absent}. Check the contract topic names against the recording."
             )
 
         start_ns, end_ns = _get_bag_time_bounds_ns(reader)
@@ -274,6 +274,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
             task=read_task(meta),
             grid=TickGrid.from_span(start_ns, end_ns, plan.fps),
             expected_messages=_message_count(info),
+            end_ns=end_ns,
         )
     except Exception:
         reader.close()  # a refused port must not leak the bag's file handles
@@ -408,8 +409,11 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
 
         if emitted == 0:
             stale = [entries[i][0].key for i in warmup_idxs if entries[i][1].last_ts is None]
+            if stale:
+                raise RuntimeError(f"no frames emitted: observation streams never produced a sample: {stale}")
             raise RuntimeError(
-                f"{bag_dir.name}: no frames emitted; observation streams never produced a sample: {stale}"
+                f"no frames emitted: the bag lasts {(bag.end_ns - start_ns) / 1e9:.3f} s and ends before a tick "
+                f"at which every observation has a sample"
             )
         for i in warn_empty:
             if received[i] == 0:

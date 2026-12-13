@@ -9,6 +9,11 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``rosetta_port`` names a failed bag once in ``-> FAILED <bag>: ...``. A bag
+  too short to hold a frame says how long it is, where it listed no streams
+  (``never produced a sample: []``). ``--raw-dir .`` takes the directory's
+  name as the repo ID. It gave an empty one, and wrote the dataset into the
+  root of ``$HF_LEROBOT_HOME``.
 * ``rosetta_port`` reports the frames it zero-filled because a source had no
   sample at the tick, as ``<key> zero-filled at <n> of <m> frames``. It warns
   for an action zero-filled past 1 s of frames and for any key zero at every

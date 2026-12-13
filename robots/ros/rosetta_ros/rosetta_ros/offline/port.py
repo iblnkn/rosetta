@@ -194,7 +194,10 @@ def main():
         args.num_shards is not None and not 0 <= args.shard_index < args.num_shards
     ):
         parser.error("--num-shards and --shard-index go together, with --shard-index from 0 to num_shards - 1")
-    repo_id = args.repo_id or args.raw_dir.name
+    # resolve(): `--raw-dir .` names the directory it is, not an empty repo ID.
+    repo_id = args.repo_id or args.raw_dir.resolve().name
+    if not repo_id:
+        parser.error(f"--raw-dir {args.raw_dir} has no name to use as the repo ID: pass --repo-id")
     try:
         dataset_format = _writer_name(args.dataset_format)
     except ValueError as e:

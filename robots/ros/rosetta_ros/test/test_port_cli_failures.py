@@ -117,6 +117,39 @@ def test_every_bag_is_checked_against_the_contract(tmp_path, contract, writer, m
     ]
 
 
+def test_a_bag_shorter_than_one_frame_says_so(tmp_path, contract, writer, monkeypatch, caplog):
+    # Another topic starts the bag, so tick 0 comes before the observation's
+    # first message and the bag ends before the next tick. The observation
+    # did produce a sample, so naming the streams without one names none.
+    raw = tmp_path / "raw"
+    write_bag(raw / "good", [("/joint_states", 1_000_000_000, joint_state(["j1"], [0.5]))])
+    write_bag(
+        raw / "short",
+        [
+            ("/other", 1_000_000_000, joint_state(["x"], [0.0])),
+            ("/joint_states", 1_018_000_000, joint_state(["j1"], [0.5])),
+        ],
+    )
+
+    with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
+        _main(monkeypatch, "--raw-dir", raw, "--contract", contract)
+
+    # The name is said once, by the line that reports the failure.
+    assert (
+        "  -> FAILED short: no frames emitted: the bag lasts 0.018 s and ends before a tick at which every "
+        "observation has a sample" in caplog.messages
+    )
+
+
+def test_raw_dir_dot_names_the_directory(tmp_path, contract, writer, monkeypatch):
+    write_bag(tmp_path / "my_bags" / "ep0", [("/joint_states", 1_000_000_000, joint_state(["j1"], [0.5]))])
+    monkeypatch.chdir(tmp_path / "my_bags")
+
+    _main(monkeypatch, "--raw-dir", ".", "--contract", contract)
+
+    assert writer.open_kwargs["repo_id"] == "my_bags"
+
+
 def test_a_complete_port_exits_normally(tmp_path, contract, writer, monkeypatch):
     write_bag(tmp_path / "raw" / "good", [("/joint_states", 1_000_000_000, joint_state(["j1"], [0.5]))])
     _main(monkeypatch, "--raw-dir", tmp_path / "raw", "--contract", contract)
