@@ -35,7 +35,7 @@ import argparse
 import logging
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
@@ -47,25 +47,36 @@ from rosetta.frames.recording import EpisodePlan
 from rosetta_ros.offline.bag_frames import find_bag_dirs, iter_bag_frames, read_bag_contract_text
 
 
-def warn_if_contract_mismatch(contract_path: Path, bag_contract: str) -> None:
-    """Heads-up when a bag was recorded with a different contract than --contract.
+def warn_if_contract_mismatch(bag_dir: Path, expected_digest: str) -> None:
+    """Heads-up when ``bag_dir`` was recorded with a different contract than --contract.
 
-    --contract is always the source of truth for decoding; a mismatch only
-    warns, and this check itself must never be why a port fails. A bag with no
-    embedded contract, or an unreadable/unparseable --contract, silently skips
-    the comparison. Compares :func:`~rosetta.contract.sidecar.contract_digest`,
-    so whitespace- or comment-only edits do not warn.
+    ``expected_digest`` is --contract's
+    :func:`~rosetta.contract.sidecar.contract_digest`, so whitespace- or
+    comment-only edits do not warn. --contract is always the source of truth
+    for decoding, so a mismatch only warns, and this check is never why a bag
+    fails: a bag with no embedded contract skips it, and a bag whose metadata
+    can't be read skips it too, then fails when its frames are read.
     """
-    if not bag_contract:
-        return
     try:
-        same = contract_digest(Path(contract_path).read_text()) == contract_digest(bag_contract)
-    except (OSError, yaml.YAMLError):
+        bag_contract = read_bag_contract_text(bag_dir)
+        same = not bag_contract or contract_digest(bag_contract) == expected_digest
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
         return
     if not same:
         logging.warning(
-            "Bag was recorded with a different contract than --contract; using --contract for decoding and embedding."
+            "%s: recorded with a different contract than --contract; using --contract for decoding and embedding.",
+            bag_dir.name,
         )
+
+
+def _episode_frames(bag_dir: Path, plan: EpisodePlan, expected_digest: str) -> Iterator[dict[str, Any]]:
+    """One bag's frames, checked against --contract when the episode starts.
+
+    A generator, so the check and everything the bag raises run inside the
+    writer's per-episode isolation: one bag's damaged metadata fails that bag.
+    """
+    warn_if_contract_mismatch(bag_dir, expected_digest)
+    yield from iter_bag_frames(bag_dir, plan)
 
 
 def port(
@@ -100,11 +111,8 @@ def port(
         logging.warning("No bags to process in this shard")
         return []
 
-    # First bag as a representative sample: all bags in a run are normally
-    # recorded by one recorder config, so one comparison suffices.
-    warn_if_contract_mismatch(contract_path, read_bag_contract_text(bag_dirs[0]))
-
-    episodes = ((bag_dir.name, iter_bag_frames(bag_dir, plan)) for bag_dir in bag_dirs)
+    digest = contract_digest(Path(contract_path).read_text())  # load_contract read it already
+    episodes = ((bag_dir.name, _episode_frames(bag_dir, plan, digest)) for bag_dir in bag_dirs)
     return write_dataset(
         load_dataset_writer(_writer_name(dataset_format)),
         episodes,

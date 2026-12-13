@@ -33,7 +33,8 @@ Completed: 4/4 episodes (0 failed) in 0.6s
 ```
 
 `--contract` decides how every bag is decoded. If a bag was recorded with a
-different contract, the porter logs a warning and uses `--contract` anyway.
+different contract, the porter logs a warning naming the bag and uses
+`--contract` anyway.
 
 ## Check the result
 

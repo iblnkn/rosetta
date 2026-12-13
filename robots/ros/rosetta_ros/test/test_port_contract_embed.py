@@ -12,45 +12,67 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The contract-drift heads-up: a warning, never a failure.
+"""The contract-drift heads-up: a warning per bag, never a failure.
 
-warn_if_contract_mismatch must warn when a bag's embedded contract differs from
---contract without ever failing the port (--contract always wins for decoding).
-That --contract and --no-embed-contract reach the writer is
-test_port_cli_hub_opts's job.
+warn_if_contract_mismatch must warn, naming the bag, when a bag's embedded
+contract differs from --contract, without ever failing the port (--contract
+always wins for decoding). That --contract and --no-embed-contract reach the
+writer is test_port_cli_hub_opts's job. That every bag is checked, and that
+damaged metadata fails only its bag, is test_port_cli_failures's.
 """
 
 import logging
 
 import pytest
+import yaml
 
+from rosetta.contract.sidecar import contract_digest
+from rosetta_ros.bag_metadata import BAG_CONTRACT_KEY, BAG_CUSTOM_DATA_KEY, BAG_METADATA_KEY
 from rosetta_ros.offline.port import warn_if_contract_mismatch
 
+EXPECTED = contract_digest("robot_type: x\n")
 
-def test_different_contract_warns(tmp_path, caplog):
-    contract_path = tmp_path / "contract.yaml"
-    contract_path.write_text("robot_type: x\n")
 
+def _bag(tmp_path, embedded):
+    bag = tmp_path / "ep0"
+    bag.mkdir()
+    custom = {BAG_CONTRACT_KEY: embedded} if embedded else None
+    (bag / "metadata.yaml").write_text(yaml.safe_dump({BAG_METADATA_KEY: {BAG_CUSTOM_DATA_KEY: custom}}))
+    return bag
+
+
+def test_different_contract_warns_naming_the_bag(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
-        warn_if_contract_mismatch(contract_path, "robot_type: y\n")
+        warn_if_contract_mismatch(_bag(tmp_path, "robot_type: y\n"), EXPECTED)
 
-    assert any("different contract" in rec.message for rec in caplog.records)
+    assert caplog.messages == [
+        "ep0: recorded with a different contract than --contract; using --contract for decoding and embedding."
+    ]
 
 
 @pytest.mark.parametrize(
-    ("contract_file", "embedded"),
+    "embedded",
     [
-        ("contract.yaml", "robot_type: x\n"),  # identical
-        ("contract.yaml", "robot_type:   x\n\n"),  # compared as parsed YAML, not text
-        ("contract.yaml", ""),  # plain `ros2 bag record` or embed_contract:=false: nothing to compare
-        ("missing.yaml", "robot_type: x\n"),  # unreadable --contract: skip, never fail the port
+        "robot_type: x\n",  # identical
+        "robot_type:   x\n\n",  # compared as parsed YAML, not text
+        "",  # plain `ros2 bag record` or embed_contract:=false: nothing to compare
+        "robot_type: [\n",  # an embedded contract that doesn't parse: skip, never fail the port
     ],
-    ids=["matching", "whitespace", "no-embedded", "unreadable-path"],
+    ids=["matching", "whitespace", "no-embedded", "unparsable-embedded"],
 )
-def test_no_warning_or_error(tmp_path, caplog, contract_file, embedded):
-    (tmp_path / "contract.yaml").write_text("robot_type: x\n")
+def test_no_warning_or_error(tmp_path, caplog, embedded):
+    with caplog.at_level(logging.WARNING):
+        warn_if_contract_mismatch(_bag(tmp_path, embedded), EXPECTED)
+
+    assert not caplog.records
+
+
+def test_damaged_metadata_is_left_to_the_episode(tmp_path, caplog):
+    bag = tmp_path / "ep0"
+    bag.mkdir()
+    (bag / "metadata.yaml").write_text("rosbag2_bagfile_information: [\n")
 
     with caplog.at_level(logging.WARNING):
-        warn_if_contract_mismatch(tmp_path / contract_file, embedded)
+        warn_if_contract_mismatch(bag, EXPECTED)
 
     assert not caplog.records

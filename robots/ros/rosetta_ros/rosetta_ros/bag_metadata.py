@@ -47,12 +47,19 @@ BAG_GOAL_ID_KEY = "rosetta.goal_id"
 
 
 def read_bag_metadata(bag_dir: Path) -> dict[str, Any]:
-    """Read a bag's metadata.yaml ({} when absent)."""
+    """Read a bag's metadata.yaml ({} when absent).
+
+    Raises ``yaml.YAMLError`` when it isn't YAML and ``ValueError`` when it
+    isn't a mapping, so a damaged file fails its bag by name.
+    """
     meta_path = Path(bag_dir) / "metadata.yaml"
     if not meta_path.exists():
         return {}
     with meta_path.open() as f:
-        return yaml.safe_load(f) or {}
+        meta = yaml.safe_load(f) or {}
+    if not isinstance(meta, dict):
+        raise ValueError(f"{meta_path} is not rosbag2 metadata: it holds a {type(meta).__name__}, not a mapping")
+    return meta
 
 
 def read_custom_field(meta: dict[str, Any], key: str) -> str:

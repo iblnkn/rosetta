@@ -9,6 +9,10 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``rosetta_port`` compares every bag's embedded contract with
+  ``--contract``, not only the first bag's, and the warning names the bag.
+  A ``metadata.yaml`` that isn't YAML, or isn't a mapping, fails its own
+  episode. In the first bag it ended the whole port before any episode.
 * ``rosetta_port`` fails an episode whose bag holds fewer messages than its
   ``metadata.yaml`` lists, as a recorder killed mid-write leaves it. The tick
   grid spans the recorded duration, so the missing end ported as held

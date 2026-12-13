@@ -49,12 +49,14 @@ same entry point.
   to the nanosecond, so the grid does not drift when `1e9 / fps` is not a
   whole number. The last tick is the last one at or before the bag's end.
   Ticks before every observation source has a sample are skipped.
-- When the first bag's embedded contract differs from `--contract` after
-  parsing, the porter logs this warning and carries on:
+- When a bag's embedded contract differs from `--contract` after parsing,
+  the porter logs this warning for that bag and carries on:
 
   ```text
-  Bag was recorded with a different contract than --contract; using --contract for decoding and embedding.
+  <bag>: recorded with a different contract than --contract; using --contract for decoding and embedding.
   ```
+- A bag whose `metadata.yaml` is not YAML, or not a mapping, fails that
+  episode.
 - A bag missing an observation topic fails that episode with `observation
   topics missing from bag`. A present observation topic that never yields a
   sample fails it with `no frames emitted`.

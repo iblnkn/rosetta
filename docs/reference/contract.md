@@ -545,7 +545,7 @@ its `embed_contract` parameter is false. A non-empty task goes under
 `rosetta.task`, and the goal ID of an action-started recording
 under `rosetta.goal_id`.
 
-The porter decodes with `--contract` only. It warns when the first bag's
+The porter decodes with `--contract` only. It warns for each bag whose
 embedded contract differs from `--contract` after parsing, so comments and
 whitespace do not count. It copies `--contract` to
 `meta/rosetta_contract.yaml` in a LeRobot dataset unless
