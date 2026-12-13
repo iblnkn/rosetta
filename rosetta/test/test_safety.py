@@ -61,7 +61,9 @@ def test_zeros_publishes_action_space_zeros_whatever_was_sent(specs):
     assert safety_command(zeros, None).tolist() == [0.0]
 
 
-def test_hold_resends_the_last_command_and_zeros_before_any(specs):
+def test_hold_resends_the_last_command_and_nothing_before_any(specs):
+    # Zeros before the first command would drive a position-controlled arm to
+    # its zero pose whenever a run ends before its first action.
     _, _, hold = specs
     assert safety_command(hold, np.array([0.7])).tolist() == [0.7]
-    assert safety_command(hold, None).tolist() == [0.0]
+    assert safety_command(hold, None) is None

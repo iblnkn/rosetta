@@ -326,7 +326,7 @@ class TopicBridge:
 
         What each stream publishes is core's rule
         (:func:`rosetta.frames.safety.safety_command`): zeros for ``zeros``,
-        the last sent vector for ``hold`` (zeros when nothing was sent since
+        the last sent vector for ``hold`` (nothing when nothing was sent since
         setup or the last ``reset_state``), nothing for ``none``. Inactive
         publishers are skipped. Clearing
         ``_last_action_ns`` disarms the watchdog until a real frame arms it

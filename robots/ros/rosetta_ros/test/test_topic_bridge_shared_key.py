@@ -68,7 +68,7 @@ def test_publish_frame_drops_non_finite_frame_atomically():
     The NaN sits in the second spec's slice, so publishing per spec as it
     encodes would already have commanded /arm_cmd. Nothing may reach the wire,
     the hold cache must not count the frame (a cached NaN would make the hold
-    safety send fail instead of sending zeros), and a later finite frame
+    safety send fail instead of sending nothing), and a later finite frame
     publishes normally.
     """
     specs = [
@@ -79,11 +79,12 @@ def test_publish_frame_drops_non_finite_frame_atomically():
         received = subscribe(bridge, fixture_node, executor, ["/arm_cmd", "/grip_cmd"])
 
         bridge.publish_frame({"action": np.array([1.0, 2.0, np.nan])})
-        bridge.send_safety_action()  # nothing reached the wire to hold: zeros
+        bridge.send_safety_action()  # nothing reached the wire to hold: nothing sent
 
         # Subscriptions are matched and per-publisher order holds, so this
         # sentinel arrives after anything published before it.
         bridge.publish_frame({"action": np.array([4.0, 5.0, 6.0])})
-        assert spin_until(executor, lambda: len(received["/arm_cmd"]) >= 2 and len(received["/grip_cmd"]) >= 2)
-        assert received["/arm_cmd"] == [[0.0, 0.0], [4.0, 5.0]]
-        assert received["/grip_cmd"] == [[0.0], [6.0]]
+        assert spin_until(executor, lambda: received["/arm_cmd"] and received["/grip_cmd"])
+        # The sentinel comes first: the safety send put nothing on the wire.
+        assert received["/arm_cmd"][0] == [4.0, 5.0]
+        assert received["/grip_cmd"][0] == [6.0]

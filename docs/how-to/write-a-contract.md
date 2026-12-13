@@ -199,8 +199,8 @@ a LeRobot run ends, and when the node deactivates.
 | `hold` | The last command sent. | Position-controlled arms. |
 
 Don't put a position-controlled arm on `zeros`. Zero is a pose, and the arm
-will go there. `hold` sends zeros too if the runner hasn't published a
-command yet in that run.
+will go there. `hold` sends nothing if the runner hasn't published a command
+yet in that run, so the arm stays where its controller last put it.
 
 ```yaml
 channel: {topic: /arm_controller/commands, type: std_msgs/msg/Float64MultiArray, safety: hold}

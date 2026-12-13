@@ -295,9 +295,11 @@ def test_reset_state_forgets_previous_episode():
         bridge.reset_state()
         assert not bridge.warmed_up  # buffers cleared: next episode re-warms
 
-        bridge.send_safety_action()  # hold source gone -> zeros, not [1, 2]
-        assert spin_until(executor, lambda: [0.0, 0.0] in received["/arm_cmd"]), received
-        assert received["/arm_cmd"].count([1.0, 2.0]) == 1, received
+        bridge.send_safety_action()  # hold source gone -> nothing, not [1, 2]
+        # Per-publisher order holds, so this arrives after anything sent before it.
+        bridge.publish_frame({"action": np.array([3.0, 4.0])})
+        assert spin_until(executor, lambda: [3.0, 4.0] in received["/arm_cmd"]), received
+        assert received["/arm_cmd"] == [[1.0, 2.0], [3.0, 4.0]], received
 
 
 def test_setup_twice_raises():
