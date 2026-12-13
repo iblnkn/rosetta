@@ -14,6 +14,9 @@ history is in the ``rosetta`` changelog.
   ``execution.*``, the chunk runner's ``chunk.*``, ``inference_node`` and
   ``inference_timeout_s`` take their defaults from the code that declares
   them, so another model or runner no longer logs them as ignored.
+* ``rosetta_port --raw-dir`` follows symlinked directories, so a dataset
+  can gather setups recorded elsewhere. A bag reached by two paths is ported
+  once.
 * ``RosInferenceLink.cancel(session_id)`` ends a session's request waiting
   for its reply, or for an inference node to subscribe, and refuses the
   session's later ones.

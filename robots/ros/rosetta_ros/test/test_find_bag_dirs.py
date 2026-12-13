@@ -66,3 +66,25 @@ def test_shard_index_out_of_range_rejected(tmp_path):
 def test_no_bags_at_all_raises(tmp_path):
     with pytest.raises(RuntimeError, match="No bag directories"):
         find_bag_dirs(tmp_path)
+
+
+def test_symlinked_setup_directories_are_followed(tmp_path):
+    # Gathering setups recorded elsewhere under one --raw-dir, without copying.
+    _make_bags(tmp_path / "elsewhere" / "mujoco", 2)
+    raw = tmp_path / "raw"
+    _make_bags(raw / "gazebo", 1)
+    (raw / "mujoco").symlink_to(tmp_path / "elsewhere" / "mujoco", target_is_directory=True)
+
+    dirs = find_bag_dirs(raw)
+
+    assert [d.relative_to(raw).as_posix() for d in dirs] == ["gazebo/bag_00", "mujoco/bag_00", "mujoco/bag_01"]
+
+
+def test_a_bag_reached_twice_counts_once_and_a_loop_ends(tmp_path):
+    _make_bags(tmp_path / "setup", 1)
+    (tmp_path / "setup" / "again").symlink_to(tmp_path / "setup", target_is_directory=True)  # a loop
+    (tmp_path / "alias").symlink_to(tmp_path / "setup", target_is_directory=True)
+
+    dirs = find_bag_dirs(tmp_path)
+
+    assert [d.relative_to(tmp_path).as_posix() for d in dirs] == ["alias/bag_00"]
