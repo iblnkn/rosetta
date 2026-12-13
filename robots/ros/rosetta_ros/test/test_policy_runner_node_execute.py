@@ -215,6 +215,39 @@ def test_every_run_publishes_the_result_it_returns(node, via_action, run_result)
     assert (published.termination_reason, published.message) == (result.termination_reason, result.message)
 
 
+@pytest.mark.parametrize("via_action", [False, True], ids=["service", "action"])
+@pytest.mark.parametrize("count", [0, 37])
+def test_the_result_says_how_many_actions_the_run_published(node, via_action, count):
+    # Without it a run that ended before the model answered and one that
+    # drove the robot both end `timeout` with no message.
+    class Publishing(FakeRunner):
+        def feedback(self):
+            return RunnerFeedback(published_actions=count)
+
+    node._runner = Publishing()
+    claim(node)
+    result = node._execute(_handle()) if via_action else node._run("pick up cube")
+    (published,) = node._result_pub.published
+    assert result.published_actions == published.published_actions == count
+
+
+def test_a_run_whose_feedback_raises_still_finishes_with_its_result(node, monkeypatch):
+    """The result reads the count from feedback() after the run. A runner bug
+    there is logged, and the goal still ends with the run's reason."""
+
+    class BrokenFeedback(FakeRunner):
+        def feedback(self):
+            raise RuntimeError("runner bug")
+
+    errors: list[str] = []
+    monkeypatch.setattr(node, "get_logger", lambda: SimpleNamespace(error=errors.append, info=lambda *_: None))
+    node._runner = BrokenFeedback()
+    claim(node)
+    result = node._execute(_handle())
+    assert (result.termination_reason, result.published_actions) == ("completed", 0)
+    assert any("Reading the run's action count failed" in e and "runner bug" in e for e in errors)
+
+
 def test_every_run_starts_from_fresh_bridge_state(node):
     """Held observations and the hold cache of the last run never leak into the next one."""
     seen = []

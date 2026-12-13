@@ -64,6 +64,8 @@ _QOS_ENUMS = {
     "liveliness": LivelinessPolicy,
 }
 _ALLOWED_QOS_KEYS = _QOS_ENUMS.keys() | {"depth"}
+QOS_DEPTH_MAX = 2**31 - 1
+"""The deepest history a DDS QoS holds: its depth is a signed 32-bit int. 0 asks for the system default."""
 
 
 def qos_profile_from_dict(d: dict[str, Any] | None) -> QoSProfile:
@@ -105,6 +107,6 @@ def qos_profile_from_dict(d: dict[str, Any] | None) -> QoSProfile:
     depth = d.get("depth", 10)
     if isinstance(depth, float) and depth.is_integer():
         depth = int(depth)
-    if not isinstance(depth, int) or isinstance(depth, bool):
-        raise ValueError(f"Invalid qos depth {depth!r}: must be an integer")
+    if not isinstance(depth, int) or isinstance(depth, bool) or not 0 <= depth <= QOS_DEPTH_MAX:
+        raise ValueError(f"Invalid qos depth {depth!r}: must be an integer from 0 to {QOS_DEPTH_MAX}")
     return QoSProfile(depth=depth, **policies)

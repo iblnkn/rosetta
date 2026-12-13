@@ -72,3 +72,22 @@ def test_the_node_is_activated_after_configuring_but_left_inactive_after_a_deact
         msg=TransitionEvent(start_state=State(label=start), goal_state=State(label="inactive")),
     )
     assert on_inactive.event_handler.matches(event) is activates
+
+
+def test_the_node_is_activated_after_its_first_configure_only():
+    # A cleanup and a manual configure later is the operator's: the node
+    # stays inactive, as after a deactivate.
+    node = _node()
+    _, on_inactive = autostart_handlers(node, _context_with(configure="true", activate="true"))
+    handler = on_inactive.event_handler
+    context = _context_with(configure="true", activate="true")
+    context.register_event_handler(handler)
+    configured = StateTransition(
+        action=node,
+        msg=TransitionEvent(start_state=State(label="configuring"), goal_state=State(label="inactive")),
+    )
+
+    handler.handle(configured, context)
+
+    with pytest.raises(ValueError):  # the launch no longer delivers it a later configure
+        context.unregister_event_handler(handler)

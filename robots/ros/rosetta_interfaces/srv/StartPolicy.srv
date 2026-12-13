@@ -1,4 +1,5 @@
-# Request -- mirrors the RunPolicy goal. The policy runs asynchronously after
+# Request -- the RunPolicy goal's task, without its max_duration_s: the run
+# lasts the node's default_max_duration_s. The policy runs asynchronously after
 # this call returns, with no action goal: monitor via the node's ~/status topic,
 # stop via the cancel_policy service; the result lands on ~/result and in the
 # node log.

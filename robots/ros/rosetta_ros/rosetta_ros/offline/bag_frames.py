@@ -160,6 +160,12 @@ def _build_buffers(
     return entries, routing
 
 
+def _message_count(info: dict[str, Any]) -> int:
+    """metadata.yaml's total message count, 0 when it gives none (hand-written metadata)."""
+    count = info.get("message_count")
+    return count if isinstance(count, int) and not isinstance(count, bool) else 0
+
+
 def _get_bag_time_bounds_ns(reader: rosbag2_py.SequentialReader) -> tuple[int, int]:
     """Get time bounds from bag metadata."""
     metadata = reader.get_metadata()
@@ -174,7 +180,9 @@ def _get_bag_time_bounds_ns(reader: rosbag2_py.SequentialReader) -> tuple[int, i
 # A completed warmup is always logged once. It escalates from info to warning
 # when the skipped tick count exceeds the larger of WARMUP_WARN_SECONDS worth of
 # frames or WARMUP_WARN_FRACTION of the whole bag. A long warmup points at a late
-# sensor, a wrong topic name, or clock skew, all worth a look.
+# sensor, a wrong topic name, or clock skew, all worth a look. An action
+# zero-filled for more than WARMUP_WARN_SECONDS of frames is warned about
+# whatever the bag's length: each of those frames teaches commanding zeros.
 WARMUP_WARN_SECONDS = 1.0
 WARMUP_WARN_FRACTION = 0.1
 
@@ -190,6 +198,8 @@ class _OpenBag:
     warmup_idxs: list[int]
     task: str
     grid: TickGrid
+    expected_messages: int  # metadata.yaml's message_count, 0 when it gives none
+    end_ns: int  # the bag's end, from its metadata
 
 
 def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
@@ -235,7 +245,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
         )
         if undecodable:
             raise RuntimeError(
-                f"{bag_dir.name}: contract streams cannot be decoded for porting: {undecodable}. "
+                f"contract streams cannot be decoded for porting: {undecodable}. "
                 f"Their message types are encode-only (no registered or inline decoder), so the "
                 f"port could only record zeros for them. Register a decoder or set 'decoder:' on "
                 f"the channel."
@@ -251,8 +261,7 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
         )
         if absent:
             raise RuntimeError(
-                f"{bag_dir.name}: observation topics missing from bag: {absent}. "
-                f"Check the contract topic names against the recording."
+                f"observation topics missing from bag: {absent}. Check the contract topic names against the recording."
             )
 
         start_ns, end_ns = _get_bag_time_bounds_ns(reader)
@@ -264,6 +273,8 @@ def _open_and_validate(bag_dir: Path, plan: EpisodePlan) -> _OpenBag:
             warmup_idxs=sorted({i for idxs in routing.values() for i in idxs if entries[i][0].key in plan.warmup_keys}),
             task=read_task(meta),
             grid=TickGrid.from_span(start_ns, end_ns, plan.fps),
+            expected_messages=_message_count(info),
+            end_ns=end_ns,
         )
     except Exception:
         reader.close()  # a refused port must not leak the bag's file handles
@@ -300,6 +311,8 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     warmup_buffers = [entries[i][1] for i in warmup_idxs]
     fps, step, start_ns, n_ticks = plan.fps, grid.step_ns, grid.start_ns, grid.n_ticks
 
+    read = 0  # every message, routed or not, to compare with metadata.yaml's count
+    filled = [0] * len(entries)  # frames each entry had no sample at, so assembly zero-filled it
     tick_idx = 0
     tick_ns = start_ns
     warm = warmed_up(warmup_buffers)  # no routed warmup streams: emit from tick 0
@@ -339,6 +352,9 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
             skipped += 1
             return None
         values = [buffer.sample(tick_ns) for _, buffer in entries]
+        for i, value in enumerate(values):
+            if value is None:
+                filled[i] += 1
         frame = episode_frame(values, layout, first=emitted == 0, last=tick_idx == n_ticks - 1, task=task.task)
         emitted += 1
         return frame
@@ -348,6 +364,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
             # read_next() is deprecated on Lyrical and warns once per message. The send
             # timestamp read_next_ext() also returns isn't used.
             topic, data, bag_ns, _ = reader.read_next_ext()
+            read += 1
 
             # Emit ticks strictly before this message's receive time. The strict
             # comparison keeps a message received exactly at tick t in frame t
@@ -373,6 +390,15 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                         msg = deserialize_message(data, get_message(spec.source.channel.type))
                     ingest.ingest(msg, spec, buffer, i, receive_ns=bag_ns)
 
+        # The grid spans metadata.yaml's duration, so a data file cut short (a
+        # recorder killed mid-write) would drain its missing end as held values.
+        if read < bag.expected_messages:
+            raise RuntimeError(
+                f"bag ends early: read {read} of the {bag.expected_messages} messages its metadata.yaml "
+                f"lists, so its data file is truncated. `ros2 bag reindex` rebuilds metadata.yaml from "
+                f"what the file holds."
+            )
+
         # Drain ticks past the last message.
         while tick_idx < n_ticks:
             frame = _try_emit()
@@ -383,8 +409,11 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
 
         if emitted == 0:
             stale = [entries[i][0].key for i in warmup_idxs if entries[i][1].last_ts is None]
+            if stale:
+                raise RuntimeError(f"no frames emitted: observation streams never produced a sample: {stale}")
             raise RuntimeError(
-                f"{bag_dir.name}: no frames emitted; observation streams never produced a sample: {stale}"
+                f"no frames emitted: the bag lasts {(bag.end_ns - start_ns) / 1e9:.3f} s and ends before a tick "
+                f"at which every observation has a sample"
             )
         for i in warn_empty:
             if received[i] == 0:
@@ -392,6 +421,28 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                 logging.warning(
                     "%s: %s has no messages, %s is all zeros", bag_dir.name, spec.source.channel.topic, spec.key
                 )
+        # A topic that did deliver can still leave ticks without a sample: an
+        # action before its first command, or messages the decoder dropped or
+        # an asof tolerance never matched. A long run of zero actions trains a
+        # policy to command zeros, and a key zero at every frame is never data.
+        for i in sorted(routed):
+            if not received[i] or not filled[i]:
+                continue
+            spec = entries[i][0]
+            if filled[i] == emitted or (spec.key in plan.warn_empty_keys and filled[i] > fps * WARMUP_WARN_SECONDS):
+                log = logging.warning
+            elif spec.key in plan.warn_empty_keys:
+                log = logging.info
+            else:
+                continue
+            log(
+                "%s: %s zero-filled at %d of %d frames: no sample from %s at those ticks",
+                bag_dir.name,
+                spec.key,
+                filled[i],
+                emitted,
+                spec.source.channel.topic,
+            )
     finally:
         # Generator: this runs on normal completion, on an exception, and on
         # GeneratorExit when a consumer abandons the iteration early. The

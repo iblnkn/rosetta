@@ -41,7 +41,9 @@ fallback for an empty `contract_path` is only reachable with `ros2 run`.
 `episode_recorder_node` and `policy_runner_node` are lifecycle nodes.
 `episode_keyboard_node` is a plain node. Both lifecycle launch files take
 `configure` and `activate` (both default `true`), which drive those
-transitions at start.
+transitions once, at start. Later transitions are the operator's: a node
+deactivated, or cleaned up and configured again, with `ros2 lifecycle set`
+stays inactive until it is activated.
 
 | Transition | Effect |
 |---|---|
@@ -413,7 +415,9 @@ Configure loads the model and warms it up. The node predicts on its own
 thread, one request at a time. A request that arrives while the model is busy
 replaces any request still waiting, and the one it replaces is answered at
 once with the error `superseded by request <id> before the model took it`. A
-request from a new session (one run of a runner) resets the model first. A
+request from a new session (one run of a runner) resets the model first, so
+an inference node serves one runner at a time. Two runners sharing one reset
+the model on alternate requests and replace each other's waiting requests. A
 request that arrives while the node is not active, or whose prediction
 finishes after the node was deactivated, is answered with the error `the
 inference node is <state>, not active`, so the run ends at once rather than

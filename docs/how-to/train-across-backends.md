@@ -62,7 +62,8 @@ ros2 run rosetta_ros rosetta_port \
 
 `--raw-dir` is searched recursively, so every bag under `gazebo/` and
 `mujoco/` becomes an episode. Episodes are numbered in sorted path order, so
-the Gazebo episodes come first. A bag that fails to port gets no number, and
+the Gazebo episodes come first. A sharded port numbers them differently (see
+[Port in parallel](prepare-a-dataset.md#port-in-parallel)). A bag that fails to port gets no number, and
 the bags after it move up one. With three Gazebo bags and two MuJoCo bags,
 the port ends with:
 

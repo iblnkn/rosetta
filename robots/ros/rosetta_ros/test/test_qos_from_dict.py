@@ -67,6 +67,9 @@ def test_valid_mappings(d, expected):
         ({"durability": "transient-local"}, "Invalid qos durability"),
         ({"depth": "ten"}, "Invalid qos depth"),
         ({"depth": "10"}, "Invalid qos depth"),
+        # Past what DDS holds: rclpy accepts them, then creating the subscription fails.
+        ({"depth": -1}, r"Invalid qos depth -1: must be an integer from 0 to 2147483647"),
+        ({"depth": 2**31}, r"Invalid qos depth 2147483648: must be an integer from 0 to 2147483647"),
         ({"depth": 5.5}, "Invalid qos depth"),
         ({"depth": True}, "Invalid qos depth"),
         # Exact short names only: no case folding or stripping.

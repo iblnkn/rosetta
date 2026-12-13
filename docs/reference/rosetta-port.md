@@ -21,9 +21,9 @@ same entry point.
 | `--root` | the writer's default | Parent directory. The LeRobot writer puts the dataset at `<root>/<repo-id>`, or at `$HF_LEROBOT_HOME/<repo-id>` without `--root`. |
 | `--format` | the one installed writer | Dataset writer, by its name in the `rosetta.dataset_writers` entry-point group. `--help` lists the installed ones. Required when more than one is installed. |
 | `--num-shards` | none | Total shards for a parallel run. |
-| `--shard-index` | none | This run's shard, from 0 to `--num-shards` minus 1. Required with `--num-shards`, ignored without it. |
+| `--shard-index` | none | This run's shard, from 0 to `--num-shards` minus 1. Required with `--num-shards`, and an error without it. |
 | `--no-embed-contract` | embed | Skip copying `--contract` into the dataset. |
-| `--writer-option NAME=VALUE` | none | An option for the writer's `open`, repeatable. The value reads as YAML: `push_to_hub=true`, `samples_per_shard=3`, `vcodec=libx264`. Each writer documents its options; the LeRobot writer's are in its [README](https://github.com/iblnkn/rosetta/tree/main/data/lerobot/lerobot_dataset_rosetta). |
+| `--writer-option NAME=VALUE` | none | An option for the writer's `open`, repeatable. The value reads as YAML: `push_to_hub=true`, `vcodec=h264`, `streaming_encoding=true`. Each writer documents its options. The LeRobot writer's are in its [README](https://github.com/iblnkn/rosetta/tree/main/data/lerobot/lerobot_dataset_rosetta). |
 
 ## Behavior
 
@@ -49,21 +49,35 @@ same entry point.
   to the nanosecond, so the grid does not drift when `1e9 / fps` is not a
   whole number. The last tick is the last one at or before the bag's end.
   Ticks before every observation source has a sample are skipped.
-- When the first bag's embedded contract differs from `--contract` after
-  parsing, the porter logs this warning and carries on:
+- When a bag's embedded contract differs from `--contract` after parsing,
+  the porter logs this warning for that bag and carries on:
 
   ```text
-  Bag was recorded with a different contract than --contract; using --contract for decoding and embedding.
+  <bag>: recorded with a different contract than --contract; using --contract for decoding and embedding.
   ```
+- A bag whose `metadata.yaml` is not YAML, or not a mapping, fails that
+  episode.
 - A bag missing an observation topic fails that episode with `observation
   topics missing from bag`. A present observation topic that never yields a
-  sample fails it with `no frames emitted`.
+  sample fails it with `no frames emitted: observation streams never produced
+  a sample: [<keys>]`. A bag that ends before the first tick at which every
+  observation has a sample fails with `no frames emitted: the bag lasts <s> s
+  and ends before a tick at which every observation has a sample`.
+- A bag whose data file holds fewer messages than its `metadata.yaml` lists,
+  as when the recorder was killed mid-write, fails that episode with `bag ends
+  early: read <n> of the <m> messages its metadata.yaml lists`.
 - A bag missing an action, reward, signal, info or teleop topic ports with
   that key zero-filled and a warning: `<bag>: topic <topic> not in bag, <key>
   will be zero-filled`.
 - A bag whose action topic is recorded but has no messages ports with that
   key zero-filled and a warning: `<bag>: <topic> has no messages, <key> is all
   zeros`.
+- After warmup, a source with no sample at a tick is zero-filled there, and
+  the porter logs `<bag>: <key> zero-filled at <n> of <m> frames: no sample
+  from <topic> at those ticks`. For an action, as before its first command,
+  this is a warning past 1 s of frames and info below it. For any key it is a warning when
+  the key is zero at every frame although its topic delivered messages, as
+  when the decoder drops each one or an `asof` tolerance never matches.
 - A source whose type has no decoder fails every episode at open. A topic the
   contract declares with two different types fails every episode too.
 - A failed episode is discarded, logged, and the run continues. The run ends

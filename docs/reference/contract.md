@@ -88,7 +88,7 @@ observation.state:
 | `topic` | yes | Non-empty string. |
 | `type` | yes | Message type such as `sensor_msgs/msg/JointState`. Must import. |
 | `qos` | no | See [`qos`](#qos). |
-| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`, `depth`. Decoded values are cast to it. `video` (RGB) and `depth` are for image keys. |
+| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`, `depth`. Decoded values are cast to it. An integer or `bool` dtype over a decoder that returns floats is an error at load, since the cast would truncate and wrap. An integer dtype narrower than the decoder's wraps values out of its range. `video` (RGB) and `depth` are for image keys. |
 | `decoder` | no | Custom decoder as `module.path:function`. Every section except `tasks`, `adjunct` and `teleop.events`. See [Custom codecs](message-types.md#custom-codecs). |
 | `encoder` | no | Custom encoder as `module.path:function`. `actions` and `teleop.feedback` only. |
 | `safety` | no | `actions` only. `none` (default), `zeros` or `hold`. |
@@ -140,7 +140,7 @@ the action that was playing as a one-point trajectory, which replaces it.
 | `durability` | `volatile`, `transient_local` | `volatile` |
 | `history` | `keep_last`, `keep_all` | `keep_last` |
 | `liveliness` | `automatic`, `manual_by_topic` | `system_default` |
-| `depth` | integer | `10` |
+| `depth` | integer from 0 to 2147483647. 0 asks for the system default. | `10` |
 
 Values are rclpy's short names, written exactly as shown, in lowercase. The
 loader also accepts rclpy's `system_default` and `unknown` for all four policies, and
@@ -516,9 +516,9 @@ per message, never resampled. A bad event path is not a load error. The HIL
 manager logs it once. The LeRobot teleoperator skips that event.
 
 The porter writes each `input` source as `teleop.input.<action key>` and each
-`feedback` source as `teleop.feedback.<observation key>`, with the feature
-names of the source they target. A declared key with one of those names is an
-error.
+`feedback` source as `teleop.feedback.<observation key>`. The feature names
+are the source's own `select` names, not those of its target or origin. A
+declared key with one of those names is an error.
 
 ## Checked after load
 
@@ -535,6 +535,7 @@ These pass `load_contract` and fail later:
 | Two numeric observation keys, two action keys, or a numeric source without `select` (a `shape` source included), on the LeRobot live path. | LeRobot `Robot` plugin connect. |
 | Two action keys for the chunk runner, or two reward keys for the classifier runner. | Policy runner configure. |
 | The classifier runner with no `rewards` section. | Policy runner configure. |
+| A `rewards` source whose `shape` has more than one dimension. | Classifier runner and HIL manager configure. |
 
 ## Embedding
 
@@ -544,17 +545,17 @@ its `embed_contract` parameter is false. A non-empty task goes under
 `rosetta.task`, and the goal ID of an action-started recording
 under `rosetta.goal_id`.
 
-The porter decodes with `--contract` only. It warns when the first bag's
+The porter decodes with `--contract` only. It warns for each bag whose
 embedded contract differs from `--contract` after parsing, so comments and
 whitespace do not count. It copies `--contract` to
 `meta/rosetta_contract.yaml` in a LeRobot dataset unless
 `--no-embed-contract` is given. `policy_runner_node` with an empty
-`contract_path` follows the checkpoint's `train_config.json` to its dataset
-and loads that copy.
+`contract_path` loads `rosetta_contract.yaml` from the
+`pretrained_name_or_path` checkpoint.
 
 Loading a contract imports every `decoder:` and `encoder:` module it names,
-so load only trusted contracts. A policy runner that resolves its contract
-through a checkpoint warns about each such path before loading it.
+so load only trusted contracts. A contract read from a checkpoint imports its
+modules the same way.
 
 ## Example contracts
 

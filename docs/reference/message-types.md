@@ -44,7 +44,7 @@ per message:
 - An `Image` with an empty or unlisted encoding.
 - A joint or DOF name that is not in the message.
 - A `JointTrajectory` with no points.
-- A `Joy` index that is negative or past the end of the array.
+- A `Joy` index past the end of the array. A negative index fails at load.
 - A value whose width differs from the source's width.
 
 ## Encoders
@@ -127,17 +127,19 @@ def encode_point(values, spec, stamp_ns=None):
 
 A source of that type then declares `select: [x, y, z]` to make it three wide.
 
-`register_decoder(type_str, dtype, *, override=False, requires_select=False)`
+`register_decoder(type_str, dtype, *, override=False, requires_select=False, device_capable=False, canonical=None)`
 
 | Argument | Meaning |
 |---|---|
 | `type_str` | Message type as the contract writes it. |
-| `dtype` | One of `float32`, `float64`, `int32`, `int64`, `bool`, `video`, `string`. Checked at registration. |
+| `dtype` | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `video`, `depth`, `string`. Checked at registration. |
 | `override` | Replace the codec already registered for `type_str`. Without it, a second registration is a `ValueError`. With it and nothing registered, also a `ValueError`. |
 | `requires_select` | A source of this type without `select` fails at load. |
+| `device_capable` | The decoder takes a message whose data is in device memory and returns a device array of the stream's dtype, with the values it would return on the host. It still returns numpy for a message whose data is on the host. |
+| `canonical` | A function mapping each `select` entry to one spelling. Load applies it, so feature names and name comparisons see one name per value. |
 
-`register_encoder(type_str, *, override=False, requires_select=False, rows=False)`
-takes the same arguments without `dtype`. With `rows=True` the encoder gets
+`register_encoder(type_str, *, override=False, requires_select=False, rows=False, canonical=None)`
+takes the same arguments without `dtype` and `device_capable`. With `rows=True` the encoder gets
 `(n, dim)` rows, the action playing now and the ones planned after it, one
 per tick at the contract's fps. Without it the encoder gets the action
 playing now.

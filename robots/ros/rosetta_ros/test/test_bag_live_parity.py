@@ -33,7 +33,14 @@ Pinned behaviors:
 - a spec whose type is encode-only (no decoder) -> RuntimeError before any
   message is read (porting it could only record zeros);
 - an unstamped message on a header-timeline stream is dropped and a
-  stamped one recovers, same as the live ingest guard.
+  stamped one recovers, same as the live ingest guard;
+- a bag whose data file holds fewer messages than its metadata.yaml lists
+  (truncated) -> RuntimeError, since the grid would drain its missing end as
+  held values;
+- an action zero-filled for longer than 1 s (a late first command) is
+  warned about with its count, whatever the bag's length, a shorter one
+  logged at info, and any key zero at every frame although its topic delivered is
+  warned about.
 """
 
 import dataclasses
@@ -205,6 +212,63 @@ def test_observation_topic_absent_from_bag_raises(tmp_path):
     write_bag(d, events)
     with pytest.raises(RuntimeError, match="missing from bag.*observation.env"):
         list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
+
+
+def test_a_bag_holding_fewer_messages_than_its_metadata_lists_raises(tmp_path):
+    # What a reader sees of a data file cut short: metadata.yaml, written at
+    # record time, lists more messages than the file holds. The grid spans the
+    # recorded duration, so the missing end would port as held values.
+    d = tmp_path / "bag_truncated"
+    write_bag(d, EVENTS)
+    meta = d / "metadata.yaml"
+    text = meta.read_text()
+    listed = f"\n  message_count: {len(EVENTS)}\n"  # the bag's total, not a file's or a topic's
+    assert text.count(listed) == 1
+    meta.write_text(text.replace(listed, f"\n  message_count: {len(EVENTS) + 2}\n"))
+    with pytest.raises(RuntimeError, match=f"read {len(EVENTS)} of the {len(EVENTS) + 2} messages"):
+        list(iter_bag_frames(d, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
+
+
+@pytest.mark.parametrize(("first_command_s", "level"), [(2.0, logging.WARNING), (0.3, logging.INFO)])
+def test_an_action_that_starts_late_is_reported_with_its_count(tmp_path, caplog, first_command_s, level):
+    # The observation runs the whole 30 s. Ticks before the first command
+    # zero-fill the action, which teaches a policy to command zeros. A 2 s
+    # lead is under a tenth of the bag and still warns.
+    events = [("/obs_a", T0 + k * SEC // 10, joint_state(["j1"], [float(k)])) for k in range(301)]
+    lead = round(first_command_s * 10)
+    events += [("/cmd", T0 + k * SEC // 10, joint_state(["a1"], [1.0])) for k in range(lead, 301)]
+    specs = [obs_spec("observation.state", ["position.j1"], "/obs_a", fps=FPS), SPECS[2]]
+    d = tmp_path / "late"
+    write_bag(d, events)
+    plan = EpisodePlan.of(specs, warmup_keys={"observation.state"}, warn_empty_keys={"action"})
+
+    with caplog.at_level(logging.INFO):
+        frames = list(iter_bag_frames(d, plan))
+
+    message = f"late: action zero-filled at {lead} of 301 frames: no sample from /cmd at those ticks"
+    assert [(r.levelno, r.getMessage()) for r in caplog.records if "zero-filled" in r.getMessage()] == [
+        (level, message)
+    ]
+    assert [float(f["action"][0]) for f in frames] == [0.0] * lead + [1.0] * (301 - lead)
+
+
+def test_an_observation_without_a_sample_at_any_tick_is_warned_about(tmp_path, caplog):
+    # Every message lands 50 ms after a tick, far outside a 1 ms asof
+    # tolerance: warmup passes on the first message, then every frame is zeros.
+    # The command at T0 starts the bag, so the ticks fall between messages.
+    asof = obs_spec("observation.state", ["position.j1"], "/obs_a", fps=FPS, align=Align("asof", "receive", 1))
+    events = [("/cmd", T0, joint_state(["a1"], [1.0]))]
+    events += [("/obs_a", T0 + 50_000_000 + k * SEC // 10, joint_state(["j1"], [1.0])) for k in range(20)]
+    d = tmp_path / "never"
+    write_bag(d, events)
+
+    with caplog.at_level(logging.WARNING):
+        frames = list(iter_bag_frames(d, EpisodePlan.of([asof, SPECS[2]], warmup_keys={"observation.state"})))
+
+    n = len(frames)
+    assert f"never: observation.state zero-filled at {n} of {n} frames: no sample from /obs_a at those ticks" in (
+        caplog.messages
+    )
 
 
 def test_absent_action_topic_still_ports(tmp_path, caplog):

@@ -292,6 +292,25 @@ def test_shared_key_sources_ordered(tmp_path):
 
 @pytest.mark.parametrize("dtype", ["float16", "float32", "float64", "uint8", "int32", "int64", "bool"])
 def test_supported_numeric_dtypes_load(tmp_path, dtype):
+    # fake/Count decodes to int64, which every numeric dtype may hold.
+    count = f"channel: {{topic: /state, type: fake/Count, dtype: {dtype}}}"
+    _load(tmp_path, BASE.replace(OBS_CHANNEL, count, 1).replace(OBS_SELECT, "actions:", 1))
+
+
+@pytest.mark.parametrize("dtype", ["uint8", "int32", "int64", "bool"])
+def test_an_integer_dtype_over_a_float_decoder_is_refused(tmp_path, dtype):
+    # Casting floats to an integer truncates and wraps them: -99.06 degrees
+    # is stored as 157 in uint8, and the port and the runner say nothing.
+    _expect_error(
+        tmp_path,
+        _channel(f"dtype: {dtype}"),
+        rf"dtype '{dtype}' in observation 'observation.state' would truncate and wrap the float64 values "
+        r"'fake/Vector' decodes to",
+    )
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+def test_a_float_dtype_over_a_float_decoder_loads(tmp_path, dtype):
     _load(tmp_path, _channel(f"dtype: {dtype}"))
 
 
@@ -383,9 +402,8 @@ EXTENDED = (
     + """
 signals:
   next.done:
-    channel: {topic: /done, type: fake/Vector, dtype: bool}
+    channel: {topic: /done, type: fake/Count, dtype: bool}
     align: {strategy: hold, timeline: arrival}
-    select: [a]
 """
 )
 
@@ -591,6 +609,11 @@ def test_duplicate_select_rejected(tmp_path):
             id="frame-key",
         ),
         pytest.param(BASE.replace("{topic: /state, type", "{topic: /state, topic: /x, type", 1), id="channel-block"),
+        pytest.param(
+            "x-qos: &q {level: 1}\n"
+            + BASE.replace(OBS_CHANNEL, OBS_CHANNEL[:-1] + ", qos: {<<: *q, level: 2, level: 0}}"),
+            id="beside-a-merge",
+        ),
     ],
 )
 def test_duplicate_mapping_key_rejected(text, tmp_path):
@@ -611,6 +634,25 @@ def test_qos_anchor_alias_supported_and_not_shared(tmp_path):
     act_qos = c.actions[0].sources[0].channel.qos
     assert obs_qos == act_qos == {"level": 1}
     assert obs_qos is not act_qos
+
+
+def test_a_key_beside_a_merge_overrides_the_merged_one(tmp_path):
+    # The anchor-plus-override pattern x-* anchors invite. The merged key is
+    # not a duplicate of the one written beside it.
+    text = "x-qos:\n  base: &q {level: 1}\n" + BASE.replace(
+        OBS_CHANNEL, OBS_CHANNEL[:-1] + ", qos: {<<: *q, level: 2}}"
+    )
+    assert _load(tmp_path, text).observations[0].sources[0].channel.qos == {"level": 2}
+
+
+def test_a_non_string_key_is_a_validation_error(tmp_path):
+    # Sorting the unknown keys for the message compared an int with a str.
+    _expect_error(tmp_path, BASE + "1: one\nextra: two\n", r"Unknown key\(s\) \[1, 'extra'\]")
+
+
+def test_an_operator_that_refuses_its_arguments_names_the_entry(tmp_path):
+    text = BASE + "    apply: [{clamp: {min: 1.0, max: 0.0}}]\n"
+    _expect_error(tmp_path, text, r"'action' apply\[0\] clamp: clamp operator requires lo <= hi")
 
 
 # ---------------------------------------------------------------------------

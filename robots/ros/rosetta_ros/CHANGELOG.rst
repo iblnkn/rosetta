@@ -9,6 +9,33 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* The launch files activate a node once, after its first configure. The
+  activate handler fired on every configure, so a node cleaned up and
+  configured again by hand, to reload its contract, went straight to active.
+* ``policy_runner_node`` sets the result's ``published_actions`` from the
+  runner's feedback after the run, on the action result and ``~/result``.
+* A contract ``qos`` ``depth`` outside 0 to 2147483647 is an error at load.
+  rclpy accepted -1 and ``10**12``, and creating the subscription then
+  failed.
+* ``rosetta_port`` names a failed bag once in ``-> FAILED <bag>: ...``. A bag
+  too short to hold a frame says how long it is, where it listed no streams
+  (``never produced a sample: []``). ``--raw-dir .`` takes the directory's
+  name as the repo ID. It gave an empty one, and wrote the dataset into the
+  root of ``$HF_LEROBOT_HOME``.
+* ``rosetta_port`` reports the frames it zero-filled because a source had no
+  sample at the tick, as ``<key> zero-filled at <n> of <m> frames``. It warns
+  for an action zero-filled past 1 s of frames and for any key zero at every
+  frame although its topic delivered.
+  Before, an action whose first command came late, or a key whose every
+  message the decoder dropped, ported as zeros with no warning.
+* ``rosetta_port`` compares every bag's embedded contract with
+  ``--contract``, not only the first bag's, and the warning names the bag.
+  A ``metadata.yaml`` that isn't YAML, or isn't a mapping, fails its own
+  episode. In the first bag it ended the whole port before any episode.
+* ``rosetta_port`` fails an episode whose bag holds fewer messages than its
+  ``metadata.yaml`` lists, as a recorder killed mid-write leaves it. The tick
+  grid spans the recorded duration, so the missing end ported as held
+  values: a half-truncated bag gave a full-length episode, half of it frozen.
 * ``params/inference.yaml`` and ``params/policy_runner.yaml`` hold only
   the parameters their node declares. LeRobot's ``model.*`` and
   ``execution.*``, the chunk runner's ``chunk.*``, ``inference_node`` and

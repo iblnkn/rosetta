@@ -33,7 +33,8 @@ Completed: 4/4 episodes (0 failed) in 0.6s
 ```
 
 `--contract` decides how every bag is decoded. If a bag was recorded with a
-different contract, the porter logs a warning and uses `--contract` anyway.
+different contract, the porter logs a warning naming the bag and uses
+`--contract` anyway.
 
 ## Check the result
 
@@ -86,7 +87,9 @@ camera.
 ## Port in parallel
 
 Split the bags into shards with `--num-shards` and `--shard-index`. Shard `i`
-takes every `n`th bag starting at bag `i`. Each shard has to write its own
+takes every `n`th bag starting at bag `i`, so the merged dataset numbers its
+episodes shard by shard, not in the sorted path order of a single port. Each
+shard has to write its own
 dataset, because two processes can't create the same directory. Merge them
 afterwards with LeRobot's `lerobot-edit-dataset`. Use no more shards than
 bags: a shard with no bags writes no dataset, and the merge then can't find
@@ -158,13 +161,19 @@ moves on. These fail an episode:
 - An observation topic that never produces a sample, which leaves the episode
   with no frames.
 - A contract type with no decoder.
+- A data file cut short, for example because the recorder was killed:
+  `bag ends early: read <n> of the <m> messages its metadata.yaml lists`.
+  See [Repair a cut-short bag](#repair-a-cut-short-bag).
 
 A missing action, reward or signal topic doesn't fail the episode. The key is
 zero-filled and the porter logs `<bag>: topic <topic> not in bag, <key> will
 be zero-filled`. An action topic that was recorded with no messages, for
 example because the teleop node wasn't running, is zero-filled too, with
 `<bag>: <topic> has no messages, <key> is all zeros`. A policy trained on that
-episode learns to do nothing. Delete the bag and the dataset directory, then
+episode learns to do nothing. An action that starts more than 1 s into
+the episode warns with `<bag>: <key> zero-filled at <n> of
+<m> frames`. The policy learns to command zeros for that long, so start the
+teleop before recording. Delete the bag and the dataset directory, then
 port again. Check the bag with `ros2 bag info <bag_dir>` against the topic
 names in the contract.
 
@@ -173,3 +182,27 @@ When some episodes fail, the port still writes the others, then exits 1 with
 If every episode fails, the port exits non-zero with
 `RuntimeError: All <n> episodes failed to convert`. The dataset directory it
 created is left behind, so delete it before you port again.
+
+## Repair a cut-short bag
+
+`ros2 bag reindex` rebuilds a bag's `metadata.yaml` from what its data file
+holds, so the bag then ports up to where the file ends. It overwrites the
+`custom_data` the recorder stored, the task and the contract included, so
+keep a copy and put that block back:
+
+```bash
+cp <bag_dir>/metadata.yaml <bag_dir>.metadata.yaml
+ros2 bag reindex <bag_dir>
+```
+
+Copy the `custom_data:` block from `<bag_dir>.metadata.yaml` over the
+`custom_data: ~` line in the new `<bag_dir>/metadata.yaml`. The same command
+gives a bag a `metadata.yaml` when it has none, as after a crash before the
+recorder closed the bag. The porter finds bags by their `metadata.yaml`, so
+it skips a bag without one and doesn't count it.
+
+## If a port stops early
+
+A port stopped before it ends, for example with Ctrl+C, prints no
+`Completed` line. It leaves a dataset that loads but holds only the episodes
+written so far. Delete it and port again.

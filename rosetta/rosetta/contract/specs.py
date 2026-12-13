@@ -34,6 +34,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+import numpy as np
+
 from ..codecs import (
     SUPPORTED_NUMERIC_DTYPES,
     decoder_requires_select,
@@ -264,6 +266,8 @@ def _resolve_spec_dtype(
                 f"reserved for observation.images.* streams. Use a numeric dtype, "
                 f"or move the entry under an image key."
             )
+        if not decoder and decodable:
+            _refuse_lossy_cast(explicit, get_decoder_dtype(msg_type), msg_type, where)
         return explicit
     if is_image:
         return "video"
@@ -274,14 +278,38 @@ def _resolve_spec_dtype(
     return "float64"  # encode-only type; reachable only when decode_required=False
 
 
+def _refuse_lossy_cast(explicit: str, native: str, msg_type: str, where: str) -> None:
+    """Refuse an integer or bool ``explicit`` dtype over a decoder that returns floats.
+
+    Casting floats to an integer truncates them and wraps those out of range
+    (-99.06 degrees becomes 157 as uint8), with nothing to say so. An integer
+    or bool decoder's values may be stored as any numeric dtype: a flag
+    stored as bool, or a count widened.
+    """
+    if explicit not in SUPPORTED_NUMERIC_DTYPES or native not in SUPPORTED_NUMERIC_DTYPES:
+        return
+    if np.dtype(native).kind == "f" and np.dtype(explicit).kind in "iub":
+        raise ContractValidationError(
+            f"dtype '{explicit}'{where} would truncate and wrap the {native} values '{msg_type}' decodes to. "
+            f"Use a float dtype, or a custom 'decoder:' that returns integers."
+        )
+
+
 def _build_operators(
     apply: tuple[tuple[str, Any], ...] | list[tuple[str, Any]],
+    key: str,
     *,
     is_image: bool = False,
 ) -> tuple[Operator, ...]:
-    """Resolve a parsed ``apply`` list into a tuple of runtime operator instances."""
+    """Resolve a parsed ``apply`` list into runtime operators, naming the entry an operator refuses."""
     ctx = OperatorContext(is_image=is_image)
-    return tuple(build_operator(name, args, ctx) for name, args in apply)
+    operators = []
+    for i, (name, args) in enumerate(apply):
+        try:
+            operators.append(build_operator(name, args, ctx))
+        except ValueError as e:  # ContractValidationError included: the context goes on either way
+            raise ContractValidationError(f"'{key}' apply[{i}] {name}: {e}") from e
+    return tuple(operators)
 
 
 def _image_hw_from_operators(operators: tuple[Operator, ...]) -> tuple[int, int] | None:
@@ -337,7 +365,7 @@ def _build_observation_spec(
         raise ContractValidationError(
             f"Image observation '{key}' declares 'shape'; an image's shape comes from its resize"
         )
-    operators = _build_operators(src.apply, is_image=is_image)
+    operators = _build_operators(src.apply, key, is_image=is_image)
     image_resize = _image_hw_from_operators(operators) if is_image else None
     if is_image and image_resize is None:
         raise ContractValidationError(
@@ -400,7 +428,7 @@ def _build_action_spec(
     # Actions are decoded too (the porter records them), so a registry
     # decoder's select requirement applies here as well.
     _require_select_for_decoder(src, context)
-    operators = _build_operators(src.apply)
+    operators = _build_operators(src.apply, key)
     return ActionStreamSpec(
         key=key,
         names=names,

@@ -10,6 +10,19 @@ imports no robot middleware and no learning framework, and depends only on
 and the human-in-the-loop manager the new ``rosetta_ros_hil``; their changes
 since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
 
+* A key written beside a YAML merge key (``qos: {<<: *base, depth: 50}``)
+  overrides the merged one, as YAML specifies. The duplicate-key check
+  counted the two as a duplicate and refused the contract.
+* A contract with a non-string key (``1:``) is a ``ContractValidationError``
+  naming the key, not a ``TypeError``.
+* An ``apply`` operator that refuses its arguments names the entry and the
+  operator's place in the list: ``'action' apply[0] clamp: ...``.
+* **Breaking: an integer or ``bool`` ``dtype`` over a decoder that returns
+  floats is a ``ContractValidationError`` at load.** The cast truncated and
+  wrapped every value with nothing to say so: joint angles stored as
+  ``uint8`` turned -99.06 degrees into 157, in the dataset and in what the
+  runner sent the model. An integer decoder's values may still be stored as
+  any numeric dtype, so ``std_msgs/msg/Int8`` as ``bool`` loads as before.
 * **Breaking: ``InferenceLink`` has a ``cancel(session_id)`` member.** It
   ends a session: that session's ``infer()`` calls waiting now, and any it
   sends later, raise ``InterruptedError``. The ``chunk`` and ``classifier``
