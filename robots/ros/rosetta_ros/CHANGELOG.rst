@@ -9,6 +9,12 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``rosetta_port`` reports the frames it zero-filled because a source had no
+  sample at the tick, as ``<key> zero-filled at <n> of <m> frames``. It warns
+  for an action zero-filled past 1 s of frames and for any key zero at every
+  frame although its topic delivered.
+  Before, an action whose first command came late, or a key whose every
+  message the decoder dropped, ported as zeros with no warning.
 * ``rosetta_port`` compares every bag's embedded contract with
   ``--contract``, not only the first bag's, and the warning names the bag.
   A ``metadata.yaml`` that isn't YAML, or isn't a mapping, fails its own

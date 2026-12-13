@@ -180,7 +180,9 @@ def _get_bag_time_bounds_ns(reader: rosbag2_py.SequentialReader) -> tuple[int, i
 # A completed warmup is always logged once. It escalates from info to warning
 # when the skipped tick count exceeds the larger of WARMUP_WARN_SECONDS worth of
 # frames or WARMUP_WARN_FRACTION of the whole bag. A long warmup points at a late
-# sensor, a wrong topic name, or clock skew, all worth a look.
+# sensor, a wrong topic name, or clock skew, all worth a look. An action
+# zero-filled for more than WARMUP_WARN_SECONDS of frames is warned about
+# whatever the bag's length: each of those frames teaches commanding zeros.
 WARMUP_WARN_SECONDS = 1.0
 WARMUP_WARN_FRACTION = 0.1
 
@@ -309,6 +311,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     fps, step, start_ns, n_ticks = plan.fps, grid.step_ns, grid.start_ns, grid.n_ticks
 
     read = 0  # every message, routed or not, to compare with metadata.yaml's count
+    filled = [0] * len(entries)  # frames each entry had no sample at, so assembly zero-filled it
     tick_idx = 0
     tick_ns = start_ns
     warm = warmed_up(warmup_buffers)  # no routed warmup streams: emit from tick 0
@@ -348,6 +351,9 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
             skipped += 1
             return None
         values = [buffer.sample(tick_ns) for _, buffer in entries]
+        for i, value in enumerate(values):
+            if value is None:
+                filled[i] += 1
         frame = episode_frame(values, layout, first=emitted == 0, last=tick_idx == n_ticks - 1, task=task.task)
         emitted += 1
         return frame
@@ -411,6 +417,28 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                 logging.warning(
                     "%s: %s has no messages, %s is all zeros", bag_dir.name, spec.source.channel.topic, spec.key
                 )
+        # A topic that did deliver can still leave ticks without a sample: an
+        # action before its first command, or messages the decoder dropped or
+        # an asof tolerance never matched. A long run of zero actions trains a
+        # policy to command zeros, and a key zero at every frame is never data.
+        for i in sorted(routed):
+            if not received[i] or not filled[i]:
+                continue
+            spec = entries[i][0]
+            if filled[i] == emitted or (spec.key in plan.warn_empty_keys and filled[i] > fps * WARMUP_WARN_SECONDS):
+                log = logging.warning
+            elif spec.key in plan.warn_empty_keys:
+                log = logging.info
+            else:
+                continue
+            log(
+                "%s: %s zero-filled at %d of %d frames: no sample from %s at those ticks",
+                bag_dir.name,
+                spec.key,
+                filled[i],
+                emitted,
+                spec.source.channel.topic,
+            )
     finally:
         # Generator: this runs on normal completion, on an exception, and on
         # GeneratorExit when a consumer abandons the iteration early. The

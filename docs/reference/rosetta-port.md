@@ -69,6 +69,12 @@ same entry point.
 - A bag whose action topic is recorded but has no messages ports with that
   key zero-filled and a warning: `<bag>: <topic> has no messages, <key> is all
   zeros`.
+- After warmup, a source with no sample at a tick is zero-filled there, and
+  the porter logs `<bag>: <key> zero-filled at <n> of <m> frames: no sample
+  from <topic> at those ticks`. For an action, as before its first command,
+  this is a warning past 1 s of frames and info below it. For any key it is a warning when
+  the key is zero at every frame although its topic delivered messages, as
+  when the decoder drops each one or an `asof` tolerance never matches.
 - A source whose type has no decoder fails every episode at open. A topic the
   contract declares with two different types fails every episode too.
 - A failed episode is discarded, logged, and the run continues. The run ends

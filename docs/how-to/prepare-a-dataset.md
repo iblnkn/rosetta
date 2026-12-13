@@ -170,7 +170,10 @@ zero-filled and the porter logs `<bag>: topic <topic> not in bag, <key> will
 be zero-filled`. An action topic that was recorded with no messages, for
 example because the teleop node wasn't running, is zero-filled too, with
 `<bag>: <topic> has no messages, <key> is all zeros`. A policy trained on that
-episode learns to do nothing. Delete the bag and the dataset directory, then
+episode learns to do nothing. An action that starts more than 1 s into
+the episode warns with `<bag>: <key> zero-filled at <n> of
+<m> frames`. The policy learns to command zeros for that long, so start the
+teleop before recording. Delete the bag and the dataset directory, then
 port again. Check the bag with `ros2 bag info <bag_dir>` against the topic
 names in the contract.
 
