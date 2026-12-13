@@ -60,12 +60,15 @@ class RecordingForwarder:
 def make_node(rclpy_ctx):
     """Build HILEpisodeManagerNodes with the publishers and forwarder setup() would create.
 
-    No contract is loaded; each node is destroyed after the test.
+    No contract is loaded, only its fps, high so the recording's two frames
+    past an episode's end cost a test nothing. Each node is destroyed after
+    the test.
     """
     nodes = []
 
     def make(**kwargs):
         node = HILEpisodeManagerNode(**kwargs)
+        node._contract = SimpleNamespace(fps=1000)
         node._status_pub = FakePublisher(ManageHILEpisodeStatus)
         node._result_pub = FakePublisher(ManageHILEpisodeResult)
         node._intervention_pub = FakePublisher(Int8)

@@ -7,6 +7,14 @@ Forthcoming
 First release. Changes since ``rosetta`` 0.2.0, where the HIL manager was
 ``rosetta.robots.ros2.nodes.hil_manager_node``, in today's names.
 
+* An episode's recording runs two frames past its end, on the node's clock,
+  before the recorder is canceled. A label or reward that ends the episode
+  then lands in the dataset's last frame. Before, it reached the bag a few
+  milliseconds before the recording stopped and usually after the last
+  frame tick, so ``next.reward`` lost it.
+* ``contracts/so_101_hil.yaml`` publishes ``/reward`` reliably: a label is
+  a single message.
+
 * ``hil_episode_manager_node``, ``hil_launch.py``, ``params/hil_episode_manager.yaml`` and
   ``contracts/so_101_hil.yaml`` (the launch file's default contract) moved
   here from ``rosetta``: a ROS app built on ``rosetta_ros``, named like

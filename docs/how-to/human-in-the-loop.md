@@ -188,6 +188,10 @@ success label with a `success_reward_threshold` at or below
 `human_reward_positive` therefore also ends the episode, with
 `reward_threshold`.
 
+The recording runs two frames past the end of the episode, so the last
+frame of the episode in a ported dataset carries the label or reward that
+ended it.
+
 The result reports `termination_reason` (how the episode ended) and `outcome`
 (`success`, `failure` or `unlabeled`) separately, so a timed-out episode can
 still be a success.
