@@ -115,7 +115,9 @@ The `JointState` decoder looks joints up by name, so these have to match what
 the driver publishes. Check with
 `ros2 topic echo /joint_states --field name --once`. If a name doesn't match,
 every message on that stream is dropped with a warning that lists the names
-the message has, and the key is zero-filled.
+the message has. An observation then never gets a sample, so `rosetta_port`
+fails the episode and a live run sends the model no request. An action is
+zero-filled.
 
 For a scalar or array type such as `std_msgs/msg/Float64MultiArray`, `select`
 gives one name per element, in order. The names label the dataset columns.
@@ -257,5 +259,6 @@ rosetta.errors.ContractValidationError: actions.action.align: timeline 'header' 
 ```
 
 Fix what it reports until it prints `OK`. Loading doesn't apply the LeRobot
-limits from [Name the keys](#name-the-keys). Those fail when the runner
-configures.
+limits from [Name the keys](#name-the-keys). Those fail when the LeRobot
+`Robot` plugin connects. The rest of what loading can't check is listed under
+[Checked after load](../reference/contract.md#checked-after-load).

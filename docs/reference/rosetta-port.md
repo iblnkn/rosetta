@@ -21,9 +21,9 @@ same entry point.
 | `--root` | the writer's default | Parent directory. The LeRobot writer puts the dataset at `<root>/<repo-id>`, or at `$HF_LEROBOT_HOME/<repo-id>` without `--root`. |
 | `--format` | the one installed writer | Dataset writer, by its name in the `rosetta.dataset_writers` entry-point group. `--help` lists the installed ones. Required when more than one is installed. |
 | `--num-shards` | none | Total shards for a parallel run. |
-| `--shard-index` | none | This run's shard, from 0 to `--num-shards` minus 1. Required with `--num-shards`, ignored without it. |
+| `--shard-index` | none | This run's shard, from 0 to `--num-shards` minus 1. Required with `--num-shards`, and an error without it. |
 | `--no-embed-contract` | embed | Skip copying `--contract` into the dataset. |
-| `--writer-option NAME=VALUE` | none | An option for the writer's `open`, repeatable. The value reads as YAML: `push_to_hub=true`, `samples_per_shard=3`, `vcodec=libx264`. Each writer documents its options; the LeRobot writer's are in its [README](https://github.com/iblnkn/rosetta/tree/main/data/lerobot/lerobot_dataset_rosetta). |
+| `--writer-option NAME=VALUE` | none | An option for the writer's `open`, repeatable. The value reads as YAML: `push_to_hub=true`, `vcodec=h264`, `streaming_encoding=true`. Each writer documents its options. The LeRobot writer's are in its [README](https://github.com/iblnkn/rosetta/tree/main/data/lerobot/lerobot_dataset_rosetta). |
 
 ## Behavior
 

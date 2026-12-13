@@ -86,7 +86,9 @@ camera.
 ## Port in parallel
 
 Split the bags into shards with `--num-shards` and `--shard-index`. Shard `i`
-takes every `n`th bag starting at bag `i`. Each shard has to write its own
+takes every `n`th bag starting at bag `i`, so the merged dataset numbers its
+episodes shard by shard, not in the sorted path order of a single port. Each
+shard has to write its own
 dataset, because two processes can't create the same directory. Merge them
 afterwards with LeRobot's `lerobot-edit-dataset`. Use no more shards than
 bags: a shard with no bags writes no dataset, and the merge then can't find
@@ -173,3 +175,7 @@ When some episodes fail, the port still writes the others, then exits 1 with
 If every episode fails, the port exits non-zero with
 `RuntimeError: All <n> episodes failed to convert`. The dataset directory it
 created is left behind, so delete it before you port again.
+
+A port stopped before it ends, for example with Ctrl+C, prints no
+`Completed` line. It leaves a dataset that loads but holds only the episodes
+written so far. Delete it and port again.
