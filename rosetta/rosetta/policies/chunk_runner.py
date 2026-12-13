@@ -165,6 +165,7 @@ class ChunkPolicyRunner:
                 run.observe(frames.sample_frame())
         finally:
             self._halt.set()
+            self._link.cancel(run._session)  # a request still awaiting its reply doesn't hold the run open
             worker.join(THREAD_JOIN_TIMEOUT_SEC)
             self._run = None
             run.close("The policy run ended")
@@ -188,8 +189,11 @@ class ChunkPolicyRunner:
         run.ask((query_id, kind, text, answer))
 
     def request_stop(self) -> None:
-        """End the tick loop and the worker; ``run`` clears this on entry."""
+        """End the tick loop and the worker, and the run's session on the link; ``run`` clears this on entry."""
         self._halt.set()
+        run = self._run
+        if run is not None:
+            self._link.cancel(run._session)
 
     def feedback(self) -> RunnerFeedback:
         """Queued actions, actions published this run, and the text the model last predicted."""
@@ -335,6 +339,8 @@ class _Run:
                         plan=request.plan,
                     )
                 )
+            except InterruptedError:
+                return  # the run ended while the request waited
             except TimeoutError as e:
                 if not halt.is_set():
                     scheduler.fail(str(e))

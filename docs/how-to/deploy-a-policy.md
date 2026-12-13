@@ -103,11 +103,11 @@ that gives it other frames than this one`. The inference node sends the
 checkpoint's contract to the runner, so the check holds when the two run on
 different machines. For a Hub checkpoint it is the `rosetta_contract.yaml` in
 the downloaded snapshot, which `--policy.push_to_hub` doesn't upload. A
-checkpoint with no contract leaves nothing to compare with, so there each
-image still has to reach the model at
-the size it was trained on, or each run ends with `Inference failed:
-ValueError: Observation shape/dtype differs from the serving contract:
-<key>.`
+checkpoint with no contract leaves nothing to compare with. The model then
+checks what it is sent itself. Whether an image of another size than the
+checkpoint's works depends on the policy: LeRobot's SmolVLA takes it, and
+ACT ends each run with `Inference failed: ValueError: RGB feature shape
+differs from checkpoint: <key>.`
 
 The action channel can change too. The policy only sees the action vector
 the contract builds, so a policy trained on one message type can command
@@ -169,8 +169,10 @@ The runner sends each request on `/inference/request` and reads the reply on
 `/inference/reply`, which the inference node serves under its default name.
 Each request carries the observation's images as uncompressed
 `sensor_msgs/Image` messages, so every request crosses the network at full
-contract resolution. A run that starts while no inference node listens ends
-with `No inference node is listening on /inference/request`.
+contract resolution. A run that starts while no inference node is up, or
+before it has loaded the model, ends with `No capabilities on
+/inference/capabilities within 5 s: is the model loaded?`. The wait is
+`inference_timeout_s`.
 
 ## Tune the chunking
 
@@ -266,3 +268,11 @@ LeRobot's live path merges every numeric value into one `observation.state`
 and one `action`. It then waits for every observation stream to deliver,
 `--robot.warmup_timeout_s` seconds at most (default 5), and `connect()`
 fails if one never does, so a policy never sees zero-filled frames.
+
+In LeRobot 0.7, `lerobot-record` records from a teleoperator and runs no
+policy. The tool that runs one, `lerobot-rollout`, doesn't work with this
+plugin. It passes the policy only the numeric features named
+`<name>.pos` or `<name>.vel`, and the plugin names each value by its
+`select` name, such as `position.shoulder_pan_joint`. The policy then gets
+no `observation.state`, and an ACT policy fails with `KeyError:
+'observation.state'`. Deploy with the policy runner instead.

@@ -154,6 +154,7 @@ hosting it:
 |---|---|
 | `infer(request)` | Sends an `InferenceRequest` and blocks until its `InferenceReply` arrives. Raises `TimeoutError` when none arrives within the link's timeout, which the host sets (`inference_timeout_s` on `policy_runner_node`). A reply whose `error` is set is returned, not raised. Thread-safe. |
 | `capabilities()` | Returns the `ModelCapabilities` of the model behind the link. Raises `TimeoutError` when none is known within the link's timeout. |
+| `cancel(session_id)` | Ends a session: its `infer` calls waiting now, and any it sends later, raise `InterruptedError`. Other sessions are unaffected. The `chunk` and `classifier` runners call it from `request_stop`, and the `chunk` runner also when a run ends, so a request awaiting its reply does not hold a stopped run open. |
 
 `RunnerHost` is a `ModelHost` with one more member, for a runner:
 
@@ -167,7 +168,7 @@ hosting it:
 |---|---|
 | `setup(host)` | Declares and reads settings on `host`, a `ModelHost`, then loads the model. Called at configure, and again after a cleanup and configure. |
 | `predict(request)` | Returns an `InferenceReply` for an `InferenceRequest`. Called for one request at a time. Raises for a request it cannot serve. |
-| `capabilities()` | Returns the loaded model's `ModelCapabilities`. Called after `setup`. The host may fill `contract`. |
+| `capabilities()` | Returns the loaded model's `ModelCapabilities`. Called after `setup`. The inference node adds nothing to it. |
 | `reset()` | Clears state kept from earlier requests. Called before the first request of a new session. |
 | `teardown()` | Releases what `setup` loaded. |
 

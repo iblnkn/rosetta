@@ -245,8 +245,8 @@ class PolicyModel(Protocol):
     def capabilities(self) -> ModelCapabilities:
         """What the loaded model is and takes. Valid after :meth:`setup`.
 
-        The host may add what it knows, such as the contract stored with the
-        checkpoint; the model says the rest.
+        The model says all of it, the contract stored with the checkpoint
+        included: the inference node holds no contract of its own.
         """
         ...
 

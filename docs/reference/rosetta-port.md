@@ -30,6 +30,8 @@ same entry point.
 - A bag directory is any directory under `--raw-dir` holding a
   `metadata.yaml`. One bag is one episode. Episodes are ported in sorted path
   order.
+- Symlinked directories under `--raw-dir` are followed. A bag reached by two
+  paths is ported once.
 - No bag directory under `--raw-dir` is an error:
   `RuntimeError: No bag directories found in <raw-dir>`.
 - A `--contract` that is not a file, a `--raw-dir` that is not a directory, a

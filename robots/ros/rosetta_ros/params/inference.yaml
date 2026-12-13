@@ -1,5 +1,7 @@
 # Inference Node Parameters (the model of a policy run)
-# This file is the source of truth for node configuration.
+# This file holds the settings the node declares itself. The model declares
+# its own at configure (LeRobot's model.* and execution.*, see
+# docs/reference/nodes.md): set those in your own params file.
 #
 # Usage:
 #   ros2 launch rosetta_ros inference_launch.py
@@ -21,27 +23,3 @@ inference:
     # classifier checkpoint (config type reward_classifier) answers with a
     # reward instead of a chunk of actions.
     pretrained_name_or_path: ""
-
-    # LeRobot's model settings, under LeRobot's names.
-    model:
-      # "cuda", "xpu", "mps", "cpu", or specific like "cuda:0". One this
-      # machine lacks falls back to cpu, with a warning.
-      device: "cuda"
-      # Hub revision of the checkpoint. Empty = the default branch.
-      revision: ""
-      # TF32 matmuls and convolutions on Ampere and newer GPUs.
-      tf32: true
-      # Return the text the checkpoint predicts beside its actions (subtask,
-      # plan, memory) on each reply. Needs a checkpoint with a text head.
-      language: false
-
-    execution:
-      # Actions of each predicted chunk to play. 0 = the checkpoint's own
-      # n_action_steps. Chunk mode only.
-      n_action_steps: 0
-      # Continue the queued actions with LeRobot's real-time chunking (RTC):
-      # "guided" for any policy that supports RTC (pi0, pi0.5, SmolVLA, ...),
-      # "trained" for a checkpoint trained for it. Empty = plain chunks.
-      rtc_mode: ""
-      # Queued actions each RTC chunk continues.
-      rtc_horizon: 10

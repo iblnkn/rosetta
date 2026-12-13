@@ -37,7 +37,7 @@ When the source and the destination use the same message type, connect them
 without new code. Remap at launch, with `remappings=[("/teleop/cmd",
 "/robot/cmd")]` on the node or `SetRemap` around an included launch file. To
 connect two nodes you can't relaunch, run `relay` from the `topic_tools`
-package:
+package. Rosetta doesn't install it: install `ros-<distro>-topic-tools`.
 
 ```bash
 ros2 run topic_tools relay /teleop/cmd /robot/cmd

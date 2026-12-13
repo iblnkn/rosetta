@@ -10,6 +10,7 @@ x-qos:
   state:  &state_qos  {reliability: best_effort, history: keep_last, depth: 50}
   cmd:    &cmd_qos    {reliability: best_effort, history: keep_last, depth: 10}
   event:  &event_qos  {reliability: best_effort, history: keep_last, depth: 1}
+  reward: &reward_qos {reliability: reliable, history: keep_last, depth: 10}  # a label is one message
 
 observations:
   observation.images.right:
@@ -84,7 +85,7 @@ rewards:
   # timeline this channel provides.
   next.reward:
     channel: {topic: /reward, type: std_msgs/msg/Float64,
-              dtype: float64, qos: *event_qos}
+              dtype: float64, qos: *reward_qos}
     align: {strategy: hold, timeline: receive}
 
 signals:

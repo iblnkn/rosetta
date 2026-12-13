@@ -61,7 +61,8 @@ class RosInferenceLink:
         self._node = node
         self._timeout = timeout
         self._lock = threading.Lock()
-        self._waiting: dict[str, tuple[threading.Event, list]] = {}
+        self._waiting: dict[str, tuple[threading.Event, list, str]] = {}  # request id -> (done, reply, session)
+        self._canceled_session: str | None = None
         self._pub = node.create_publisher(InferenceRequestMsg, f"{name}/request", REQUEST_QOS)
         self._sub = node.create_subscription(InferenceReplyMsg, f"{name}/reply", self._on_reply, REPLY_QOS)
         self._caps: ModelCapabilities | None = None
@@ -88,21 +89,29 @@ class RosInferenceLink:
         timeout = float(self._timeout())
         deadline = time.monotonic() + timeout
         node = self._pub.topic_name.removesuffix("/request")
-        # A request published before the inference node subscribes is lost, so
-        # wait for it, and say so if it never comes.
-        while self._pub.get_subscription_count() == 0:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"No inference node is listening on {self._pub.topic_name}")
-            time.sleep(SUBSCRIBER_POLL_SEC)
+        canceled = InterruptedError(f"Session {request.session_id} was canceled while waiting for {node}")
         done, slot = threading.Event(), []
         with self._lock:
-            self._waiting[request.request_id] = (done, slot)
+            # Checked under the lock cancel() takes, so a request is either
+            # refused here or woken there: none slips between the two.
+            if request.session_id == self._canceled_session:
+                raise canceled
+            self._waiting[request.request_id] = (done, slot, request.session_id)
         try:
+            # A request published before the inference node subscribes is lost,
+            # so wait for it, and say so if it never comes.
+            while self._pub.get_subscription_count() == 0:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"No inference node is listening on {self._pub.topic_name}")
+                if done.wait(SUBSCRIBER_POLL_SEC):
+                    raise canceled
             msg = request_to_msg(request)
             msg.stamp = self._node.get_clock().now().to_msg()
             self._pub.publish(msg)
             if not done.wait(max(0.0, deadline - time.monotonic())):
                 raise TimeoutError(f"No reply from {node} within {timeout:g} s")
+            if not slot:
+                raise canceled
             return slot[0]
         finally:
             with self._lock:
@@ -114,8 +123,20 @@ class RosInferenceLink:
         with self._lock:
             waiter = self._waiting.get(msg.request_id)
         if waiter is not None:
-            done, slot = waiter
+            done, slot, _session = waiter
             slot.append(reply_from_msg(msg))
+            done.set()
+
+    def cancel(self, session_id: str) -> None:
+        """End ``session_id``: its waiting :meth:`infer` and any later one raise ``InterruptedError``.
+
+        A link serves one run at a time, so it remembers only the latest
+        canceled session.
+        """
+        with self._lock:
+            self._canceled_session = session_id
+            waiting = [done for done, _slot, session in self._waiting.values() if session == session_id]
+        for done in waiting:
             done.set()
 
     def close(self) -> None:

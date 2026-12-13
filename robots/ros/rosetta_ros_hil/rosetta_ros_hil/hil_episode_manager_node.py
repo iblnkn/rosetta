@@ -46,6 +46,7 @@ from typing import Any, Callable, NamedTuple
 from action_msgs.srv import CancelGoal
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.action import ActionClient, ActionServer
+from rclpy.duration import Duration
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rosidl_runtime_py.utilities import get_message
 from std_msgs.msg import Int8
@@ -65,7 +66,7 @@ from rosetta_ros.goals import (
     finish_goal,
     send_goal,
 )
-from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node
+from rosetta_ros.lifecycle import positive_rate_descriptor, spin_lifecycle_node, wait_until
 from rosetta_ros.live import read_events
 from rosetta_ros.rosetta_lifecycle_node import RosettaLifecycleNode
 from rosetta_ros.topics import qos_profile_from_dict
@@ -89,6 +90,12 @@ INTERVENTION_QOS = QoSProfile(
 )
 
 RECORDER = "Episode recorder"
+
+RECORD_PAST_END_FRAMES = 2
+"""Frames the recording runs on after an episode ends, so a tick follows what ended it."""
+
+RECORD_PAST_END_MAX_SEC = 1.0
+"""Wall-time bound on that wait, for a paused simulator whose clock stands still."""
 
 
 class _Child(NamedTuple):
@@ -481,15 +488,11 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         )
 
     def _run_episode_detached(self, task: str, max_duration: float, reward_threshold: float) -> None:
-        """Thread target for the service/button path: run under the work guard, log the result."""
+        """Thread target for the service/button path: run under the work guard."""
         # No goal handle: stop comes from ~/label_episode, ~/cancel_episode, an
         # end_* button, or deactivate.
         with self.goal_work(None) as stop_event:
-            r = self._run_episode(task, max_duration, reward_threshold, stop_event)
-            self.get_logger().info(
-                f"Episode finished ({r.termination_reason}, outcome {r.outcome}): {r.message} "
-                f"bag={r.bag_path!r} reward={r.final_reward} msgs={r.messages_written}"
-            )
+            self._run_episode(task, max_duration, reward_threshold, stop_event)
 
     def _on_label_episode(
         self, request: LabelEpisode.Request, response: LabelEpisode.Response
@@ -626,7 +629,10 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
             self._stop_children(started)
             self.publish_output(self._result_pub, result)
 
-        self.get_logger().info(f"Episode finished: {result.message}")
+        self.get_logger().info(
+            f"Episode finished ({result.termination_reason}, outcome {result.outcome}): {result.message} "
+            f"bag={result.bag_path!r} reward={result.final_reward} msgs={result.messages_written}"
+        )
         return result
 
     def _feedback_loop(
@@ -683,7 +689,9 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
     def _stop_children(self, started: list[tuple[str, Any]]):
         """Cancel the started children, last started first, and return the recorder's result.
 
-        The recorder stops last, so it records the policy to the end. Its
+        The recorder stops last, so it records the policy to the end, and
+        :data:`RECORD_PAST_END_FRAMES` frames later, so the bag has a tick
+        after the label or reward that ended the episode. Its
         ``termination_reason`` is always ``canceled``, whatever ended the
         episode; the real reason is on the ManageHILEpisode result. Empties
         ``started``, so a second call does nothing.
@@ -691,11 +699,27 @@ class HILEpisodeManagerNode(RosettaLifecycleNode):
         recorded = None
         while started:
             name, handle = started.pop()
+            if name == RECORDER:
+                self._record_past_end()
             result = self._cancel_child(handle, name)
             if name == RECORDER and result is not None:
                 recorded = result
                 self.get_logger().info(f"Recorder stopped: {result.messages_written} messages -> {result.bag_path}")
         return recorded
+
+    def _record_past_end(self) -> None:
+        """Let the recording run :data:`RECORD_PAST_END_FRAMES` frames on the node's clock (sim time included).
+
+        The porter's frames stop at the last tick before the bag ends, so a
+        label or reward that ends the episode lands in a frame only if a tick
+        follows it. Skipped once a deactivate starts, like the wait in
+        :meth:`_cancel_child`.
+        """
+        if not self.accepting_work:
+            return
+        clock = self.get_clock()
+        end = clock.now() + Duration(seconds=RECORD_PAST_END_FRAMES / self._contract.fps)
+        wait_until(lambda: clock.now() >= end or not self.accepting_work, RECORD_PAST_END_MAX_SEC, poll=0.005)
 
     def _send_child_goal(self, client, goal, name: str, *, feedback_callback=None):
         """Send a goal to a child action server; return the handle or None."""

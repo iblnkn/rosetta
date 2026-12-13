@@ -313,7 +313,8 @@ The `chunk` runner declares these at configure, so `ros2 param list` shows
 them only on a configured node. A value from the launch layers takes effect
 when the runner declares the parameter. The `chunk.*` parameters are the
 action queue's. The reply timeout is the node's `inference_timeout_s`.
-`params/policy_runner.yaml` sets the same values.
+`params/policy_runner.yaml` holds only the node's own parameters. These are
+set in the file passed as `params_file`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -334,19 +335,27 @@ checkpoint.
 
 A run ends with `termination_reason: error` and one of these messages:
 
-- `No inference node is listening on <inference_node>/request` when no
-  inference node subscribes within `inference_timeout_s`.
+- `No capabilities on <inference_node>/capabilities within <timeout> s: is
+  the model loaded?` when no inference node has published its capabilities
+  within `inference_timeout_s` of the run's start: none runs, or it is still
+  loading the model.
+- `No inference node is listening on <inference_node>/request` when the
+  inference node published its capabilities earlier but no longer subscribes
+  to requests, for example because it was stopped.
 - `No reply from <inference_node> within <timeout> s` when the node is there
   and does not reply within `inference_timeout_s`.
 - `Inference failed: <error>` when the inference node reports an error, such
-  as `ValueError: Observation shape/dtype differs from the serving contract:
-  observation.images.top.` for an image of another size than the checkpoint's.
+  as `ValueError: RGB feature shape differs from checkpoint:
+  observation.images.top.` from an ACT checkpoint sent an image of another
+  size than the one it was trained on.
 - `The model's actions are (<steps>, <width>), but the contract's <key> has
   <n> components: <names>` when the checkpoint's action width differs from
   the contract's.
 - `Out of actions for more than <grace> s` when the queue stays empty past
   `chunk.starvation_grace_s`, or `Out of actions` the moment it
-  runs dry when the grace is 0.
+  runs dry when the grace is 0. An inference node that stops during a run
+  ends it with this message, because the default grace (1 s) runs out before
+  the default `inference_timeout_s` (5 s).
 - `The model's chunk must be (steps, action_dim) with finite values and 0 <
   execution_steps <= steps; got shape <shape> and execution_steps <n>`.
 
@@ -377,7 +386,8 @@ includes. The node has no contract and no robot topics.
 
 Launch arguments: `inference_params_file`, `pretrained_name_or_path`,
 `device`, `use_sim_time`, `log_level`, `configure`, `activate`. `device` sets
-`model.device`.
+`model.device`, which a model reads only if it declares it, as `lerobot`
+does.
 
 | Name | Kind | Type |
 |---|---|---|
@@ -415,7 +425,8 @@ a request being predicted before releasing the model.
 ### LeRobot model parameters
 
 The `lerobot` model declares these at configure, under LeRobot's names.
-`params/inference.yaml` sets the same values.
+`params/inference.yaml` holds only the node's own parameters. These are set
+in the file passed as `inference_params_file`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|

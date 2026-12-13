@@ -27,6 +27,7 @@ No dependency on any policy framework.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
@@ -56,11 +57,26 @@ from rosetta_ros.timelines import get_message_timestamp_ns
 def find_bag_dirs(raw_dir: Path, *, num_shards: int | None = None, shard_index: int | None = None) -> list[Path]:
     """Find all bag directories (identified by metadata.yaml), optionally sharded.
 
-    Sharding (``num_shards``/``shard_index``) selects a deterministic stride
-    subset for parallel or SLURM porting. Finding no bags at all is an error;
-    a valid shard that happens to receive none is an empty list.
+    Symlinked directories are followed, so a dataset can gather setups
+    recorded elsewhere. A bag reached by two paths counts once, under the
+    path a walk in sorted order reaches first, and a symlink loop is walked
+    once. Sharding
+    (``num_shards``/``shard_index``) selects a deterministic stride subset for
+    parallel or SLURM porting. Finding no bags at all is an error; a valid
+    shard that happens to receive none is an empty list.
     """
-    bag_dirs = sorted(p.parent for p in raw_dir.rglob("metadata.yaml"))
+    found: list[Path] = []
+    visited: set[str] = set()
+    for root, dirs, files in os.walk(raw_dir, followlinks=True):
+        real = os.path.realpath(root)
+        if real in visited:
+            dirs[:] = []  # a loop, or a directory already walked by another path
+            continue
+        visited.add(real)
+        dirs.sort()  # walk in sorted order, so which path a bag is found by never varies
+        if "metadata.yaml" in files:
+            found.append(Path(root))
+    bag_dirs = sorted(found)
     if not bag_dirs:
         raise RuntimeError(f"No bag directories found in {raw_dir}")
     logging.info("Found %d bags in %s", len(bag_dirs), raw_dir)

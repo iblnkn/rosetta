@@ -40,8 +40,8 @@ class MyModel:
         self._contract = stored.read_text() if stored is not None else ""
 
     def predict(self, request):
-        actions = self._model(request.features)  # (steps, action_dim)
-        return InferenceReply(request.request_id, np.asarray(actions, np.float32), len(actions))
+        actions = np.asarray(self._model(request.features), np.float32)  # (steps, action_dim)
+        return InferenceReply(request.request_id, actions, self._model.chunk_size)
 
     def capabilities(self):
         return ModelCapabilities(
@@ -93,8 +93,10 @@ entry_points={
 },
 ```
 
-Rebuild or reinstall the package after adding the entry point. Check that
-Rosetta finds it:
+Install the package into the Python environment `rosetta_ros` runs in, or
+build it in a colcon workspace you source, and rebuild or reinstall it after
+adding the entry point. The nodes find only the models installed there.
+Check that Rosetta finds it, with the same environment's `python3`:
 
 ```bash
 python3 -c "from rosetta.policies.registry import available_policy_models; print(available_policy_models())"

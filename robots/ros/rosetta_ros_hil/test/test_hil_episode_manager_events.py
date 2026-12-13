@@ -230,6 +230,35 @@ def test_the_recorders_message_reaches_the_episode_result(node, monkeypatch):
     assert (result.message, result.bag_path) == ("recorder: no messages on: /joint_states", "bags/1")
 
 
+@pytest.mark.parametrize(
+    ("accepting", "records_past_end"), [(True, True), (False, False)], ids=["active", "deactivating"]
+)
+def test_the_recording_runs_two_frames_past_the_end(node, monkeypatch, accepting, records_past_end):
+    # The porter's frames stop at the last tick before the bag ends, so the
+    # label or reward that ended the episode needs a tick after it.
+    fps = 20
+    node._contract = SimpleNamespace(fps=fps)
+    node._accepting_work = accepting
+    stamps = {}
+
+    def end(*_args, **_kwargs):
+        stamps["end"] = node.get_clock().now()
+        return TERMINATION_STOPPED
+
+    def cancel(_handle, name):
+        stamps[name] = node.get_clock().now()
+
+    monkeypatch.setattr(node, "_send_child_goal", lambda *a, **k: SimpleNamespace(accepted=True))
+    monkeypatch.setattr(node, "_feedback_loop", end)
+    monkeypatch.setattr(node, "_cancel_child", cancel)
+
+    node._run_episode("t", 0.0, 0.0, threading.Event())
+
+    recorded_past_end = (stamps[hmn.RECORDER] - stamps["end"]).nanoseconds / 1e9
+    assert stamps["Robot policy"] < stamps[hmn.RECORDER]
+    assert (recorded_past_end >= 2 / fps) is records_past_end
+
+
 # -------------------- Termination reason: reported, not guessed --------------------
 
 

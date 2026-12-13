@@ -10,6 +10,14 @@ imports no robot middleware and no learning framework, and depends only on
 and the human-in-the-loop manager the new ``rosetta_ros_hil``; their changes
 since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
 
+* **Breaking: ``InferenceLink`` has a ``cancel(session_id)`` member.** It
+  ends a session: that session's ``infer()`` calls waiting now, and any it
+  sends later, raise ``InterruptedError``. The ``chunk`` and ``classifier``
+  runners call it from ``request_stop``, so a stopped run ends at once. The
+  ``chunk`` runner waited up to 2 s for a reply it would drop, with the
+  robot unsecured and the watchdog logging ``Action timeout``, and the
+  ``classifier`` runner up to ``inference_timeout_s``. A link of your own
+  needs the member.
 * **Breaking: ``hold`` sends nothing before the first command.** It sent
   zeros, so a run that ended before its first action drove a
   position-controlled arm to its zero pose. The controller now keeps the

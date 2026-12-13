@@ -32,7 +32,7 @@ import pytest
 
 from rosetta.contract.schema import parse_contract
 from rosetta.frames.protocols import FrameIO
-from rosetta.policies.chunk_runner import ChunkPolicyRunner
+from rosetta.policies.chunk_runner import THREAD_JOIN_TIMEOUT_SEC, ChunkPolicyRunner
 from rosetta.policies.inference import InferenceLink, InferenceReply, ModelCapabilities
 from rosetta.policies.protocols import PolicyRunner
 
@@ -111,6 +111,8 @@ class Link:
         self.overlapped = False  # a request sent while another awaited its reply
         self.caps = ModelCapabilities(description="a fake model", query_kinds=("vqa", "next_subtask"))
         self.caps_asked = 0
+        self.canceled = threading.Event()  # set by cancel(), for an answer that waits on it
+        self.canceled_sessions = []
 
     def capabilities(self):
         self.caps_asked += 1
@@ -131,6 +133,10 @@ class Link:
             return self.answer(request, self.timeout)
         finally:
             self.in_flight -= 1
+
+    def cancel(self, session_id):
+        self.canceled_sessions.append(session_id)
+        self.canceled.set()
 
     def _chunk(self, request, timeout):
         n = len(self.requests)
@@ -541,6 +547,36 @@ def test_a_stop_ends_the_run_cleanly_and_each_run_is_its_own_session(rig):
     assert second.success
     sessions_after = {r.session_id for r in link.requests} - sessions_before
     assert len(sessions_before) == 1 and len(sessions_after) == 1
+
+
+def test_a_stop_ends_the_run_at_once_while_a_request_awaits_its_reply(rig):
+    # Until the run ends, the host can't secure the robot, so a model slow to
+    # answer must not hold a stopped run open.
+    runner, link, _, frames = rig
+
+    def first_chunk_then_wait_for_cancel(request, timeout):
+        if len(link.requests) == 1:
+            return link._chunk(request, timeout)
+        if link.canceled.wait(10.0):
+            raise InterruptedError("Canceled while waiting for /inference")
+        raise TimeoutError("No reply from /inference within 10 s")
+
+    link.answer = first_chunk_then_wait_for_cancel
+    stop = threading.Event()
+    result = []
+    thread = threading.Thread(target=lambda: result.append(runner.run(frames, task="pick", stop_event=stop)))
+    thread.start()
+    deadline = time.monotonic() + 5.0
+    while len(link.requests) < 2 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert len(link.requests) >= 2, "the second request was never sent"
+    stopped_at = time.monotonic()
+    stop.set()
+    thread.join(5.0)
+
+    assert time.monotonic() - stopped_at < THREAD_JOIN_TIMEOUT_SEC / 4
+    assert (result[0].success, result[0].message) == (True, "Stopped")
+    assert set(link.canceled_sessions) == {link.requests[0].session_id}
 
 
 def test_a_contract_with_two_action_keys_is_refused_at_setup(fake_interface):

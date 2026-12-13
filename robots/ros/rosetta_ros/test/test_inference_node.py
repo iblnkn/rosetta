@@ -395,5 +395,44 @@ def test_no_inference_node_times_out_naming_it():
         client.destroy_node()
 
 
+def test_a_canceled_session_ends_its_waiting_request_and_refuses_later_ones():
+    # Whether cancel lands before infer registers or while it waits, the
+    # request raises at once instead of waiting out its 10 s timeout.
+    client = Node("canceled_runner")
+    link = RosInferenceLink(client, "/nobody", timeout=lambda: 10.0)
+    raised = []
+
+    def infer():
+        try:
+            link.infer(_request("r1", session="s1"))
+        except InterruptedError as e:
+            raised.append(e)
+
+    waiting = threading.Thread(target=infer)
+    try:
+        waiting.start()
+        link.cancel("s1")
+        waiting.join(2.0)
+        assert not waiting.is_alive(), "infer still waits after its session was canceled"
+        with pytest.raises(InterruptedError, match="Session s1 was canceled while waiting for /nobody"):
+            link.infer(_request("r2", session="s1"))
+        assert len(raised) == 1
+    finally:
+        link.close()
+        client.destroy_node()
+
+
+def test_canceling_one_session_leaves_the_next_one_alone():
+    client = Node("next_runner")
+    link = RosInferenceLink(client, "/nobody", timeout=lambda: 0.2)
+    try:
+        link.cancel("old")
+        with pytest.raises(TimeoutError, match="No inference node is listening on /nobody/request"):
+            link.infer(_request("r1", session="new"))
+    finally:
+        link.close()
+        client.destroy_node()
+
+
 def _msg(request_id):
     return request_to_msg(_request(request_id))

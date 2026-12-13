@@ -59,6 +59,7 @@ class ClassifierRunner:
         self._published = 0
         self._inference_s = 0.0
         self._halt = threading.Event()
+        self._session: str | None = None  # the current or last run's, for request_stop
 
     def setup(self, host, contract: Contract) -> None:
         """Check the contract has one reward key and open the link to the inference node."""
@@ -92,7 +93,7 @@ class ClassifierRunner:
         problem = check_model(caps, self._contract, self._host.logger)
         if problem:
             return RunnerResult(False, problem)
-        session = uuid.uuid4().hex
+        session = self._session = uuid.uuid4().hex
         # The goal's task, until a task channel brings one (the porter's rule).
         tasks = TaskSource(task)
         ticks = Ticks(frames.clock, self._contract.fps, stop_event, self._halt)
@@ -108,6 +109,8 @@ class ClassifierRunner:
             try:
                 reply = self._link.infer(request)
                 self._inference_s = time.monotonic() - sent
+            except InterruptedError:
+                break  # request_stop ended the session while the request waited
             except TimeoutError as e:
                 if stop_event.is_set() or self._halt.is_set():
                     break  # asked to stop while waiting: not a failure
@@ -125,8 +128,10 @@ class ClassifierRunner:
         return RunnerResult(True, "Stopped")
 
     def request_stop(self) -> None:
-        """End the tick loop; ``run`` clears this on entry."""
+        """End the tick loop and the run's session on the link; ``run`` clears this on entry."""
         self._halt.set()
+        if self._session is not None:
+            self._link.cancel(self._session)
 
     def feedback(self) -> RunnerFeedback:
         """Rewards published this run, and the last reply's round trip. Nothing is queued."""
