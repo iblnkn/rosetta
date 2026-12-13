@@ -9,6 +9,9 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* ``RosInferenceLink.cancel(session_id)`` ends a session's request waiting
+  for its reply, or for an inference node to subscribe, and refuses the
+  session's later ones.
 * A node warns at configure about parameters it was given and never
   declared. A stream is no longer logged missing while it warms up
   at the start of a run.

@@ -165,3 +165,13 @@ class InferenceLink(Protocol):
         timeout.
         """
         ...
+
+    def cancel(self, session_id: str) -> None:
+        """End a session: its ``infer`` calls waiting now, and any it sends later, raise ``InterruptedError``.
+
+        A runner calls it from ``request_stop`` and when its run ends, so a
+        request still waiting for its reply doesn't hold a stopped run open.
+        Other sessions are unaffected, so a late cancel can't touch the next
+        run, which has a session of its own.
+        """
+        ...

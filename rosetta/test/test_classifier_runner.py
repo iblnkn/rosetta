@@ -93,19 +93,25 @@ def test_a_chunk_where_one_reward_was_expected_ends_the_run(fake_interface):
     )
 
 
-def test_a_stop_while_a_request_waits_is_a_stop(fake_interface):
+def test_a_stop_while_a_request_waits_ends_the_run_at_once(fake_interface):
+    # request_stop ends the run's session on the link, so the stop doesn't
+    # wait out the request's own timeout.
     link = Link()
     asked = threading.Event()
 
-    def slow(request, timeout):
+    def waits_for_cancel(request, timeout):
         asked.set()
-        time.sleep(0.2)
-        raise TimeoutError("No reply from /inference within 0.2 s")
+        if link.canceled.wait(10.0):
+            raise InterruptedError("Session canceled while waiting for /inference")
+        raise TimeoutError("No reply from /inference within 10 s")
 
-    link.answer = slow
+    link.answer = waits_for_cancel
     runner = ClassifierRunner()
     runner.setup(Host(link), parse_contract(REWARD_CONTRACT))
+    started = time.monotonic()
 
     result = _run_until(runner, Frames(), asked.is_set)
 
+    assert time.monotonic() - started < 2.0
     assert (result.success, result.message) == (True, "Stopped")
+    assert link.canceled_sessions == [link.requests[0].session_id]
