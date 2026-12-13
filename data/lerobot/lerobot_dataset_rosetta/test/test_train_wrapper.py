@@ -15,6 +15,7 @@
 """rosetta-lerobot-train runs lerobot-train on a frame reader, and the checkpoint carries its contract."""
 
 import importlib.metadata
+import importlib.util
 import json
 import types
 
@@ -29,6 +30,12 @@ from lerobot_dataset_rosetta.train import PATCHED, main, split_rosetta_args
 from rosetta.contract.sidecar import checkpoint_contract
 from rosetta.data import registry
 from rosetta.data.registry import FRAME_READER_GROUP
+
+# lerobot-train imports accelerate, which only lerobot[training] installs.
+# Tests refused before training runs need only lerobot[dataset].
+trains = pytest.mark.skipif(
+    importlib.util.find_spec("accelerate") is None, reason="training needs lerobot[training] (accelerate)"
+)
 
 FPS = 10
 STEP_NS = int(1e9 / FPS)
@@ -130,6 +137,7 @@ def _train(tmp_path, monkeypatch, *extra, contract_text=CONTRACT):
     return out
 
 
+@trains
 def test_trains_act_from_a_frame_reader_and_keeps_the_contract(tmp_path, monkeypatch):
     out = _train(tmp_path, monkeypatch)
 
@@ -140,6 +148,7 @@ def test_trains_act_from_a_frame_reader_and_keeps_the_contract(tmp_path, monkeyp
     assert checkpoint_contract(str(pretrained)) == pretrained / "rosetta_contract.yaml"
 
 
+@trains
 def test_an_ema_run_keeps_the_contract_beside_the_averaged_weights_too(tmp_path, monkeypatch):
     # LeRobot writes the EMA weights as a second pretrained_model_ema/; deploying them needs the contract as well.
     last = _train(tmp_path, monkeypatch, "--ema.type=constant") / "checkpoints" / "last"
@@ -147,6 +156,7 @@ def test_an_ema_run_keeps_the_contract_beside_the_averaged_weights_too(tmp_path,
         assert (pretrained / "rosetta_contract.yaml").read_text() == CONTRACT
 
 
+@trains
 def test_holds_out_episodes_and_computes_an_eval_loss(tmp_path, monkeypatch, capfd):
     """--dataset.eval_split works as it does on a ported dataset: one of the two episodes is held out."""
     _train(tmp_path, monkeypatch, "--dataset.eval_split=0.5", "--eval_steps=1")
@@ -195,6 +205,7 @@ GROUPS_REORDERED = CONTRACT.replace(
 )
 
 
+@trains
 @pytest.mark.parametrize(
     ("contract_text", "match"),
     [
@@ -239,6 +250,7 @@ def test_a_relative_action_policy_on_a_contract_whose_state_and_action_dont_corr
         )
 
 
+@trains
 def test_a_contract_with_an_action_key_lerobot_drops_is_refused(tmp_path, monkeypatch):
     # LeRobot trains on action alone: a policy would never learn to drive the base.
     with_base = (
@@ -253,6 +265,7 @@ def test_a_contract_with_an_action_key_lerobot_drops_is_refused(tmp_path, monkey
         _train(tmp_path, monkeypatch, contract_text=with_base)
 
 
+@trains
 def test_an_observation_no_policy_reads_is_named(tmp_path, monkeypatch, capfd):
     extra = CONTRACT.replace(
         "actions:",
@@ -290,6 +303,7 @@ def _fine_tune(tmp_path, base, contract_text):
 @pytest.fixture
 def base(tmp_path, monkeypatch):
     """A checkpoint trained on CONTRACT, to fine-tune."""
+    pytest.importorskip("accelerate", reason="training needs lerobot[training] (accelerate)")
     return _train(tmp_path, monkeypatch) / "checkpoints" / "last" / "pretrained_model"
 
 
@@ -329,6 +343,7 @@ def test_fine_tuning_a_base_without_a_contract_says_its_values_cant_be_checked(t
     assert "whether it was trained on the same quantities can't be checked" in capfd.readouterr().err
 
 
+@trains
 def test_lerobot_train_is_restored_after_a_run(tmp_path, monkeypatch):
     originals = {name: getattr(lerobot_train, name) for name in PATCHED}
     _train(tmp_path, monkeypatch)

@@ -9,9 +9,11 @@
 
   <depend>rosetta</depend>
   <depend>python3-numpy</depend>
-  <!-- msgpack and websockets (setup.py install_requires) have rosdep keys,
-       python3-msgpack and python3-websockets, but pixi-build can't map them,
-       so the workspace's pixi.toml lists them in its starvla feature. -->
+  <exec_depend>python3-msgpack</exec_depend>
+  <!-- websockets (setup.py install_requires) has the rosdep key
+       python3-websockets, but pixi-build's RoboStack mapping has no entry for
+       it, so the workspace's pixi.toml lists it in its starvla feature and
+       docs/installation.md installs it with apt. -->
 
   <test_depend>python3-pytest</test_depend>
 

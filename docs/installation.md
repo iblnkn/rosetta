@@ -80,6 +80,8 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 
    ```bash
    git clone https://github.com/iblnkn/rosetta.git src/rosetta
+   sudo apt update
+   rosdep update
    rosdep install --from-paths src --ignore-src -y
    colcon build --packages-up-to rosetta_ros
    source install/setup.bash
@@ -97,9 +99,11 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    skip this step and run the inference node elsewhere. LeRobot 0.7.0 needs two of its pins
    overridden on Python 3.14: its `numpy<2.3` has no 3.14 builds, and draccus
    needs a 3.14 fix that isn't released yet. pip can't override a
-   dependency's pin, so install with uv, as CI does:
+   dependency's pin, so install with uv, as CI does. The first line installs
+   pip, which a ROS 2 install can lack (the `ros:lyrical` image has none):
 
    ```bash
+   sudo apt install python3-pip
    pip install --break-system-packages uv
    printf '%s\n' 'numpy>=2.3,<3' \
        'draccus @ git+https://github.com/francocipollone/draccus.git@8976f1d5bd3c7f78521f43c9c302396076064af2' \
@@ -112,6 +116,13 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    release. Add the `training` extra if you'll run `lerobot-train`, and the
    extra a policy type needs, such as `smolvla`, on the machine that runs its
    inference node.
+
+   The starVLA model, `starvla_rosetta`, also needs `websockets`, which
+   rosdep doesn't install for it:
+
+   ```bash
+   sudo apt install python3-websockets
+   ```
 
    Ubuntu 26.04 marks its system Python as externally managed, so plain pip
    there stops with `error: externally-managed-environment`.
