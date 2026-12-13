@@ -41,11 +41,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import rclpy
-from bridge_helpers import spin_until
+from bridge_helpers import FakeLogger, spin_until
 from node_helpers import FakeGoalHandle, claim
 from rclpy.action import CancelResponse, GoalResponse
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.lifecycle import TransitionCallbackReturn
+from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
@@ -461,3 +462,28 @@ def test_output_after_teardown_is_logged_not_raised(rclpy_ctx, node, monkeypatch
     assert len(logged) == 2
     assert "destroyed" in logged[0]
     assert "never created" in logged[1]
+
+
+class _DeclaresOneParameter(RosettaLifecycleNode):
+    def setup(self):
+        self.declare_parameter("refill_seconds", 0.5)
+
+    def teardown(self):
+        pass
+
+
+def test_configure_names_parameters_the_node_never_declared(rclpy_ctx, monkeypatch):
+    # rclpy drops an override nothing declares, so a key from an older params
+    # file, or a misspelled one, would look applied without this warning.
+    n = _DeclaresOneParameter(
+        "undeclared_params_node",
+        parameter_overrides=[Parameter("refill_seconds", value=1.0), Parameter("policy_device", value="cpu")],
+    )
+    logger = FakeLogger()
+    monkeypatch.setattr(n, "get_logger", lambda: logger)
+    try:
+        assert n.trigger_configure() == TransitionCallbackReturn.SUCCESS
+    finally:
+        n.destroy_node()
+
+    assert logger.warnings == ["Ignoring parameters this node doesn't declare: policy_device"]

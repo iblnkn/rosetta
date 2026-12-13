@@ -21,9 +21,20 @@ whose Zenoh endpoint is a placeholder this process never opens. Each request
 is answered by the ``PolicyRunner`` it returns. Features in device memory are
 copied to the host first: LeRobot 0.7's runner reads numpy.
 
-The checkpoint alone describes what it takes: one feature per entry in its
-config's ``input_features`` and one ``action``. No contract is needed here;
-the runner that sends the requests owns the robot side.
+The checkpoint describes what it takes: one feature per entry in its
+config's ``input_features`` and one ``action``. It loads and warms on those.
+No contract is needed here; the runner that sends the requests owns the robot
+side, and its requests say what it sends. When a request's observations
+differ from what is served, under other names or at other shapes, LeRobot's
+runner is rebuilt around the loaded policy to serve them: each key under the
+name the checkpoint was trained to read it by, through the rename map
+``lerobot-train --rename_map`` saved in its preprocessor (LeRobot 0.7 clears
+that map when it serves and leaves the renaming to the client), at the shape
+it arrives in, and logged as ``Serving <key> as <name> <shape>, ...``. A key
+the checkpoint doesn't take is left out. Whether a
+checkpoint input may be missing, and whether an image may be another size,
+is the policy's to say, and LeRobot refuses the request otherwise: SmolVLA
+takes a subset of its cameras at any size, ACT takes neither.
 
 With ``execution.rtc_mode`` set, each chunk is predicted with LeRobot's
 real-time chunking (RTC), continuing the plan the request carries: the rows
@@ -54,12 +65,13 @@ from lerobot.configs.rewards import RewardModelConfig
 from lerobot.configs.types import FeatureType
 from lerobot.inference import ExecutionMode, FeatureSpec, ObservationSnapshot, PolicyRunner, QueryKind
 from lerobot.policies import RTCConfig
-from lerobot.processor import PolicyProcessorPipeline
+from lerobot.processor import PolicyProcessorPipeline, RenameObservationsProcessorStep
 from lerobot.processor.relative_action_processor import RelativeActionsProcessorStep
 from lerobot.remote_inference.configs import ExecutionConfig, LanguageConfig, ModelConfig, ServerConfig
 from lerobot.remote_inference.deployment import load_deployment
 from lerobot.rewards.factory import get_reward_model_class
 from lerobot.transport.zenoh import ZenohConfig
+from lerobot.utils.constants import POLICY_PREPROCESSOR_DEFAULT_NAME
 
 from lerobot_rosetta.device import resolve_policy_device
 from rosetta.arrays import to_host
@@ -113,6 +125,21 @@ def checkpoint_features(policy_cfg: PreTrainedConfig) -> tuple[tuple[FeatureSpec
     names = tuple(getattr(policy_cfg, "action_feature_names", None) or ())
     action = FeatureSpec("action", tuple(policy_cfg.action_feature.shape), "float32", names=names, semantics=SEMANTICS)
     return tuple(features), action
+
+
+def _trained_rename_map(path: Path, filename: str) -> dict[str, str]:
+    """The observation renames a checkpoint was trained with: its saved preprocessor's rename step.
+
+    ``lerobot-train --rename_map`` saves the map there. Empty when the
+    checkpoint has no such step or no ``filename``.
+    """
+    if not (path / filename).is_file():
+        return {}
+    pipeline = PolicyProcessorPipeline.from_pretrained(
+        path, config_filename=filename, overrides={"device_processor": {"device": "cpu"}}
+    )
+    step = next((step for step in pipeline.steps if isinstance(step, RenameObservationsProcessorStep)), None)
+    return dict(step.rename_map) if step is not None else {}
 
 
 def _resolve(repo_or_path: str, revision: str | None) -> Path:
@@ -203,7 +230,9 @@ class _ChunkPolicy:
         rtc_mode: str,
         rtc_horizon: int,
         robot_type: str,
+        logger: Any,
     ) -> None:
+        self._logger = logger
         self._runner = load_policy(
             str(path),
             device=device,
@@ -215,6 +244,11 @@ class _ChunkPolicy:
             rtc_horizon=rtc_horizon,
             robot_type=robot_type,
         )
+        served = self._runner.capabilities.features
+        self._taken = {feature.name: feature for feature in served}  # the checkpoint's own inputs
+        self._rename = _trained_rename_map(path, f"{POLICY_PREPROCESSOR_DEFAULT_NAME}.json")
+        self._shapes = {feature.name: tuple(feature.shape) for feature in served}  # what requests arrive as
+        self._names = {name: name for name in self._shapes}  # each request key's served name
         self._mode = ExecutionMode(f"rtc_{rtc_mode}") if rtc_mode else ExecutionMode.CHUNK
         self._model_actions: dict[str, torch.Tensor] = {}  # request_id -> the reply's model-space rows
         caps = self._runner.capabilities
@@ -227,9 +261,48 @@ class _ChunkPolicy:
             f"{', '.join(f'{f.name} {f.shape}' for f in caps.features)} -> action {caps.action_feature.shape}, {steps}"
         )
 
+    def _serve(self, arrays: dict[str, Any]) -> None:
+        """Serve what ``arrays`` are, when it isn't what is served: LeRobot's runner, rebuilt around the loaded policy.
+
+        Each key is served under the checkpoint's rename-map name for it, at
+        the shape it arrives in, and a key the checkpoint doesn't take is left
+        out. The constructor validates and loads nothing, so the weights and
+        processors stay. It refuses what the policy can't take, with
+        LeRobot's reason, and the runner served so far stays.
+        """
+        shapes = {key: tuple(value.shape) for key, value in arrays.items()}
+        if shapes == self._shapes:
+            return
+        names = {key: self._rename.get(key, key) for key in arrays}
+        names = {key: name for key, name in names.items() if name in self._taken}
+        features = tuple(dataclasses.replace(self._taken[name], shape=shapes[key]) for key, name in names.items())
+        old = self._runner
+        caps = old.capabilities
+        self._runner = PolicyRunner(
+            old.policy,
+            old.preprocessor,
+            old.postprocessor,
+            action_interval=caps.action_interval,
+            features=features,
+            action_feature=caps.action_feature,
+            modes=caps.modes,
+            language_processors=old.language_processors,
+            robot_type=old.robot_type,
+            max_text_input=old.max_text_input,
+            max_text_output=old.max_text_output,
+            language_enabled=caps.language,
+        )
+        self._shapes, self._names = shapes, names
+        served = ", ".join(
+            f"{key} {shapes[key]}" if key == name else f"{key} as {name} {shapes[key]}" for key, name in names.items()
+        )
+        unused = sorted(set(arrays) - set(names))
+        self._logger.info(f"Serving {served}" + (f"; not served: {', '.join(unused)}" if unused else ""))
+
     def predict(self, request: InferenceRequest) -> InferenceReply:
+        self._serve(request.features)
         observation = ObservationSnapshot(
-            {key: to_host(value) for key, value in request.features.items()},
+            {self._names[key]: to_host(value) for key, value in request.features.items() if key in self._names},
             0.0,
             request.task,
             observation_id=request.request_id,
@@ -484,6 +557,7 @@ class LeRobotPolicyModel:
                 rtc_mode=host.get("execution.rtc_mode"),
                 rtc_horizon=host.get("execution.rtc_horizon"),
                 robot_type=_robot_type(self._contract),
+                logger=host.logger,
             )
         host.logger.info(
             f"Loaded {pretrained} on {device} in {time.perf_counter() - start:.1f} s: {self._predictor.description}"

@@ -59,14 +59,14 @@ class SafetyBehavior(StrEnum):
 
     ``HOLD`` re-sends the stream's last command. Before the stream has sent
     one (since the bridge was set up, or since its last state reset between
-    episodes) there is nothing to hold, so it sends zeros, exactly like
-    ``ZEROS``. On a position-controlled arm that zero is a pose the arm will
-    move to.
+    episodes) there is nothing to hold, so it sends nothing, exactly like
+    ``NONE``: the controller keeps the setpoint it had. Zeros on a
+    position-controlled arm would be a pose the arm moves to.
     """
 
     NONE = "none"  # No safety action (default)
     ZEROS = "zeros"  # Send zero commands (action-space)
-    HOLD = "hold"  # Re-send the last command; zeros if none was sent yet
+    HOLD = "hold"  # Re-send the last command; nothing if none was sent yet
 
 
 class FieldKind(StrEnum):

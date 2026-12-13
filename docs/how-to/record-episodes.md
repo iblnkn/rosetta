@@ -23,7 +23,7 @@ publishing `/clock`. The recorder then records `/clock` too.
 
 The recorder configures and activates on its own. It logs
 `Configured: robot_type=<robot_type>, topics=<n>`, where `n` counts the
-contract topics it records.
+contract topics it records, plus `/clock` with `use_sim_time:=true`.
 
 ## Choose what gets recorded
 

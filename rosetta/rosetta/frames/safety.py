@@ -34,14 +34,15 @@ def safety_command(spec: ActionStreamSpec, last_sent: np.ndarray | None) -> np.n
     """The command to publish on ``spec`` when the policy goes quiet, or None to publish nothing.
 
     ``none``: nothing. ``hold``: ``last_sent``, the stream's last command in
-    action space, when there is one. ``zeros`` (and ``hold`` before anything
-    was sent): action-space zeros. Either vector then goes through the
+    action space, and nothing before there is one: the robot is still where
+    its controller last put it, and zeros would be a pose to move to.
+    ``zeros``: action-space zeros. Either vector then goes through the
     inverse operators like any command, so a declared ``clamp`` still bounds
     it.
     """
     safety = spec.source.channel.safety
-    if safety == SafetyBehavior.NONE:
-        return None
-    if safety == SafetyBehavior.HOLD and last_sent is not None:
+    if safety == SafetyBehavior.HOLD:
         return last_sent
-    return np.zeros(spec.dim)
+    if safety == SafetyBehavior.ZEROS:
+        return np.zeros(spec.dim)
+    return None

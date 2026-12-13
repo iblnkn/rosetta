@@ -120,14 +120,13 @@ when every action channel is `none`.
 |---|---|
 | `none` | Nothing. |
 | `zeros` | The zero vector, sent through the inverse `apply` pipeline, so a `clamp` still bounds it. |
-| `hold` | The last command sent. Zeros when nothing has been sent yet. |
+| `hold` | The last command sent. Nothing when nothing has been sent yet. |
 
 Never put a position-controlled arm on `zeros`. Zero is a pose, and the arm
-moves there. `hold` carries the same risk until the first command is sent: a
-stop or deactivate before then has nothing to hold and sends zeros.
-`policy_runner_node` clears the held command at the start of every run, and
-the LeRobot `Robot` plugin on `reset()`, so this applies at the start of
-every episode.
+moves there. `hold` publishes nothing until the first command is sent, so a
+run that ends before its first action leaves the arm where its controller
+last put it. `policy_runner_node` clears the held command at the start of
+every run, and the LeRobot `Robot` plugin on `reset()`.
 
 On a `JointTrajectory` channel, `none` leaves the arm playing the last
 trajectory sent, up to a chunk ahead, after the policy stops. `hold` sends

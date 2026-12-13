@@ -10,6 +10,10 @@ imports no robot middleware and no learning framework, and depends only on
 and the human-in-the-loop manager the new ``rosetta_ros_hil``; their changes
 since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
 
+* **Breaking: ``hold`` sends nothing before the first command.** It sent
+  zeros, so a run that ended before its first action drove a
+  position-controlled arm to its zero pose. The controller now keeps the
+  setpoint it had.
 * **Breaking: a value has one name.** ``register_decoder`` and
   ``register_encoder`` take ``canonical=``, a function giving each ``select``
   entry its message type's one spelling (``codecs.CANONICAL``, one per type

@@ -326,7 +326,7 @@ class TopicBridge:
 
         What each stream publishes is core's rule
         (:func:`rosetta.frames.safety.safety_command`): zeros for ``zeros``,
-        the last sent vector for ``hold`` (zeros when nothing was sent since
+        the last sent vector for ``hold`` (nothing when nothing was sent since
         setup or the last ``reset_state``), nothing for ``none``. Inactive
         publishers are skipped. Clearing
         ``_last_action_ns`` disarms the watchdog until a real frame arms it
@@ -398,7 +398,10 @@ class TopicBridge:
         values: list[Any] = []
         for index, (spec, buffer) in enumerate(self._obs_buffers):
             data = buffer.sample(now_ns)
-            self._log_stream_state(index, spec, data is None)
+            # A stream with nothing since the last reset is warming up, not
+            # missing: every run starts that way. One that never arrives is
+            # named by whoever waits on warmed_up.
+            self._log_stream_state(index, spec, data is None and buffer.last_ts is not None)
             values.append(data)
         return values
 
