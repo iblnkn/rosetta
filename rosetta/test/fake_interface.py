@@ -16,6 +16,7 @@
 
 ``fake/Vector`` carries named float fields, read through ``select``.
 ``fake/Data`` carries one float32 ``data`` payload and needs no ``select``.
+``fake/Count`` carries the same payload decoded as int64, an integer type.
 ``fake/Text`` carries a string and only decodes. Every type provides one
 timeline, ``arrival``; qos is ``{level: 0|1|2}``. ``connect`` opens a
 :class:`FakeConnection`, which a test feeds by hand. The ``fake_interface``
@@ -32,6 +33,7 @@ from rosetta.frames.layout import FrameLayout
 
 VECTOR = "fake/Vector"
 DATA = "fake/Data"
+COUNT = "fake/Count"
 TEXT = "fake/Text"
 
 
@@ -116,7 +118,7 @@ class FakeInterface:
         import fake_codecs  # noqa: F401
 
     def provided_timelines(self, msg_type: str) -> frozenset[str]:
-        if msg_type not in (VECTOR, DATA, TEXT):
+        if msg_type not in (VECTOR, DATA, COUNT, TEXT):
             raise ValueError(f"Unknown message type '{msg_type}'")
         return frozenset({"arrival"})
 

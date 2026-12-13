@@ -88,7 +88,7 @@ observation.state:
 | `topic` | yes | Non-empty string. |
 | `type` | yes | Message type such as `sensor_msgs/msg/JointState`. Must import. |
 | `qos` | no | See [`qos`](#qos). |
-| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`, `depth`. Decoded values are cast to it. `video` (RGB) and `depth` are for image keys. |
+| `dtype` | per section | One of `float16`, `float32`, `float64`, `uint8`, `int32`, `int64`, `bool`, `string`, `video`, `depth`. Decoded values are cast to it. An integer or `bool` dtype over a decoder that returns floats is an error at load, since the cast would truncate and wrap. An integer dtype narrower than the decoder's wraps values out of its range. `video` (RGB) and `depth` are for image keys. |
 | `decoder` | no | Custom decoder as `module.path:function`. Every section except `tasks`, `adjunct` and `teleop.events`. See [Custom codecs](message-types.md#custom-codecs). |
 | `encoder` | no | Custom encoder as `module.path:function`. `actions` and `teleop.feedback` only. |
 | `safety` | no | `actions` only. `none` (default), `zeros` or `hold`. |

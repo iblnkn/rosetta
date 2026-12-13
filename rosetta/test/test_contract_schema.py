@@ -292,6 +292,25 @@ def test_shared_key_sources_ordered(tmp_path):
 
 @pytest.mark.parametrize("dtype", ["float16", "float32", "float64", "uint8", "int32", "int64", "bool"])
 def test_supported_numeric_dtypes_load(tmp_path, dtype):
+    # fake/Count decodes to int64, which every numeric dtype may hold.
+    count = f"channel: {{topic: /state, type: fake/Count, dtype: {dtype}}}"
+    _load(tmp_path, BASE.replace(OBS_CHANNEL, count, 1).replace(OBS_SELECT, "actions:", 1))
+
+
+@pytest.mark.parametrize("dtype", ["uint8", "int32", "int64", "bool"])
+def test_an_integer_dtype_over_a_float_decoder_is_refused(tmp_path, dtype):
+    # Casting floats to an integer truncates and wraps them: -99.06 degrees
+    # is stored as 157 in uint8, and the port and the runner say nothing.
+    _expect_error(
+        tmp_path,
+        _channel(f"dtype: {dtype}"),
+        rf"dtype '{dtype}' in observation 'observation.state' would truncate and wrap the float64 values "
+        r"'fake/Vector' decodes to",
+    )
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+def test_a_float_dtype_over_a_float_decoder_loads(tmp_path, dtype):
     _load(tmp_path, _channel(f"dtype: {dtype}"))
 
 
@@ -383,9 +402,8 @@ EXTENDED = (
     + """
 signals:
   next.done:
-    channel: {topic: /done, type: fake/Vector, dtype: bool}
+    channel: {topic: /done, type: fake/Count, dtype: bool}
     align: {strategy: hold, timeline: arrival}
-    select: [a]
 """
 )
 

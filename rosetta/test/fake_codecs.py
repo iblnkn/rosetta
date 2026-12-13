@@ -14,11 +14,11 @@
 
 """Built-in codecs of the fake robot interface.
 
-select names the fields of a FakeVector; fake/Data and fake/Text take no select.
+select names the fields of a FakeVector; fake/Data, fake/Count and fake/Text take no select.
 """
 
 import numpy as np
-from fake_interface import DATA, TEXT, VECTOR, FakeData, FakeVector
+from fake_interface import COUNT, DATA, TEXT, VECTOR, FakeData, FakeVector
 
 from rosetta.codecs import register_decoder, register_encoder
 
@@ -41,6 +41,11 @@ def decode_data(msg, spec):
 @register_encoder(DATA)
 def encode_data(action_vec, spec, stamp_ns=None):
     return FakeData(float(action_vec[0]))
+
+
+@register_decoder(COUNT, dtype="int64")
+def decode_count(msg, spec):
+    return np.atleast_1d(np.asarray(msg.data, dtype=np.int64))
 
 
 @register_decoder(TEXT, dtype="string")

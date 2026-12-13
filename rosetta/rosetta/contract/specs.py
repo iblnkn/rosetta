@@ -34,6 +34,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+import numpy as np
+
 from ..codecs import (
     SUPPORTED_NUMERIC_DTYPES,
     decoder_requires_select,
@@ -264,6 +266,8 @@ def _resolve_spec_dtype(
                 f"reserved for observation.images.* streams. Use a numeric dtype, "
                 f"or move the entry under an image key."
             )
+        if not decoder and decodable:
+            _refuse_lossy_cast(explicit, get_decoder_dtype(msg_type), msg_type, where)
         return explicit
     if is_image:
         return "video"
@@ -272,6 +276,23 @@ def _resolve_spec_dtype(
     if decodable:
         return get_decoder_dtype(msg_type)
     return "float64"  # encode-only type; reachable only when decode_required=False
+
+
+def _refuse_lossy_cast(explicit: str, native: str, msg_type: str, where: str) -> None:
+    """Refuse an integer or bool ``explicit`` dtype over a decoder that returns floats.
+
+    Casting floats to an integer truncates them and wraps those out of range
+    (-99.06 degrees becomes 157 as uint8), with nothing to say so. An integer
+    or bool decoder's values may be stored as any numeric dtype: a flag
+    stored as bool, or a count widened.
+    """
+    if explicit not in SUPPORTED_NUMERIC_DTYPES or native not in SUPPORTED_NUMERIC_DTYPES:
+        return
+    if np.dtype(native).kind == "f" and np.dtype(explicit).kind in "iub":
+        raise ContractValidationError(
+            f"dtype '{explicit}'{where} would truncate and wrap the {native} values '{msg_type}' decodes to. "
+            f"Use a float dtype, or a custom 'decoder:' that returns integers."
+        )
 
 
 def _build_operators(
