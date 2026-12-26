@@ -116,7 +116,7 @@ def checkpoint_features(policy_cfg: PreTrainedConfig) -> tuple[tuple[FeatureSpec
             c, h, w = feature.shape
             if c == 1:
                 raise ValueError(
-                    f"LeRobot 0.7.0 serves RGB inputs only; {name} is a depth input. Train and port with depth, "
+                    f"LeRobot 0.7 serves RGB inputs only; {name} is a depth input. Train and port with depth, "
                     f"but a checkpoint that takes it cannot run live yet."
                 )
             features.append(FeatureSpec(name, (h, w, c), "uint8", kind="rgb", semantics=SEMANTICS))
@@ -460,7 +460,7 @@ def _check_relative_actions(path: Path, logger: Any) -> None:
     exclude = list(config.get("relative_exclude_joints") or [])
 
     def absolute(action):
-        # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+        # LeRobot's own exclusion rule (a private method of LeRobot 0.7, which
         # compute_relative_action_stats uses too): False keeps a position absolute.
         mask = RelativeActionsProcessorStep(
             enabled=True, exclude_joints=exclude, action_names=list(action.names)

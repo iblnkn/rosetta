@@ -104,6 +104,6 @@ the same reason the LeRobot packages are not released to the ROS buildfarm.
 [`rosbag2_storage_rrd`](https://github.com/rerun-io/rosbag2_storage_rrd), not
 part of this repository.
 
-The repository's pixi environment installs LeRobot 0.7.0 from PyPI with the
-`dataset`, `training`, `peft` and `smolvla` extras, and
+The repository's pixi environment installs LeRobot 0.7.1 from PyPI with the
+`dataset`, `training`, `peft`, `smolvla` and `diffusion` extras, and
 `rerun-sdk[dataloader,catalog]>=0.41,<0.42`.
