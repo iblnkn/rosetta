@@ -66,10 +66,9 @@ start-zenoh = { cmd = "ros2 run rmw_zenoh_cpp rmw_zenohd", description = "Zenoh 
 # system libiconv, which the conda libiconv loaded first lacks (dlopen crash).
 pyarrow = ">=23,<24"
 av = ">=15,<16"
-# lerobot 0.7.0's upper bounds on packages the conda solve also provides; the
-# ROS stack otherwise floats past them. numpy is the exception: LeRobot's
-# <2.3 has no Python 3.14 builds, so the override below lifts it.
-numpy = ">=2.3,<3"
+# lerobot 0.7.1's upper bounds on packages the conda solve also provides; the
+# ROS stack otherwise floats past them.
+numpy = "<2.6"
 packaging = "<27"
 pillow = "<14"
 
@@ -81,19 +80,17 @@ evdev = "*"
 [feature.lerobot.target.linux-aarch64.dependencies]
 evdev = "*"
 
-# Lift LeRobot 0.7.0's numpy<2.3 (no Python 3.14 builds), and take draccus
-# 0.11.6 plus its Python 3.14 fix, inside LeRobot's draccus>=0.11.6,<0.12.
-# TODO: drop the draccus fork once dlwh/draccus#70 is released.
-[feature.lerobot.pypi-options.dependency-overrides]
-numpy = ">=2.3,<3"
-draccus = { git = "https://github.com/francocipollone/draccus.git", rev = "8976f1d5bd3c7f78521f43c9c302396076064af2" }
-
 [feature.lerobot.pypi-dependencies]
+# draccus 0.11.6 plus a Python 3.14 fix: without it LeRobot's config parser
+# raises "TypeError: str | None is not callable" (dlwh/draccus#69).
+# TODO: drop the fork once a draccus release has the fix, open upstream as
+# dlwh/draccus#73.
+draccus = { git = "https://github.com/francocipollone/draccus.git", rev = "8976f1d5bd3c7f78521f43c9c302396076064af2" }
 # No remote extra: rosetta's runner and inference nodes talk over ROS topics.
 # lerobot_rosetta loads a checkpoint with lerobot.remote_inference's
 # load_deployment, which takes a Zenoh config but never opens it, so the
 # zenoh package isn't needed.
-lerobot = { version = "==0.7.0", extras = ["dataset", "training", "peft", "smolvla"] }
+lerobot = { version = "==0.7.1", extras = ["dataset", "training", "peft", "smolvla", "diffusion"] }
 
 [feature.lerobot.tasks]
 convert-bags = { cmd = "rosetta_port", description = "Convert bags to a LeRobot dataset (see rosetta_port --help)" }

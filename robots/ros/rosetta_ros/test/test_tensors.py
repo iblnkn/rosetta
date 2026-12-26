@@ -361,5 +361,5 @@ observations:
     apply: [{{resize: [4, 6]}}]
 """)
     (spec,) = iter_observation_specs(load_contract(path))
-    with pytest.raises(ValueError, match="RGB"):
+    with pytest.raises(ValueError, match=r"has shape \[8, 10\]; a video image tensor is \(height, width, 3\)"):
         decode_value(_message(np.zeros((8, 10), np.uint8)), spec)

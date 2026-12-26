@@ -215,7 +215,7 @@ def _check_relative_actions(contract: Path, policy_cfg: Any) -> None:
     exclude = list(getattr(policy_cfg, "relative_exclude_joints", None) or [])
 
     def absolute(action):
-        # LeRobot's own exclusion rule (a private method of LeRobot 0.7.0, which
+        # LeRobot's own exclusion rule (a private method of LeRobot 0.7, which
         # compute_relative_action_stats uses too): False keeps a position absolute.
         mask = RelativeActionsProcessorStep(
             enabled=True, exclude_joints=exclude, action_names=list(action.names)

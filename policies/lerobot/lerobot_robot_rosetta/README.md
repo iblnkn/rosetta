@@ -78,11 +78,13 @@ to a dataset.
 ## Install
 
 LeRobot has no rosdep key, so `rosdep install` neither installs it nor
-reports it missing. Install it with pip first. The package is not released to
-the ROS buildfarm.
+reports it missing. Install it first, with its `dataset` extra, as
+[An existing workspace](https://iblnkn.github.io/rosetta/installation.html#an-existing-workspace)
+shows. On Python 3.14 a plain `pip install` of LeRobot succeeds but can't load
+a config, because the released draccus lacks a fix. The package is not
+released to the ROS buildfarm.
 
 ```bash
-pip install 'lerobot[dataset]>=0.7,<0.8'
 colcon build --packages-up-to lerobot_robot_rosetta
 ```
 

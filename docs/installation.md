@@ -39,7 +39,7 @@ predate the `rosetta_ros` package these docs use, so commands such as
 ## From source with pixi
 
 The repository carries a [pixi](https://pixi.sh) environment: ROS 2 Lyrical
-through [RoboStack](https://robostack.github.io/), and LeRobot 0.7.0 with
+through [RoboStack](https://robostack.github.io/), and LeRobot 0.7.1 with
 torch from PyPI. `pixi.lock` pins it for Linux x86_64, Linux aarch64 and
 macOS arm64. CI tests Linux x86_64.
 
@@ -96,19 +96,15 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    with the LeRobot writer, `inference_node` with the LeRobot model, and the
    LeRobot plugins all need it. `policy_runner_node` does not: the robot side
    of a policy runs without LeRobot, so a robot that only runs policies can
-   skip this step and run the inference node elsewhere. LeRobot 0.7.0 needs two of its pins
-   overridden on Python 3.14: its `numpy<2.3` has no 3.14 builds, and draccus
-   needs a 3.14 fix that isn't released yet. pip can't override a
-   dependency's pin, so install with uv, as CI does. The first line installs
-   pip, which a ROS 2 install can lack (the `ros:lyrical` image has none):
+   skip this step and run the inference node elsewhere. LeRobot's draccus
+   dependency needs a Python 3.14 fix that isn't released, so install it from
+   a fork that has it. The first line installs git and pip, which a ROS 2
+   install can lack (the `ros:lyrical` image has neither):
 
    ```bash
-   sudo apt install python3-pip
-   pip install --break-system-packages uv
-   printf '%s\n' 'numpy>=2.3,<3' \
-       'draccus @ git+https://github.com/francocipollone/draccus.git@8976f1d5bd3c7f78521f43c9c302396076064af2' \
-       > /tmp/lerobot-overrides.txt
-   uv pip install --system --break-system-packages --override /tmp/lerobot-overrides.txt \
+   sudo apt install git python3-pip
+   pip install --break-system-packages \
+       "draccus @ git+https://github.com/francocipollone/draccus.git@8976f1d5bd3c7f78521f43c9c302396076064af2" \
        "lerobot[dataset]>=0.7,<0.8"
    ```
 

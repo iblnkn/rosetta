@@ -27,9 +27,10 @@ policy_runner:
     # Lyrical+). With "cuda", a CUDA-backed camera or DNN publisher's images
     # and tensors are decoded (and images resized) in GPU memory. The request
     # to inference_node still copies each contract-sized image to the host
-    # once per request. Needs rmw_fastrtps_cpp or rmw_zenoh_cpp 0.10.5+, and
-    # cuda_buffer from ros2/rosidl_buffer_backends; configure logs which
-    # streams took it. Empty = host memory only.
+    # once per request. Needs rmw_fastrtps_cpp or rmw_zenoh_cpp 0.10.5+, torch
+    # with CUDA, and the Python modules cuda_buffer and torch_conversions from
+    # one release of ros2/rosidl_buffer_backends; configure logs which streams
+    # took it. Empty = host memory only.
     buffer_backends: ""
 
     # Note: fps is defined in the contract (single source of truth)

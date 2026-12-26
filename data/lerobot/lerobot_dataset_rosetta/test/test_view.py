@@ -56,8 +56,14 @@ def _act():
 
 
 def _diffusion():
+    # Group norm because the backbone shrinks these 32 px frames to 1x1, which batch norm refuses while training.
     return DiffusionConfig(
-        n_obs_steps=2, horizon=8, n_action_steps=4, pretrained_backbone_weights=None, crop_shape=None
+        n_obs_steps=2,
+        horizon=8,
+        n_action_steps=4,
+        pretrained_backbone_weights=None,
+        crop_shape=None,
+        use_group_norm=True,
     )
 
 

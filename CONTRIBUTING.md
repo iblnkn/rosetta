@@ -60,7 +60,7 @@ on pull requests that touch their paths, so a core change runs `core`, `ros`,
 | `lerobot` | Builds and tests `rosetta`, `robots/ros`, `data/lerobot` and `policies/lerobot` with industrial_ci on ROS 2 Lyrical, against LeRobot's newest 0.7 release. Also runs nightly. | `rosetta/`, `robots/ros/`, `data/lerobot/`, `policies/lerobot/` |
 | `rerun` | Builds and tests `rosetta`, `robots/ros` and `data/rerun` with industrial_ci on ROS 2 Lyrical, with `rerun-sdk` and CPU torch | `rosetta/`, `robots/ros/`, `data/rerun/` |
 | `lint` | The `pre-commit` hooks: ruff check and format, plus file checks for whitespace, line endings, YAML, XML, merge conflicts and large files | every pull request |
-| `pixi` | `pixi run test`, which builds and tests every package together in the locked pixi environment with LeRobot 0.7.0, then `pixi run docs-build` | `pixi.toml`, `pixi.lock`, `pixi/`, `rosetta/`, `robots/`, `data/`, `policies/`, `docs/` |
+| `pixi` | `pixi run test`, which builds and tests every package together in the locked pixi environment with LeRobot 0.7.1, then `pixi run docs-build` | `pixi.toml`, `pixi.lock`, `pixi/`, `rosetta/`, `robots/`, `data/`, `policies/`, `docs/` |
 | `devcontainer` | Builds the default dev container and runs `pixi run build` inside it | `.devcontainer/` |
 | `docs` | Builds the docs site with warnings as errors and publishes it | pushes to `main` |
 
@@ -151,10 +151,10 @@ cover each.
 
 ## Supported ROS distros
 
-`main` is developed and tested on ROS 2 Lyrical (Python 3.14). LeRobot 0.7.0
-needs two overrides there, carried in `pixi.toml` and the `lerobot` workflow:
-numpy 2.3 or newer, and a draccus fork with the Python 3.14 fix. Branches for
-other released distros come with the first ROS release.
+`main` is developed and tested on ROS 2 Lyrical (Python 3.14). LeRobot
+needs a draccus fork with a Python 3.14 fix there, carried in `pixi.toml` and
+the `lerobot` workflow. Branches for other released distros come with the
+first ROS release.
 
 ## Releasing
 
