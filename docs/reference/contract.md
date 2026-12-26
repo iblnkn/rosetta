@@ -183,6 +183,13 @@ that sample is used:
 | `asof` | The newest, if its age is at most `tolerance_ms`. Otherwise none. |
 | `drop` | The newest, if it is less than one tick period old. Otherwise none. |
 
+A tick considers only messages received by then, on either timeline. With
+`hold`, the timeline changes the sample only when messages arrive out of stamp
+order, or when a trajectory's points are placed in time.
+
+A frame's observations are sampled at its tick. Its actions, record-only
+sources and teleop sources are sampled at the next tick.
+
 A stamp ahead of the tick by up to `max(1 s, 2 tick periods)` counts as age
 zero. A stamp further ahead clears the buffer, as a clock reset.
 
@@ -295,7 +302,7 @@ example, encoding converts degrees to radians and then clamps radians.
 Operators and their arguments are on
 [Message types and operators](message-types.md#operators).
 
-An action is what its channel carries at each tick, in the units its
+An action is what its channel carries at the tick after its frame's, in the units its
 `apply` leaves: positions, velocities, efforts, offsets, or anything else the
 topic means. Rosetta does not interpret or convert it. A policy that predicts actions
 relative to the state (LeRobot's `use_relative_actions`, as π0 and π0.5 can)
@@ -418,7 +425,7 @@ tasks:
 ```
 
 A `tasks` channel is recorded and has no `align`. When porting, the frame's
-task at each tick is the newest message received at or before the tick, from
+task is the newest message received at or before the frame's tick, from
 any task channel. Before the first message, or with no `tasks` section, the
 task is the one the episode was recorded with. A task message without a
 string `data` field is ignored with one warning per bag. Live,

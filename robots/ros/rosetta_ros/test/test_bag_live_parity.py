@@ -14,17 +14,21 @@
 
 """Bag-porter vs live-semantics oracle parity test.
 
-The train/deploy parity contract: a frame the porter emits for tick t must be
-exactly what the live bridge would serve at time t — the same StreamBuffers fed
-with every message received at or before t, assembled through the same
-FrameLayout. The oracle here IS the live machinery (StreamBuffer.push/sample +
+The train/deploy parity contract: the observations of the frame the porter
+emits for tick t must be exactly what the live bridge would serve at time t —
+the same StreamBuffers fed with every message received at or before t, assembled
+through the same FrameLayout — and its action the one in force a tick later,
+where the runner plays the answer to that observation. The oracle here IS the live machinery (StreamBuffer.push/sample +
 FrameLayout.assemble) driven with those semantics directly; the porter's output
 must match frame-for-frame.
 
 Pinned behaviors:
 - tick k is at the bag start plus k / fps, floored to the nanosecond, so the
   grid doesn't drift when 1e9 / fps isn't whole (15 fps), and the last tick is
-  the last one at or before the bag end;
+  the last one at or before the bag end. It completes the last frame and starts
+  none;
+- a command takes effect as many ticks after its observation when a model of the
+  port plays as it did when it was demonstrated;
 - a message received exactly at tick t belongs to frame t;
 - warmup: ticks before every routed observation stream has data are skipped,
   and the first emitted frame carries real data, not zeros; late action
@@ -46,6 +50,7 @@ Pinned behaviors:
 import dataclasses
 import logging
 from fractions import Fraction
+from itertools import pairwise
 from math import floor
 
 import numpy as np
@@ -58,6 +63,7 @@ from rosetta.frames.codecs import decode_value
 from rosetta.frames.layout import FrameLayout
 from rosetta.frames.recording import EpisodePlan
 from rosetta.frames.resample import StreamBuffer
+from rosetta.policies.chunking import ChunkScheduler
 from rosetta_ros.offline.bag_frames import iter_bag_frames
 
 FPS = 10
@@ -88,10 +94,11 @@ EVENTS = [
 
 def _oracle_frames(specs, events, warmup_keys, fps=FPS):
     """Live-semantics oracle: at each grid tick t, push every event with
-    receive time <= t into the same StreamBuffers the bridge uses, then sample
-    and assemble through the same FrameLayout. Ticks before all warmup buffers
-    have data are skipped. Tick k is start + k / fps seconds, floored to the
-    nanosecond, up to the last tick at or before the final event."""
+    receive time <= t into the same StreamBuffers the bridge uses, then sample.
+    A frame is the observations at one tick and the action at the next, through
+    the same FrameLayout. Ticks before all warmup buffers have data are skipped.
+    Tick k is start + k / fps seconds, floored to the nanosecond, up to the last
+    tick at or before the final event."""
     layout = FrameLayout(specs)
     buffers = [StreamBuffer.from_spec(spec) for spec in specs]
 
@@ -101,12 +108,11 @@ def _oracle_frames(specs, events, warmup_keys, fps=FPS):
     ticks = []
     while (t := start_ns + floor(Fraction(len(ticks) * SEC, fps))) <= end_ns:
         ticks.append(t)
-    n_ticks = len(ticks)
 
-    frames = []
+    sampled = []
     ev = 0
     warmed_up = False
-    for tick_idx, tick_ns in enumerate(ticks):
+    for tick_ns in ticks:
         while ev < len(events) and events[ev][1] <= tick_ns:
             topic, ns, msg = events[ev]
             for spec, buf in zip(specs, buffers, strict=False):
@@ -119,11 +125,11 @@ def _oracle_frames(specs, events, warmup_keys, fps=FPS):
             )
             if not warmed_up:
                 continue
-        frame = layout.assemble([buf.sample(tick_ns) for buf in buffers])
-        frame["_tick_ns"] = tick_ns
-        frame["_is_last_tick"] = tick_idx == n_ticks - 1
-        frames.append(frame)
-    return frames
+        sampled.append([buf.sample(tick_ns) for buf in buffers])
+    return [
+        layout.assemble([n if spec.key == "action" else s for spec, s, n in zip(specs, seen, then, strict=True)])
+        for seen, then in pairwise(sampled)
+    ]
 
 
 @pytest.fixture
@@ -142,15 +148,55 @@ def test_porter_matches_live_oracle(bag_dir):
         for key in ("observation.state", "observation.env", "action"):
             np.testing.assert_array_equal(p[key], o[key], err_msg=f"frame {i} key {key}")
         assert p["is_first"][0] == (i == 0)
-        assert p["is_last"][0] == o["_is_last_tick"]
-        assert p["is_terminal"][0] == o["_is_last_tick"]
+        assert p["is_last"][0] == (i == len(oracle) - 1)
+        assert p["is_terminal"][0] == (i == len(oracle) - 1)
+
+
+@pytest.mark.parametrize("reply_ticks", [0, 2])
+def test_a_command_plays_as_long_after_its_observation_as_it_was_demonstrated(tmp_path, reply_ticks):
+    # The state counts ticks and command k answers it 2 ms later, so a tick
+    # finds command k in force from tick k + 1 on. A model that learned the port
+    # exactly must put it in force from there too, however long it takes to reply.
+    period = SEC // FPS
+    events = []
+    for k in range(40):
+        events.append(("/js", T0 + k * period, joint_state(["j1"], [float(k)])))
+        events.append(("/cmd", T0 + k * period + 2_000_000, joint_state(["a1"], [float(k)])))
+    specs = [obs_spec("observation.state", ["position.j1"], "/js", fps=FPS), SPECS[2]]
+    write_bag(tmp_path / "demo", events)
+    learned = {
+        float(f["observation.state"][0]): float(f["action"][0])
+        for f in iter_bag_frames(tmp_path / "demo", EpisodePlan.of(specs, warmup_keys={"observation.state"}))
+    }
+
+    # The runner's tick: play, then observe. The state at tick k is k again.
+    now = [0.0]
+    scheduler = ChunkScheduler(action_interval=1 / FPS, refill_seconds=0.3, starvation_grace_s=9, clock=lambda: now[0])
+    asked, first_played = None, {}
+    for tick in range(30):
+        now[0] = tick / FPS
+        if asked is not None and tick > asked[1] + reply_ticks:
+            request, seen = asked
+            scheduler.deliver(request, np.array([[learned[float(seen + i)]] for i in range(8)]), 8)
+            asked = None
+        rows = scheduler.pop()
+        if rows is not None:
+            first_played.setdefault(int(rows[0][0]), tick)
+        request = scheduler.request(scheduler.observe(now[0]))
+        if request is not None:
+            asked = (request, tick)
+
+    # The first chunk (8 rows) plays from when it arrives: nothing was playing to line it up with.
+    lined_up = {command: tick for command, tick in first_played.items() if command >= 8}
+    assert len(lined_up) > 15
+    assert lined_up == {command: command + 1 for command in lined_up}
 
 
 def test_porter_grid_does_not_drift_when_period_is_not_whole_ns(tmp_path):
     # At 15 fps the period is 66666666.67 ns. Tick 3 is exactly T0 + 200 ms,
-    # and the bag ends 5 ns before tick 15. A grid built by adding the
-    # truncated period puts tick 3 at T0 + 199999998, so the message at 200 ms
-    # lands in frame 4, and it fits a 16th tick before the end.
+    # and the bag ends 5 ns before tick 15, so 15 ticks give 14 frames. A grid
+    # built by adding the truncated period puts tick 3 at T0 + 199999998, so the
+    # message at 200 ms lands in frame 4, and it fits a 16th tick before the end.
     fps = 15
     specs = [
         obs_spec("observation.state", ["position.j1", "position.j2"], "/obs_a", fps=fps),
@@ -170,19 +216,20 @@ def test_porter_grid_does_not_drift_when_period_is_not_whole_ns(tmp_path):
     ported = list(iter_bag_frames(d, EpisodePlan.of(specs, warmup_keys=WARMUP_KEYS)))
     oracle = _oracle_frames(specs, events, WARMUP_KEYS, fps=fps)
 
-    assert len(ported) == len(oracle) == 15
+    assert len(ported) == len(oracle) == 14
     np.testing.assert_array_equal(ported[3]["observation.state"], [3.0, 4.0])
     for i, (p, o) in enumerate(zip(ported, oracle, strict=True)):
         for key in ("observation.state", "observation.env", "action"):
             np.testing.assert_array_equal(p[key], o[key], err_msg=f"frame {i} key {key}")
-        assert p["is_last"][0] == o["_is_last_tick"]
+        assert p["is_last"][0] == (i == len(oracle) - 1)
 
 
 def test_warmup_skips_until_all_observations_present(bag_dir):
     # Grid: T0, +100, +200, +300, +400 ms. /obs_b first sample at +150ms ->
-    # ticks 0 and 1 skipped; 3 frames emitted (+200, +300, +400).
+    # ticks 0 and 1 skipped; 2 frames emitted (+200, +300), the tick at +400
+    # completing the second.
     ported = list(iter_bag_frames(bag_dir, EpisodePlan.of(SPECS, warmup_keys=WARMUP_KEYS)))
-    assert len(ported) == 3
+    assert len(ported) == 2
     # First emitted frame holds the latest data as of +200ms.
     np.testing.assert_array_equal(ported[0]["observation.state"], [3.0, 4.0])
     np.testing.assert_array_equal(ported[0]["observation.env"], [7.0])
@@ -231,9 +278,9 @@ def test_a_bag_holding_fewer_messages_than_its_metadata_lists_raises(tmp_path):
 
 @pytest.mark.parametrize(("first_command_s", "level"), [(2.0, logging.WARNING), (0.3, logging.INFO)])
 def test_an_action_that_starts_late_is_reported_with_its_count(tmp_path, caplog, first_command_s, level):
-    # The observation runs the whole 30 s. Ticks before the first command
-    # zero-fill the action, which teaches a policy to command zeros. A 2 s
-    # lead is under a tenth of the bag and still warns.
+    # The observation runs the whole 30 s. A frame whose next tick comes before
+    # the first command zero-fills the action, which teaches a policy to command
+    # zeros. A 2 s lead is under a tenth of the bag and still warns.
     events = [("/obs_a", T0 + k * SEC // 10, joint_state(["j1"], [float(k)])) for k in range(301)]
     lead = round(first_command_s * 10)
     events += [("/cmd", T0 + k * SEC // 10, joint_state(["a1"], [1.0])) for k in range(lead, 301)]
@@ -245,11 +292,11 @@ def test_an_action_that_starts_late_is_reported_with_its_count(tmp_path, caplog,
     with caplog.at_level(logging.INFO):
         frames = list(iter_bag_frames(d, plan))
 
-    message = f"late: action zero-filled at {lead} of 301 frames: no sample from /cmd at those ticks"
+    message = f"late: action zero-filled at {lead - 1} of 300 frames: no sample from /cmd at those ticks"
     assert [(r.levelno, r.getMessage()) for r in caplog.records if "zero-filled" in r.getMessage()] == [
         (level, message)
     ]
-    assert [float(f["action"][0]) for f in frames] == [0.0] * lead + [1.0] * (301 - lead)
+    assert [float(f["action"][0]) for f in frames] == [0.0] * (lead - 1) + [1.0] * (301 - lead)
 
 
 def test_an_observation_without_a_sample_at_any_tick_is_warned_about(tmp_path, caplog):

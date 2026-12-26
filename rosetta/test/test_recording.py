@@ -83,6 +83,14 @@ def test_an_absent_observation_refuses_the_episode_and_anything_else_zero_fills(
     assert plan.absent("next.reward") == "zero_fill"
 
 
+def test_what_answers_an_observation_is_sampled_a_tick_after_it(plan):
+    # The runner plays the answer to an observation from the next tick, and the
+    # reward goes with that action.
+    assert plan.ticks_after("observation.state") == 0
+    assert plan.ticks_after("action") == 1
+    assert plan.ticks_after("next.reward") == 1
+
+
 def test_a_plan_over_hand_picked_specs_takes_their_fps(plan):
     picked = EpisodePlan.of(plan.specs[:1], warmup_keys=["observation.state"])
     assert picked.fps == 15

@@ -19,9 +19,8 @@ observation subscriptions, lifecycle action publishers, per-stream resampling
 buffers, and the safety watchdog, all created on the owning ``rclpy.lifecycle.Node``.
 
 Ingest, timestamping, and resampling are shared with the offline bag porter, so
-a replayed bag and a live robot yield identical frame dicts. That bag/live
-parity is why an offline-trained policy behaves the same online. The frame dict
-is what every consumer of the bridge sees:
+the same messages in the same order yield the same observations from a bag and
+from a live robot. The frame dict is what every consumer of the bridge sees:
 
 - ``sample_frame()`` returns ``{contract_key: array | str}``: numpy, except
   values that arrived in device memory (see ``buffer_backends``).

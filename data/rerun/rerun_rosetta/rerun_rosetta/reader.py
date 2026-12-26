@@ -25,8 +25,8 @@ faster. Sample ``i`` is the ``i``-th sample start in episode, then tick,
 order, so ``index`` counts only the starts Rerun keeps: where it trims, a
 ported dataset's ``index`` runs ahead.
 
-Rerun's dataloader trims instead of padding: a tick whose window would leave
-its episode is never a sample start. So the last ``max(offset)`` ticks of
+Rerun's dataloader trims instead of padding: a frame whose window would leave
+its episode is never a sample start. So the last ``max(offset)`` frames of
 each episode, and with an observation history the first ``-min(offset)``, are
 not sampled, and ``<key>_is_pad`` is always False (``info().pads`` is
 False). A ported LeRobot dataset samples them, padded.

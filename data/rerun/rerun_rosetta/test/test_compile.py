@@ -119,13 +119,15 @@ def test_windows_land_on_whole_rerun_steps(tmp_path, fps):
     step = round(1e9 / fps)
     windows = {"observation.state": (-2, 0), "action": (-3, 5)}
     q = compile_contract(_contract(tmp_path, fps=fps), [JS, CMD], FakeLayout(), windows=windows)
-    for key, (start, end) in zip(("f0", "f1"), windows.values(), strict=True):
-        assert [round(o * 1e9) for o in q.fields[key].window] == [k * step for k in range(start, end + 1)]
+    # An action's offsets are a tick on: it is sampled a tick after its frame.
+    for key, (start, end), after in zip(("f0", "f1"), windows.values(), (0, 1), strict=True):
+        assert [round(o * 1e9) for o in q.fields[key].window] == [(k + after) * step for k in range(start, end + 1)]
 
 
-def test_an_unwindowed_field_has_no_window(tmp_path):
-    q = compile_contract(_contract(tmp_path), [JS, CMD], FakeLayout(), windows={"action": (0, 2)})
+def test_an_unwindowed_observation_has_no_window_and_an_action_is_the_next_ticks(tmp_path):
+    q = compile_contract(_contract(tmp_path, fps=10), [JS, CMD], FakeLayout())
     assert q.fields["f0"].window is None
+    assert q.fields["f1"].window == (0.1,)
 
 
 def test_missing_action_topic_zero_fills(tmp_path):

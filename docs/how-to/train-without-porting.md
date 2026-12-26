@@ -130,9 +130,9 @@ windows the policy asks for, the episode's task, and the same episode and
 frame numbering. Any LeRobot policy trains on them. A few things differ:
 
 - Rerun's dataloader trims windows instead of padding them. With ACT's
-  `--policy.chunk_size=100`, the last 99 ticks of each episode are never
-  sample starts. With an observation history, the first ticks are skipped
-  too. `<key>_is_pad` is always false.
+  `--policy.chunk_size=100`, the last 99 frames of each episode are never
+  sample starts. A policy that looks back, at past observations or actions,
+  skips the first frames too. `<key>_is_pad` is always false.
 - Every stream must use `align: {strategy: hold, timeline: receive}`. See
   [Use a receive-aligned contract](#use-a-receive-aligned-contract).
 - Each episode's task is the one the recorder stored in the recording. A
@@ -146,7 +146,7 @@ frame numbering. Any LeRobot policy trains on them. A few things differ:
   normalizes differently than it would on the port.
 - A policy with `--policy.use_relative_actions=true` gets its action stats
   relative to the state when training starts, from LeRobot's own
-  `compute_relative_action_stats` over every frame, the last ticks the
+  `compute_relative_action_stats` over every frame, the last ones the
   trimmed windows skip included. A ported dataset gets
   them from `lerobot-edit-dataset` instead. Training first checks that the
   contract's state and action correspond (see
@@ -180,10 +180,11 @@ with a second error, `Rerun-backed training supports only 'hold' alignment`:
 ```
 
 Use the copy for `write_stats_layer`, `--rosetta.contract` and deployment.
-Aligning on `receive` uses arrival time instead of the time in the message.
-A message counts at a tick only from when it arrived, so a stream with
-transport delay gives each tick data that is older by that delay than with
-`header` (see [`align`](../reference/contract.md#align)).
+With `hold`, the two timelines give the same samples as long as a stream's
+messages arrive in the order of their stamps: either way a tick takes the
+newest message that has arrived. They differ for a stream that arrives out of
+order, and for the points of a trajectory, which are placed from the message's
+time (see [`align`](../reference/contract.md#align)).
 
 ## Deploy the checkpoint
 

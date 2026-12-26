@@ -153,7 +153,7 @@ ros2 run rosetta_ros rosetta_port \
 ```
 
 The porter logs one line per bag, such as
-`-> 2331 frames from 1781844295_447166031` for the first one, and ends with
+`-> 2330 frames from 1781844295_447166031` for the first one, and ends with
 a line that starts `Completed: 3/3 episodes (0 failed)`. Look at what it wrote:
 
 ```bash

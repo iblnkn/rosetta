@@ -54,7 +54,7 @@ import numpy as np
 __all__ = ["FrameReader", "ReaderInfo", "StreamingFrameReader", "Windows"]
 
 Windows = Mapping[str, Sequence[int]]
-"""Contract key -> tick offsets from the sampled tick, e.g. ``{"action": range(50)}``."""
+"""Contract key -> frame offsets from the sampled frame, e.g. ``{"action": range(50)}``: 0 is the frame's own action."""
 
 
 @dataclass(frozen=True)

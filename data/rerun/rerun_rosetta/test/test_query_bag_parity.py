@@ -197,16 +197,18 @@ def test_frames_match_porter(bag_dir, dataset_name, contract, catalog_url):
         _assert_frame_equal(have, want, f"frame {i}")
 
 
-def test_action_chunks_match_porter(bag_dir, dataset_name, contract, catalog_url):
-    """Sample i's chunk offset p is porter frame i + p.
+@pytest.mark.parametrize("history", [0, 2])
+def test_action_chunks_match_porter(bag_dir, dataset_name, contract, catalog_url, history):
+    """Sample i's chunk row p is porter frame i + p, and its observations are frame i + history.
 
-    The dataloader trims each episode so a chunk never runs past its end: the
-    last ``chunk - 1`` ticks start no sample.
+    Each episode is trimmed so a chunk never leaves it: the last frames start
+    no sample, nor do the first ones when the chunk looks back, though the
+    recording has ticks, and commands, from before every observation arrived.
     """
     from rerun_rosetta.dataset import contract_dataset
 
     chunk = 3
-    windows = {"action": (0, chunk - 1)}
+    windows = {"action": (-history, chunk - 1 - history)}
     frames = list(contract_dataset(catalog_url, dataset_name, contract, windows=windows, shuffle_strategy=NoShuffle()))
     expected = _porter_frames(bag_dir, contract)
     assert len(frames) == len(expected) - (chunk - 1)
@@ -216,7 +218,7 @@ def test_action_chunks_match_porter(bag_dir, dataset_name, contract, catalog_url
             np.testing.assert_array_equal(
                 sample["action"][p], expected[i + p]["action"], err_msg=f"sample {i} offset {p}"
             )
-        np.testing.assert_array_equal(sample["observation.images.cam"], expected[i]["observation.images.cam"])
+        np.testing.assert_array_equal(sample["observation.images.cam"], expected[i + history]["observation.images.cam"])
 
 
 def test_shuffle_is_a_permutation(dataset_name, contract, catalog_url):

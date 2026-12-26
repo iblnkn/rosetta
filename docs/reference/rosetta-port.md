@@ -49,6 +49,9 @@ same entry point.
   to the nanosecond, so the grid does not drift when `1e9 / fps` is not a
   whole number. The last tick is the last one at or before the bag's end.
   Ticks before every observation source has a sample are skipped.
+- A frame holds the observations at its tick and every other key at the next
+  tick, so `n` ticks after warmup give `n - 1` frames. A contract with only
+  observations gives `n`.
 - When a bag's embedded contract differs from `--contract` after parsing,
   the porter logs this warning for that bag and carries on:
 
@@ -61,8 +64,9 @@ same entry point.
   topics missing from bag`. A present observation topic that never yields a
   sample fails it with `no frames emitted: observation streams never produced
   a sample: [<keys>]`. A bag that ends before the first tick at which every
-  observation has a sample fails with `no frames emitted: the bag lasts <s> s
-  and ends before a tick at which every observation has a sample`.
+  observation has a sample, or before the tick after it, fails with `no frames
+  emitted: the bag lasts <s> s and ends before a tick at which every
+  observation has a sample, and the tick after it`.
 - A bag whose data file holds fewer messages than its `metadata.yaml` lists,
   as when the recorder was killed mid-write, fails that episode with `bag ends
   early: read <n> of the <m> messages its metadata.yaml lists`.
@@ -92,7 +96,7 @@ same entry point.
 - The LeRobot writer refuses a dataset directory that already exists, with
   `FileExistsError`. Delete it, or pick another `--root` or `--repo-id`,
   before running again.
-- The task string per frame is the newest `tasks` message at or before the
+- The task string per frame is the newest `tasks` message at or before its
   tick, or else the task stored in the bag's metadata. See
   [Tasks](contract.md#tasks).
 

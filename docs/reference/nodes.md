@@ -327,7 +327,8 @@ set in the file passed as `params_file`.
 The runner refuses a contract at configure when it has more than one action
 key: a chunk is one action vector per step.
 
-A delivered chunk drops the rows that already played since its observation
+A chunk's first row is the action for the tick after its observation. A
+delivered chunk drops the rows that already played since its observation
 was taken and replaces the rest of the queue. A chunk that is entirely in
 the past is ignored and the old plan keeps playing. Observations go to the inference node under the
 contract's keys, the feature names `rosetta_port` wrote and the checkpoint

@@ -31,7 +31,7 @@ summing, so every statistic is exact over every frame (see
 :mod:`rosetta.data.stats`). The recordings themselves are never touched, and new episodes
 only need their own layer files.
 
-Frames are each episode's porter frames: unwindowed, every tick after warmup.
+Frames are each episode's porter frames: unwindowed, every one after warmup.
 """
 
 from __future__ import annotations

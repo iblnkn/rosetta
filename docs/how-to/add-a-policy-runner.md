@@ -68,7 +68,8 @@ has to handle:
   keeps any earlier output it needs in its own space itself, found by
   `plan.reply_id` and `plan.played`.
 - `InferenceReply.actions` is `(steps, action_dim)` float32 in robot units,
-  in the order of the contract's action `select`. The runner plays the first
+  in the order of the contract's action `select`. Row 0 is the action for the
+  tick after the observation, as in a ported frame. The runner plays the first
   `execution_steps` rows, one per tick, and publishes each on the contract's
   action topics.
 - `capabilities` says what the model is and takes, for the runner's log and

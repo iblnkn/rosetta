@@ -59,14 +59,16 @@ class CompiledQuery:
 
     ``fields`` are keyed by spec position (``f0``, ``f1``, ...) because contract
     keys are not unique across specs (several topics may feed one key). A spec
-    whose topic was not recorded has no field and zero-fills.
+    whose topic was not recorded has no field and zero-fills. ``gates`` decide
+    which ticks start a sample and are never read into one.
     """
 
     specs: tuple[StreamSpec, ...]
     index: str
     sampling: FixedRateSampling
     fields: dict[str, Field]
-    required: tuple[str, ...]  # the plan's warmup streams: a sample needs all of them (core's warmup gate)
+    gates: dict[str, Field]
+    required: tuple[str, ...]  # the fields or gates a sample needs data for (core's warmup gate)
     windows: dict[str, tuple[int, int]]  # contract key -> inclusive (start, end) grid offsets
 
 
@@ -103,8 +105,12 @@ def compile_contract(
 
     ``windows`` maps contract keys to inclusive ``(start, end)`` offsets in grid
     steps, e.g. ``{"action": (0, 49)}`` for a 50-step action chunk. A windowed
-    key's frame value stacks one value per offset. The dataloader trims each
-    episode so that every window lies inside it, so nothing is ever padded.
+    key's frame value stacks one value per offset. Offsets count frames, and an
+    action is sampled a tick after its frame, as the porter samples it
+    (:meth:`rosetta.frames.recording.EpisodePlan.ticks_after`). Every frame a
+    window reaches is one the porter would write: an episode's last tick starts
+    no sample, and one that looks back starts far enough past warmup. So
+    nothing is ever padded.
 
     With ``positions``, a field named :data:`POSITION_FIELD` reports each
     sample's ``(segment_id, index_ns)``.
@@ -161,17 +167,20 @@ def compile_contract(
 
         key = field_key(position)
         window = windows.get(spec.key)
+        after = plan.ticks_after(spec.key)
+        first, last = window or (0, 0)
         # Offsets in seconds on Rerun's own step (sampling_step_ns), not k / fps.
         # The dataloader rounds them to nanoseconds for its trim and lookups,
         # and only whole steps keep every sample on its tick: at 15 fps, 2 / fps
         # rounds to a nanosecond short of two steps.
-        offsets = tuple(k * step_ns / 1e9 for k in range(window[0], window[1] + 1)) if window else None
+        steps = range(first + after, last + after + 1)
+        offsets = tuple(k * step_ns / 1e9 for k in steps) if window or after else None
         # The dataloader's own seconds-to-index conversion (_window_deltas), so
         # the decoder's cache keys are the points each sample queried.
         window_ns = tuple(round(float(o) * 1e9) for o in offsets) if offsets else (0,)
         fields[key] = Field(
             path=path,
-            decode=ContractDecoder(spec, layout.message, window_ns=window_ns, step_ns=step_ns),
+            decode=ContractDecoder(spec, layout.message, window_ns=window_ns, step_ns=step_ns, single=window is None),
             window=offsets,
         )
         if spec.key in plan.warmup_keys:
@@ -182,6 +191,18 @@ def compile_contract(
             f"Observation topics missing from the recordings: {missing}. Check the contract's topic names and "
             f"types against what was recorded."
         )
+
+    # An episode begins at the first tick every observation has a sample, so the
+    # earliest frame any window reaches must have them all. An observation
+    # holds, so the later frames then do too.
+    gates: dict[str, Field] = {}
+    earliest = min((start for start, _ in windows.values()), default=0)
+    if earliest < 0:
+        window = (earliest * step_ns / 1e9,)
+        gates = {
+            f"gate_{key}": Field(path=fields[key].path, decode=PositionDecoder(), window=window)
+            for key in required or list(fields)[:1]  # with no observation stream, only the recording's start trims
+        }
 
     if positions:
         # On a required column, so every sample has it, or on any column when
@@ -201,6 +222,7 @@ def compile_contract(
         # Rerun rounds the period to whole ns; see the README for the drift from the porter's grid.
         sampling=FixedRateSampling(rate_hz=float(contract.fps)),
         fields=fields,
-        required=tuple(required),
+        gates=gates,
+        required=tuple(gates if gates and required else required),
         windows=windows,
     )

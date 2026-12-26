@@ -4,6 +4,13 @@ Changelog for package rerun_rosetta
 
 Forthcoming
 -----------
+* Breaking: a sample's action is the one in force a tick after its
+  observations, as ``rosetta_port`` pairs them (see ``rosetta``'s changelog).
+  An episode has one sample less, and a saved manifest must be deleted to
+  rebuild it. A stats layer written earlier counts one frame more per episode.
+* A window that looks back no longer reaches ticks from before every
+  observation had a sample. An episode whose camera started late gave its
+  first samples states or actions that no ported frame holds.
 * Requires ``rerun-sdk>=0.41,<0.42``. ``rerun-sdk`` 0.46 no longer exports
   ``rerun.experimental.dataloader.Manifest``, which the reader imports.
 * ``RerunReader.read`` and ``ContractFrames.read`` take ``keys=`` (keyword
