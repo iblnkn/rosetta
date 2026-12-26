@@ -54,7 +54,9 @@ class ContractDecoder(ColumnDecoder[Any]):
     An unwindowed field decodes to one value per sample; a windowed field to a
     list with one value per window offset. Values are ``np.ndarray`` (or
     ``str`` for string codecs), or ``None`` where no message existed yet, which
-    ``FrameLayout.assemble`` zero-fills exactly as the porter does.
+    ``FrameLayout.assemble`` zero-fills exactly as the porter does. ``single``
+    gives a one-offset field's value itself: an action is sampled a tick after
+    its frame, which takes a window even when the caller asked for none.
 
     ``message`` turns one recorded cell into the input the decoders take (the
     layout's :meth:`~.layout.RecordingLayout.message`).
@@ -80,12 +82,14 @@ class ContractDecoder(ColumnDecoder[Any]):
         *,
         window_ns: tuple[int, ...] = (0,),
         step_ns: int = 1,
+        single: bool = False,
         cache_bytes: int = DEFAULT_CACHE_BYTES,
     ) -> None:
         self._spec = spec
         self._message = message
         self._window_ns = window_ns
         self._step_ns = step_ns
+        self._single = single
         self._cache_bytes = cache_bytes if len(window_ns) > 1 else 0
         self._cache: OrderedDict[tuple[str, int], Any] = OrderedDict()
         self._cached_bytes = 0
@@ -130,7 +134,7 @@ class ContractDecoder(ColumnDecoder[Any]):
                 else:
                     self._cache.move_to_end(key)
                 values.append(_unshared(cached))
-            if batch.is_windowed:
+            if batch.is_windowed and not self._single:
                 out.append(values)
             else:
                 (single,) = values

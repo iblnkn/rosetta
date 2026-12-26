@@ -22,6 +22,12 @@ is warm, a catalog reader serving samples to a trainer. They live here once.
 - :class:`EpisodePlan` says what the contract's streams do in a recording:
   which are recorded, which the policy reads, which gate warmup, which are
   worth a warning when silent, and which topics carry the task.
+- :meth:`EpisodePlan.ticks_after` pairs an observation with what answered it:
+  a frame holds the observations at its tick, and the actions, rewards and
+  every other stream at the next one. A policy runner plays the answer to an
+  observation from the tick after it, so an action is learned and played at
+  the same distance from its observation. The last tick completes the last
+  frame and starts none.
 - :func:`warmed_up` is the warmup gate: a frame is emitted once every
   observation stream has delivered a value. Ticks before that are skipped,
   and the grid stays anchored where the recording started.
@@ -146,6 +152,15 @@ class EpisodePlan:
         """
         return "refuse" if key in self.warmup_keys else "zero_fill"
 
+    def ticks_after(self, key: str) -> int:
+        """How many ticks after its frame a stream is sampled: 0 for an observation, 1 for anything else.
+
+        An action, and the reward, signal or intervention flag that goes with
+        it, answers the observation, so none of them had happened at the
+        frame's own tick.
+        """
+        return 0 if key in self.warmup_keys else 1
+
 
 def warmed_up(buffers: Iterable[StreamBuffer]) -> bool:
     """True once every warmup buffer has delivered a value. No buffers: warm from the start."""
@@ -192,7 +207,7 @@ def episode_frame(values: Sequence[Any], layout: FrameLayout, *, first: bool, la
     contract key to an array (or a string), ``is_first``, ``is_last`` and
     ``is_terminal`` as ``(1,)`` bool arrays, and ``task``. ``is_first`` marks
     the first frame emitted after warmup; ``is_last`` and ``is_terminal`` both
-    mark the last tick of the recording.
+    mark the last frame of the recording.
     """
     frame = layout.assemble(values)
     frame["is_first"] = np.array([first], dtype=bool)

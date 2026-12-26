@@ -32,8 +32,8 @@ learning-framework dependencies:
 - :mod:`.layout` (``FrameLayout``): contract keys <-> flat vectors. The single
   source of truth for frame assembly and splitting.
 - :mod:`.resample` (``StreamBuffer``): async messages -> fixed-rate frames.
-  Live inference and offline bag conversion share it, so recorded and live
-  frames match sample-for-sample by construction.
+  Live inference and offline bag conversion share it, so the same messages
+  in the same order give the same frames in both.
 - :mod:`.codecs`: running decoders and encoders (message <-> array); the
   registry itself is :mod:`rosetta.codecs`.
 - :mod:`.protocols` (``FrameIO``, ``Connection``, ``RobotClock``): the

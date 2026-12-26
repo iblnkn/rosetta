@@ -19,9 +19,8 @@ observation subscriptions, lifecycle action publishers, per-stream resampling
 buffers, and the safety watchdog, all created on the owning ``rclpy.lifecycle.Node``.
 
 Ingest, timestamping, and resampling are shared with the offline bag porter, so
-a replayed bag and a live robot yield identical frame dicts. That bag/live
-parity is why an offline-trained policy behaves the same online. The frame dict
-is what every consumer of the bridge sees:
+the same messages in the same order yield the same observations from a bag and
+from a live robot. The frame dict is what every consumer of the bridge sees:
 
 - ``sample_frame()`` returns ``{contract_key: array | str}``: numpy, except
   values that arrived in device memory (see ``buffer_backends``).
@@ -33,6 +32,7 @@ policy runners convert these frame dicts to their own shapes.
 
 from __future__ import annotations
 
+import threading
 from functools import partial
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -164,10 +164,12 @@ class TopicBridge:
             stamp=get_message_timestamp_ns,
         )
 
-        # Watchdog state shared across threads. publish_frame writes both fields
-        # on the policy thread; the watchdog timer reads and clears them on the
-        # executor thread. No lock: each is a single attribute assignment, and a
-        # stale read only delays or advances one safety action by one tick.
+        # Held while a command goes out and while the state below that records it
+        # changes. A run publishes on its own thread and the watchdog fires on
+        # the executor's, so without it a safety command could forget an action
+        # sent beside it, and leave that action on the robot with the watchdog
+        # disarmed. Reentrant: the watchdog sends the safety action holding it.
+        self._command_lock = threading.RLock()
         self._last_action_ns: int | None = None
         self._last_sent: list[np.ndarray | None] = []
         # Per action channel, resolved in setup(): its encoder takes rows (a trajectory).
@@ -337,19 +339,20 @@ class TopicBridge:
         """
         if self._node is None:
             return
-        stamp_ns = self._node.get_clock().now().nanoseconds
-        to_publish = []
-        for i, (spec, pub) in enumerate(self._act_publishers):
-            if not pub.is_activated:
-                continue
-            arr = safety_command(spec, self._last_sent[i])
-            if arr is None:
-                continue
-            to_publish.append((pub, encode_value(arr, spec, stamp_ns)))
-        for pub, msg in to_publish:
-            pub.publish(msg)
-        self._last_action_ns = None
-        self._sent_rows = [None] * len(self._act_publishers)  # a safety command replaced any trajectory
+        with self._command_lock:
+            stamp_ns = self._node.get_clock().now().nanoseconds
+            to_publish = []
+            for i, (spec, pub) in enumerate(self._act_publishers):
+                if not pub.is_activated:
+                    continue
+                arr = safety_command(spec, self._last_sent[i])
+                if arr is None:
+                    continue
+                to_publish.append((pub, encode_value(arr, spec, stamp_ns)))
+            for pub, msg in to_publish:
+                pub.publish(msg)
+            self._last_action_ns = None
+            self._sent_rows = [None] * len(self._act_publishers)  # a safety command replaced any trajectory
 
     def reset_state(self) -> None:
         """Clear episode-specific state between policy runs, keeping ROS entities.
@@ -369,10 +372,11 @@ class TopicBridge:
         self._missing_streams.clear()
         self._ingest.reset()
 
-        self._last_action_ns = None
-        # Drop the hold cache too, so a new episode never holds a stale command.
-        self._last_sent = [None] * len(self._act_publishers)
-        self._sent_rows = [None] * len(self._act_publishers)
+        with self._command_lock:
+            self._last_action_ns = None
+            # Drop the hold cache too, so a new episode never holds a stale command.
+            self._last_sent = [None] * len(self._act_publishers)
+            self._sent_rows = [None] * len(self._act_publishers)
 
     # -------------------- Observation / Action --------------------
 
@@ -461,42 +465,43 @@ class TopicBridge:
             silently truncating; a NonFiniteActionError is caught here.
 
         """
-        # Valid only after setup(): self._node is non-None here by contract.
-        stamp_ns = self._node.get_clock().now().nanoseconds
-        per_spec = self._act_layout.split(action_frame)
+        with self._command_lock:
+            # Valid only after setup(): self._node is non-None here by contract.
+            stamp_ns = self._node.get_clock().now().nanoseconds
+            per_spec = self._act_layout.split(action_frame)
 
-        # A trajectory channel resends the rest of its plan every tick, so a
-        # controller that subscribes late, or takes the arm back from a teleop
-        # mid-chunk, has it within a tick. The plan's stamp keeps each resend
-        # the same schedule. New rows (a new chunk) start a new plan, stamped now.
-        plans = [self._plan(i, per_spec[i], stamp_ns) for i in range(len(per_spec))]
+            # A trajectory channel resends the rest of its plan every tick, so a
+            # controller that subscribes late, or takes the arm back from a teleop
+            # mid-chunk, has it within a tick. The plan's stamp keeps each resend
+            # the same schedule. New rows (a new chunk) start a new plan, stamped now.
+            plans = [self._plan(i, per_spec[i], stamp_ns) for i in range(len(per_spec))]
 
-        # Phase 1: encode everything. A raise here leaves nothing published.
-        try:
-            messages = [
-                encode_value(per_spec[i], spec, stamp_ns if plans[i] is None else self._plan_stamp(plans[i], spec))
-                for i, (spec, _) in enumerate(self._act_publishers)
-            ]
-        except NonFiniteActionError as e:
-            self._node.get_logger().error(f"Dropping action frame: {e}", throttle_duration_sec=1.0)
+            # Phase 1: encode everything. A raise here leaves nothing published.
+            try:
+                messages = [
+                    encode_value(per_spec[i], spec, stamp_ns if plans[i] is None else self._plan_stamp(plans[i], spec))
+                    for i, (spec, _) in enumerate(self._act_publishers)
+                ]
+            except NonFiniteActionError as e:
+                self._node.get_logger().error(f"Dropping action frame: {e}", throttle_duration_sec=1.0)
+                return action_frame
+
+            # Phase 2: publish. Inactive publishers are skipped explicitly because
+            # their publish() is a silent no-op. That keeps the hold cache and the
+            # watchdog arm reflecting only commands that actually reached the wire.
+            published = False
+            for i, (_, pub) in enumerate(self._act_publishers):
+                if not pub.is_activated:
+                    continue
+                value = per_spec[i]
+                pub.publish(messages[i])
+                self._sent_rows[i] = plans[i]
+                self._last_sent[i] = value if value.ndim == 1 else value[0]  # hold the one playing now
+                published = True
+
+            if published:
+                self._last_action_ns = stamp_ns
             return action_frame
-
-        # Phase 2: publish. Inactive publishers are skipped explicitly because
-        # their publish() is a silent no-op. That keeps the hold cache and the
-        # watchdog arm reflecting only commands that actually reached the wire.
-        published = False
-        for i, (_, pub) in enumerate(self._act_publishers):
-            if not pub.is_activated:
-                continue
-            value = per_spec[i]
-            pub.publish(messages[i])
-            self._sent_rows[i] = plans[i]
-            self._last_sent[i] = value if value.ndim == 1 else value[0]  # hold the one playing now
-            published = True
-
-        if published:
-            self._last_action_ns = stamp_ns
-        return action_frame
 
     # -------------------- Private --------------------
 
@@ -535,25 +540,26 @@ class TopicBridge:
         """
         if lifecycle_state_label(self._node) != "active":
             return
-        if self._last_action_ns is None:
-            return
+        with self._command_lock:
+            if self._last_action_ns is None:
+                return
 
-        now_ns = self._node.get_clock().now().nanoseconds
+            now_ns = self._node.get_clock().now().nanoseconds
 
-        # A last_action timestamp in the future means the sim clock jumped
-        # backwards (bag loop or reset). Disarm rather than misjudge the gap.
-        if self._last_action_ns > now_ns:
-            self._node.get_logger().warning("Clock reset detected (last_action in future), resetting watchdog")
-            self._last_action_ns = None
-            return
+            # A last_action timestamp in the future means the sim clock jumped
+            # backwards (bag loop or reset). Disarm rather than misjudge the gap.
+            if self._last_action_ns > now_ns:
+                self._node.get_logger().warning("Clock reset detected (last_action in future), resetting watchdog")
+                self._last_action_ns = None
+                return
 
-        # Timeout is derived from contract fps because the compared timestamps
-        # are ROS clock (sim) time, the same base as _last_action_ns.
-        timeout_ns = int(WATCHDOG_PERIODS * 1e9 / self._fps)
+            # Timeout is derived from contract fps because the compared timestamps
+            # are ROS clock (sim) time, the same base as _last_action_ns.
+            timeout_ns = int(WATCHDOG_PERIODS * 1e9 / self._fps)
 
-        if now_ns - self._last_action_ns > timeout_ns:
-            self._node.get_logger().warning("Action timeout, sending safety action")
-            self.send_safety_action()  # disarms until the next published frame
+            if now_ns - self._last_action_ns > timeout_ns:
+                self._node.get_logger().warning("Action timeout, sending safety action")
+                self.send_safety_action()  # disarms until the next published frame
 
     def _on_observation(self, msg, spec: ObservationStreamSpec, buffer: StreamBuffer, index: int) -> None:
         """Push one incoming message into its buffer via the shared ingest policy."""

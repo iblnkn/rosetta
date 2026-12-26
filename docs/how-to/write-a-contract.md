@@ -80,12 +80,12 @@ default for either.
 The `timeline` names which timestamp a message is placed at. The `ros2` robot
 interface provides `receive` for every type, and `header` for types with a
 `std_msgs/Header` field. Use `timeline: header` when the driver stamps its
-messages. The stamp is part of the message, so porting a bag and running live
-place a message at the same time. With `header`, a message stamped `0` is
-dropped. Otherwise use `timeline: receive`, which is the bag's record time
-when porting and the arrival time live, so it matches closely, not exactly. A
-type with no header, like `std_msgs/msg/Float64MultiArray`, only provides
-`receive`.
+messages. The stamp is part of the message, so its age and its order are the
+same when porting a bag and running live. With `header`, a message stamped `0`
+is dropped. Otherwise use `timeline: receive`, which is the bag's record time
+when porting and the arrival time live. A type with no header, like
+`std_msgs/msg/Float64MultiArray`, only provides `receive`. On either timeline a
+tick sees only the messages that have arrived by then.
 
 The `strategy` decides which sample each frame tick takes:
 
@@ -97,6 +97,10 @@ The `strategy` decides which sample each frame tick takes:
 
 Use `hold` unless a stale value is worse than none. When a tick gets no
 sample, the key is zero-filled for that tick.
+
+An observation is sampled at its frame's tick, and an action at the next one,
+where the policy runner plays the answer to that observation (see
+[An observation and its answer](../explanation/design.md#an-observation-and-its-answer)).
 
 ```yaml
 align: {strategy: hold, timeline: header}

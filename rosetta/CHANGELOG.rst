@@ -10,6 +10,14 @@ imports no robot middleware and no learning framework, and depends only on
 and the human-in-the-loop manager the new ``rosetta_ros_hil``; their changes
 since 0.2.0 are in their own changelogs, as are ``rosetta_interfaces``'.
 
+* **Breaking: a frame holds the observations at its tick and everything else
+  at the next one.** ``EpisodePlan.ticks_after`` is the rule. A frame's action
+  was the command in force at the observation's own tick, sent before the robot
+  was in that state, and the ``chunk`` runner plays the answer to an
+  observation from the tick after it. So a policy acted a tick later than it
+  was shown. Rewards, signals, info and teleop keys move with the action.
+  Port recordings again before training: a dataset ported earlier pairs them
+  the old way. A checkpoint trained on one runs as it did.
 * A key written beside a YAML merge key (``qos: {<<: *base, depth: 50}``)
   overrides the merged one, as YAML specifies. The duplicate-key check
   counted the two as a duplicate and refused the contract.

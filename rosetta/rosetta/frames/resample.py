@@ -16,8 +16,8 @@
 
 StreamBuffer is the single resampler behind every place rosetta turns
 asynchronous messages into fixed-rate frames: the live topic bridge, the bag
-porter (which replays through the same buffers so bag and live frames match
-sample-for-sample, see test_bag_live_parity), and warmup gating. One buffer
+porter (which replays through the same buffers, so the same messages give the
+same samples, see test_bag_live_parity), and warmup gating. One buffer
 per stream. ``push()`` on message arrival, ``sample()`` on each frame tick,
 per the spec's resample policy (hold / asof / drop).
 """

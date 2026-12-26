@@ -43,8 +43,8 @@ Episode
   ported dataset.
 
 Frame
-: One sample of every frame key at one tick, as a flat `{key: value}`
-  mapping. LeRobot calls it a frame too (one row of a dataset). It is not a
+: The observations at one tick and the action and other keys at the next, as a
+  flat `{key: value}` mapping. A live frame holds observations only. LeRobot calls it a frame too (one row of a dataset). It is not a
   tf coordinate frame.
 
 Frame key

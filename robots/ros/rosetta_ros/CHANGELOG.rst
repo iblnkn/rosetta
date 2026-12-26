@@ -9,6 +9,14 @@ example contracts, ``rosetta_port`` and the node toolkit, split out of
 ``rosetta``. Changes since ``rosetta`` 0.2.0, in today's names; earlier
 history is in the ``rosetta`` changelog.
 
+* **Breaking: ``rosetta_port`` pairs an observation with the action a tick
+  after it**, and the rewards, signals, info and teleop keys with the action
+  (see ``rosetta``'s changelog). The last tick completes the last frame, so an
+  episode has one frame less.
+* An action sent while the watchdog's safety command goes out no longer leaves
+  the watchdog disarmed. The command and the record of it are one step now.
+  The run publishes on its own thread, and an action that landed between the
+  two was forgotten, so a run that then stalled left the robot on it.
 * ``episode_keyboard_node`` reports a bag ``d`` couldn't delete, whichever
   answer comes first. ``d`` sends the delete and the stop together. When the
   recording's result came before the recorder refused the delete, the

@@ -8,7 +8,7 @@ A ROS 2 robot publishes topics. Each has its own message type, its own rate,
 and its own clock. A policy doesn't consume topics. It consumes frames at regular intervals. At
 every tick, one array per key, always the same keys, always the same shapes.
 
-![Three topics at different rates above four ticks. At each tick the frame takes one sample of each key.](../_static/streams-and-frames.svg)
+![Three topics at different rates above four ticks. At each tick the frame takes one sample of each observation.](../_static/streams-and-frames.svg)
 
 Turning topics into frames means deciding which data from your streams belongs to which fields, and at which tick of a frame.
 The contract provides `align`, `select` and `apply` to define the time, shape, and value components of the transform from stream to frame.
@@ -49,10 +49,30 @@ construction rather than by copies kept in step.
 
 A test in `rosetta_ros` (`test_bag_live_parity.py`) feeds the same messages
 through `StreamBuffer` and `FrameLayout` by hand and checks the porter's
-output against them frame for frame. One caveat: a stream aligned on
-`receive` uses the bag's receive stamp offline and the node clock live, so it
-replays closely, not exactly. A stream aligned on `header` replays bit for
-bit.
+output against them frame for frame. The same messages in the same order give
+the same frames.
+
+What can differ is when a message arrives. A tick only sees what has arrived
+by then, in a bag and live, and the recorder and a live run never receive a
+message at quite the same moment. One that lands close to a tick can make it in
+one and miss it in the other, and that frame then holds the stream's previous
+sample. No `timeline` changes this. What `header` fixes is a message's age and
+order, which come from the stamp it carries and so are the same in both.
+
+## An observation and its answer
+
+A frame holds the observations at its tick, and the action in force one tick
+later. A policy learns what to do next from what it sees now, and that is as
+soon as the runner can do it: it samples an observation at one tick and plays the
+first action of the answer from the next. With the same distance in the
+dataset, an action takes effect as long after its observation as it did in the
+demonstration. LeRobot's record loop has the same order: it reads the
+observation, then gets the action and sends it.
+
+Whatever goes with the action comes from the later tick too: rewards, signals,
+an intervention flag, the teleop input. So a frame is one step of the robot,
+what it saw and what came of it. The last tick of a recording
+completes the last frame and starts none, since nothing after it was recorded.
 
 Actions go the other way, live only. `FrameLayout` splits the action vector,
 the operators run in reverse, and an encoder builds the message.
@@ -207,8 +227,10 @@ own and fit in a few hundred lines of numpy: a chunk is planned from an
 observation some ticks old, so its first rows are dropped and the rest
 replaces the plan, and a queue that runs dry holds the robot until a chunk
 planned from a robot that has stopped arrives. Its settings are
-`chunk.refill_seconds` and `chunk.starvation_grace_s`, and real-time
-chunking is not in it yet. Only the inference node imports the framework:
+`chunk.refill_seconds` and `chunk.starvation_grace_s`. Each request carries
+the actions the robot is still going to play, so a model that supports
+real-time chunking can continue them, and the runner needs to know nothing
+about it. Only the inference node imports the framework:
 for LeRobot it uses LeRobot's `PolicyRunner` to turn an observation into a
 chunk. That is what lets a ROS 2 machine run the robot
 side with `rosetta` and `rosetta_ros` alone, and what makes a second

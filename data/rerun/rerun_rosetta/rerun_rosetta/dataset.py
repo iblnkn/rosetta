@@ -157,7 +157,7 @@ class ContractFrames(torch.utils.data.IterableDataset):
             self._manifest = Manifest.generate(
                 self._source,
                 self._query.index,
-                self._query.fields,
+                {**self._query.fields, **self._query.gates},
                 timeline_sampling=self._query.sampling,
                 num_workers_per_rank=num_workers_per_rank,
                 required_fields=list(self._query.required),
@@ -347,7 +347,7 @@ def _check_manifest(
         "dataset": (meta.dataset_id, str(entry.id)),
         "timeline": (meta.index_name, query.index),
         "fps": (meta.ns_per_sample, sampling_step_ns(query.sampling.rate_hz)),
-        "streams and windows": (meta.recipe, {key: field.to_recipe() for key, field in query.fields.items()}),
+        "streams and windows": (meta.recipe, {k: f.to_recipe() for k, f in {**query.fields, **query.gates}.items()}),
         "required streams": (meta.required_fields, sorted(query.required)),
         "num_workers": (meta.num_workers_per_rank, num_workers_per_rank),
     }

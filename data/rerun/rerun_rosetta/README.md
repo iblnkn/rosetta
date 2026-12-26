@@ -157,9 +157,10 @@ layer.
   dataloader anchors on the index timeline, so any other alignment would
   sample different ticks.
 - A windowed key never runs past the episode: the dataloader trims the last
-  `window - 1` ticks of each episode as sample starts, where LeRobot pads them
-  and masks them with `<key>_is_pad`. `RerunReader`'s `<key>_is_pad` is
-  always false.
+  `window - 1` frames of each episode as sample starts, where LeRobot pads them
+  and masks them with `<key>_is_pad`. A window that looks back trims the first
+  frames the same way, counted from the first tick every observation has a
+  sample. `RerunReader`'s `<key>_is_pad` is always false.
 - With `ros2` recordings, topics must be recorded `reflected` (the plugin's
   default). A topic recorded only `raw` raises when the contract compiles. Add
   the reflected form with `ros2 bag convert` (see the plugin's README). A

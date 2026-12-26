@@ -290,7 +290,9 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     t covers receive times <= t, matching the live ``StreamBuffer.sample``
     semantics). The rules of the episode are core's
     (:mod:`rosetta.frames.recording`): ticks are skipped until every warmup
-    stream has a sample, the grid stays anchored at the bag start, each frame
+    stream has a sample, the grid stays anchored at the bag start, a frame
+    holds the observations at its tick and every other stream at the next one
+    (:meth:`~rosetta.frames.recording.EpisodePlan.ticks_after`), each frame
     carries the markers and the task, and the task is the latest string on a
     task topic, else the task recorded in the bag's metadata.
 
@@ -315,6 +317,8 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
     filled = [0] * len(entries)  # frames each entry had no sample at, so assembly zero-filled it
     tick_idx = 0
     tick_ns = start_ns
+    after = [plan.ticks_after(spec.key) for spec, _ in entries]
+    begun: tuple[list[Any], str] | None = None  # the last tick's samples and task, a frame waiting for the next tick
     warm = warmed_up(warmup_buffers)  # no routed warmup streams: emit from tick 0
     skipped = 0
     emitted = 0
@@ -342,8 +346,8 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
             logging.info("%s: skipped %d warmup ticks (%.2fs)", bag_dir.name, skipped, seconds)
 
     def _try_emit() -> dict[str, Any] | None:
-        """Emit the frame for the current tick, or None while warming up."""
-        nonlocal warm, skipped, emitted
+        """The frame the current tick completes, or None: while warming up, and at the first tick after it."""
+        nonlocal warm, skipped, emitted, begun
         if not warm:
             warm = warmed_up(warmup_buffers)
             if warm and skipped:
@@ -351,11 +355,18 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
         if not warm:
             skipped += 1
             return None
-        values = [buffer.sample(tick_ns) for _, buffer in entries]
+        samples = [buffer.sample(tick_ns) for _, buffer in entries]
+        begins = (samples, task.task)
+        # With nothing but observations, a tick completes its own frame.
+        completes, begun = (begun if any(after) else begins), begins
+        if completes is None:
+            return None
+        observed, frame_task = completes
+        values = [samples[i] if later else observed[i] for i, later in enumerate(after)]
         for i, value in enumerate(values):
             if value is None:
                 filled[i] += 1
-        frame = episode_frame(values, layout, first=emitted == 0, last=tick_idx == n_ticks - 1, task=task.task)
+        frame = episode_frame(values, layout, first=emitted == 0, last=tick_idx == n_ticks - 1, task=frame_task)
         emitted += 1
         return frame
 
@@ -413,7 +424,7 @@ def iter_bag_frames(bag_dir: Path, plan: EpisodePlan) -> Iterator[dict[str, Any]
                 raise RuntimeError(f"no frames emitted: observation streams never produced a sample: {stale}")
             raise RuntimeError(
                 f"no frames emitted: the bag lasts {(bag.end_ns - start_ns) / 1e9:.3f} s and ends before a tick "
-                f"at which every observation has a sample"
+                f"at which every observation has a sample{', and the tick after it' if any(after) else ''}"
             )
         for i in warn_empty:
             if received[i] == 0:

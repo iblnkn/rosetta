@@ -36,7 +36,7 @@ pins the module layers: base modules, then :mod:`rosetta.contract`, then
 other.
 
 The same frame machinery runs live inference and offline bag conversion, so
-training data matches inference input sample-for-sample by construction.
+the same messages in the same order give the same frames in both.
 
 Implementations live in their own packages and register via entry points:
 robot interfaces such as ``rosetta_ros`` (see :mod:`rosetta.robots`), dataset

@@ -23,9 +23,11 @@ messages' timelines, core does not.
 
 Pipeline-order note: the contract reads channel, align, select, apply, where
 align chooses the timeline at sample time. Select and apply are pure
-per-message transforms, so they commute with align. Running them here at
-ingest (once per message, before buffering) is observationally identical to
-running them after the tick pick, and cheaper.
+per-message transforms, so they commute with align, and a frame is the same
+whether they run here or after the tick's pick. They run here, on every
+message, so a tick never waits for a decode and a message that fails to
+decode leaves the last good one in the buffer. The cost is the decodes no tick
+uses, when a stream is faster than the contract's fps.
 
 Timeline policy: ``spec.source.align.timeline`` names the timeline the
 contract chose. Contract loading already validated that the channel provides
@@ -98,9 +100,10 @@ class StreamIngest:
 
         ``receive_ns`` is the receive time (node clock live, bag timestamp
         offline), which is the 'receive' timeline's value for this message.
-        The live and offline receive times are both approximations of when the
-        message arrived, not the same instant, so only 'header'-timeline
-        streams replay bit-exactly offline.
+        The recorder and a live node receive a message at slightly different
+        times. That decides which tick first sees it, whatever the timeline. A
+        'header' stream's ages and order come from the message, so those are
+        the same in both.
         """
         if self._stamp is None:
             raise RuntimeError("StreamIngest.ingest needs the interface's timestamp extractor (stamp=)")

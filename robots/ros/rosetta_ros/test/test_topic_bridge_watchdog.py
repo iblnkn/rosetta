@@ -29,6 +29,7 @@ a wait-and-see window.
 """
 
 import dataclasses
+import threading
 
 import numpy as np
 import pytest
@@ -74,6 +75,43 @@ def test_watchdog_fires_zeros_and_disarms():
 
         assert spin_until(executor, sentinel_seen)
         assert received["/arm_cmd"].count([0.0, 0.0]) == 1, received
+
+
+def test_an_action_sent_beside_a_safety_command_keeps_the_watchdog_armed():
+    # The watchdog sends zeros on the executor's thread as the run, late but
+    # alive, publishes on its own. The run's action is what the robot is left
+    # with, so if the run then stalls the watchdog must fire again.
+    with bridge_on_graph("wd_race", [], [act_spec("action", ["position.j1"], "/arm_cmd", SafetyBehavior.ZEROS)]) as (
+        bridge,
+        _node,
+        fixture_node,
+        executor,
+    ):
+        received = subscribe(bridge, fixture_node, executor, ["/arm_cmd"])
+        bridge.publish_frame({"action": np.array([1.0])})
+        run = threading.Thread(target=bridge.publish_frame, args=({"action": np.array([2.0])},))
+        spec, publisher = bridge._act_publishers[0]
+
+        class PublisherWithARunBesideIt:
+            is_activated = True
+
+            def publish(self, msg):
+                publisher.publish(msg)
+                if run.ident is None:  # the safety command just went out, and is not recorded yet
+                    run.start()
+                    run.join(timeout=0.2)
+
+        bridge._act_publishers[0] = (spec, PublisherWithARunBesideIt())
+        _rewind_past_timeout(bridge)
+        bridge._on_watchdog()
+        run.join(timeout=5.0)
+        assert not run.is_alive()
+        bridge._act_publishers[0] = (spec, publisher)
+
+        _rewind_past_timeout(bridge)  # the run stalls
+        bridge._on_watchdog()
+
+        assert spin_until(executor, lambda: received["/arm_cmd"][-3:] == [[0.0], [2.0], [0.0]]), received
 
 
 def test_watchdog_hold_republishes_last_sent_command():
