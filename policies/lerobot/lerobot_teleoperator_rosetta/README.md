@@ -75,12 +75,12 @@ and stays `False`.
 LeRobot has no rosdep key, so `rosdep install` neither installs it nor
 reports it missing. Install it first, with its `dataset` extra, as
 [An existing workspace](https://iblnkn.github.io/rosetta/installation.html#an-existing-workspace)
-shows. On Python 3.14 a plain `pip install` of LeRobot succeeds but can't load
-a config, because the released draccus lacks a fix. The package is not
-released to the ROS buildfarm.
+shows, and build with the virtual environment those steps create. They also
+install a draccus fork, because LeRobot can't load a config on Python 3.14 with
+the released one. The package is not released to the ROS buildfarm.
 
 ```bash
-colcon build --packages-up-to lerobot_teleoperator_rosetta
+python3 -m colcon build --packages-up-to lerobot_teleoperator_rosetta
 ```
 
 ## Documentation

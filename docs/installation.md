@@ -92,21 +92,33 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    including `rosetta_ros_hil` and the LeRobot packages, drop
    `--packages-up-to rosetta_ros`.
 
-2. For LeRobot, install it into the same Python that ROS uses. `rosetta_port`
-   with the LeRobot writer, `inference_node` with the LeRobot model, and the
-   LeRobot plugins all need it. `policy_runner_node` does not: the robot side
-   of a policy runs without LeRobot, so a robot that only runs policies can
-   skip this step and run the inference node elsewhere. LeRobot's draccus
-   dependency needs a Python 3.14 fix that isn't released, so install it from
-   a fork that has it. The first line installs git and pip, which a ROS 2
-   install can lack (the `ros:lyrical` image has neither):
+2. For LeRobot, install it into a virtual environment in the workspace, then
+   build with that environment's Python. `rosetta_port` with the LeRobot
+   writer, `inference_node` with the LeRobot model, and the LeRobot plugins
+   all need it. `policy_runner_node` does not: the robot side of a policy runs
+   without LeRobot, so a robot that only runs policies can skip this step and
+   run the inference node elsewhere. LeRobot's draccus dependency needs a
+   Python 3.14 fix that isn't released, so install it from a fork that has it:
 
    ```bash
-   sudo apt install git python3-pip
-   pip install --break-system-packages \
+   sudo apt install python3-venv
+   python3 -m venv --system-site-packages venv
+   touch venv/COLCON_IGNORE
+   source venv/bin/activate
+   pip install \
        "draccus @ git+https://github.com/francocipollone/draccus.git@8976f1d5bd3c7f78521f43c9c302396076064af2" \
        "lerobot[dataset]>=0.7,<0.8"
+   python3 -m colcon build
+   source install/setup.bash
    ```
+
+   `--system-site-packages` lets the environment see ROS's Python packages,
+   and `COLCON_IGNORE` keeps colcon from building it. Build with
+   `python3 -m colcon` from then on, with the environment active. It makes the
+   nodes start with the environment's Python, so `ros2 run` and `ros2 launch`
+   find LeRobot in any terminal that sources the workspace. After a plain
+   `colcon build` they start with the system Python, which doesn't have
+   LeRobot. `lerobot-train` runs only with the environment active.
 
    The LeRobot packages require LeRobot 0.7, and CI tests its newest
    release. Add the `training` extra if you'll run `lerobot-train`, and the
@@ -120,9 +132,10 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
    sudo apt install python3-websockets
    ```
 
-   Ubuntu 26.04 marks its system Python as externally managed, so plain pip
-   there stops with `error: externally-managed-environment`.
-   `--break-system-packages` installs into the system Python anyway.
+   Outside a virtual environment, pip stops with
+   `error: externally-managed-environment`, because Ubuntu 26.04 reserves its
+   system Python for apt. The ROS 2 docs describe virtual environments in
+   [Using Python Packages with ROS 2](https://docs.ros.org/en/lyrical/Developer-Tools/Build/Using-Python-Packages.html).
 
 ## Check the install
 
